@@ -72,7 +72,7 @@ Recorded so a later card starts from settled rules, not as phase 1 scope:
 - **Replacing a drawing checkpoints it first.** Prepare and validate the target before replacing the outgoing canvas. The standalone app registers a private per-element replacement callback at the New, Open and drop UI boundary. Recover and the installed-app launch handler call the same checkpoint operation explicitly. Settle the outgoing edit, cancel the debounce, wait for in-flight writes, and capture the exact outgoing session and revision. Keep them stable through replacement or restart the protection step. When continuing will keep a local draft, say so in the confirmation. If the checkpoint fails, offer **Keep editing** or **Discard latest changes** and explain whether an older recovery copy remains. Recover stops on checkpoint failure.
 - **Recover validates before it replaces.** Claim ownership and reread the exact incoming revision. Prepare that document once and hold its claim until it is mounted or the attempt is abandoned. Checkpoint the outgoing drawing before mounting. If loading fails, keep the outgoing canvas and ownership. The checkpoint may have advanced its record. Release the outgoing claim after successful replacement and after its pending writes settle.
 - **Discard** deletes the exact revision after the existing confirmation, only if it is unowned and unchanged, and leaves a tombstone (§6.2).
-- **Startup.** A new tab starts with a blank canvas. Successful transitions and checkpoints refresh a tab-local pointer. A normal reload reopens that tab’s drawing if it can claim the exact recorded revision. Any stale, copied or contended pointer starts blank with Recover work available.
+- **Startup.** A new tab starts with a blank canvas. Successful transitions and checkpoints refresh a tab-local pointer. A normal reload reopens that tab’s drawing if it can claim the exact recorded revision. Stale or contended pointers start blank with Recover work available. If two tabs carry a copy of the same exact pointer, the first successful claimant may restore it.
 - **Update reload** uses a per-tab pointer, §6.4.
 
 ## 5. Opening several files
@@ -93,7 +93,7 @@ A new database `pixiful-recovery`, version 1:
 
 ### 6.2 Fencing writes
 
-Every mutation carries a drawing ID, owner generation, expected revision and write ID. The worker and page fallback validate these in the transaction that writes the record. Assign a new owner generation on claim and invalidate the old generation on release. Persist the generation even before the first draft write so a late create cannot bypass the check:
+Every mutation carries a drawing ID, owner generation, expected revision and write ID. The worker and page fallback validate these in the transaction that writes the record. Assign a new owner generation in the claim transaction, and retire it before an orderly release. Persist the generation even before the first draft write so a late create cannot bypass the check. After a crash, a valid pending write may still commit before any new claim, preserving the outgoing revision. A new claim or discard changes the generation atomically, then rereads the record. A late write ordered after that transaction is refused. Revision and tombstone checks still apply before the claim:
 
 - **Expected revision.** A write names the revision it expects (`docId`, `seq`, `writeId`), or "none" for a first write. Anything else aborts with `RecoveryConflict`. "None" matches only an absent key, never a tombstone.
 - **Idempotent retry.** If the stored record already carries this write's `writeId`, the write resolves as success without writing. The worker fallback therefore re-runs a request safely whether or not the stopped worker's transaction committed: one of them commits, the other sees its own `writeId`.
@@ -115,7 +115,7 @@ This fixes bug 3 and replaces today's whole-record comparison with the same rule
 ### 6.4 Update handoff
 
 - Before reloading, write the backup and read it back byte for byte. Store its exact `{ docId, seq, writeId, at }` pointer in tab-local `sessionStorage`. If the pointer cannot be written, stop the automatic reload, leave any dirty backup available, and show that the update could not safely resume.
-- After reload, try to claim that exact revision during a bounded handoff window. Keep the pointer until the attempt completes and any fallback is visible. A fresh tab’s ordinary startup cannot claim another tab’s update backup during the window.
+- After reload, try to claim that exact revision during a bounded handoff window. Keep the pointer until the attempt completes and any fallback is visible. A fresh tab without a pointer cannot claim another tab’s update backup during the window. A duplicate that inherits the pointer can claim the exact backup first. The other tab starts blank and can open a copy. There is no attempt to infer which window is the original.
 - **Failed handoff.** A stale pointer, changed revision, missing lock API or contended claim starts a blank drawing. Expose the matching backup or the latest retained version in Recover work. A dirty backup stays recoverable even when update startup fails.
 
 ### 6.5 Legacy migration
@@ -126,7 +126,7 @@ This fixes bug 3 and replaces today's whole-record comparison with the same rule
 
 ## 7. Implementation plan (phase 1)
 
-1. `app/recovery-store.ts`: the §6.1 store with `list`, `read`, `write`, `remove` (tombstoning) and `importLegacy`, enforcing §6.2. Replaces `autosave.ts`'s two-slot functions; the worker protocol keeps its shape and gains `writeId`.
+1. `app/recovery-store.ts`: the §6.1 store with `list`, `read`, `write`, `remove` (tombstoning) and `importLegacy`, enforcing §6.2. Replaces `autosave.ts`'s two-slot functions; the worker protocol carries both `writeId` and `ownerGeneration`, and the page fallback uses the same transaction checks.
 2. `app/doc-locks.ts`: per-`docId` locks with `ifAvailable`, `query()` for marking entries unavailable, and the broadcast channel, behind an interface tests can fake.
 3. `app/main.ts`: drop `previous`, `moveToPrevious` and `swapWithPrevious`; feed `RecoveryProvider.list()` from `meta`; implement `checkpoint`, `discard`, copy recovery, startup and the update pointer.
 4. Register the standalone replacement callback with the internal editor boundary and connect the existing Recover and launch flows. Translate the contextual recovery actions with `whisper-translate`.
@@ -139,7 +139,7 @@ Deterministic first: the store and ownership logic take injected locks, clock an
 - **Unit (Vitest), store against an in-memory IndexedDB, fake locks:**
   - expected-revision conflicts; "none" never matches a tombstone;
   - the same `writeId` applied twice (worker then fallback, in both orders) commits once and resolves twice;
-  - a late first write after ownership release is refused; late writes after save-clear and discard are refused, and Save → edit → autosave resumes from the exact tombstone;
+  - a late first write after orderly release is refused. After a crash, script both transaction orders: a valid pending write before claim is recoverable, and an old-generation write after claim is refused; late writes after save-clear and discard are refused, and Save → edit → autosave resumes from the exact tombstone;
   - a lower `seq` never replaces a higher one;
   - legacy import: concurrent tabs register the fingerprint atomically, distinct bytes import once each, identical bytes never twice, a discarded fingerprint never returns, legacy keys are deleted only when their bytes match;
   - update pointer: valid pointer reopens; stale age, changed revision, held lock or a duplicated pointer each fall back without writing;
@@ -151,7 +151,7 @@ Deterministic first: the store and ownership logic take injected locks, clock an
   - a stalled worker whose write commits after the page fallback, and after a save: one record, no resurrection (bug 3, using the existing stalled-worker hook);
   - a drawing open in tab A is listed unavailable in tab B and becomes recoverable when A closes;
   - two tabs recovering the same record: one owns it, the other is told it is open elsewhere and can open a copy;
-  - a duplicated tab and a third fresh tab during an update cannot consume another tab’s backup; a contended clean backup and a no-lock reload expose a recovery action;
+  - during update, one tab with an inherited pointer may claim the exact backup and the other can open a copy. A third fresh tab without the pointer starts blank. A contended clean backup and a no-lock reload expose a recovery action;
   - the existing older-build tests, rewritten for import: an older-build tab writing during the overlap stays visible, once per distinct revision;
   - without Web Locks (stubbed away): Recover opens copies, and no `docId` is written by two tabs.
 - Run in all three Playwright engines; Web Locks and BroadcastChannel differ most in WebKit.
