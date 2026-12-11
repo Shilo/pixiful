@@ -5,13 +5,16 @@ import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { writeOfflineWorker } from "../../app/pwa-build.js";
 import { LEGACY_PROJECT_EXTENSIONS, PROJECT_EXTENSION, PROJECT_FILE_TYPE } from "../../src/core/project-file.js";
-import { APP, click, pixelAt, shadow } from "./helpers.js";
+import { APP, click, pixelAt, recoveryDrafts, shadow } from "./helpers.js";
 
 async function waitForControl(page: Page, url: string) {
   await page.goto(url);
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await page.reload();
   await page.waitForFunction(() => document.body.classList.contains("ready") && !!navigator.serviceWorker.controller);
+  await page.evaluate(() => {
+    (window as unknown as { testInitialController: ServiceWorker | null }).testInitialController = navigator.serviceWorker.controller;
+  });
 }
 
 const ready = (page: Page) => page.waitForFunction(() => document.body.classList.contains("ready"));
@@ -20,29 +23,36 @@ const buildOf = (page: Page) => page.locator("body").getAttribute("data-build");
 /** Asks the browser to look for a new build; resolves with what became of the download. */
 const findUpdate = (page: Page) => page.evaluate(async () => {
   const reg = await navigator.serviceWorker.ready;
+  const state = window as unknown as { testInitialController?: ServiceWorker };
+  if (state.testInitialController && reg.active !== state.testInitialController && reg.active?.state === "activated") {
+    state.testInitialController = reg.active;
+    return "activated";
+  }
   const outcome = new Promise<ServiceWorkerState>((resolve) => {
-    reg.addEventListener("updatefound", () => {
-      const worker = reg.installing!;
-      worker.addEventListener("statechange", () => {
-        if (worker.state === "activated" || worker.state === "redundant") resolve(worker.state);
-      });
-    }, { once: true });
+    const watched = new Set<ServiceWorker>();
+    const observe = (worker: ServiceWorker | null) => {
+      if (!worker || watched.has(worker)) return;
+      watched.add(worker);
+      const check = () => {
+        if (worker.state === "activated" || worker.state === "redundant") {
+          reg.removeEventListener("updatefound", watch);
+          if (worker.state === "activated") state.testInitialController = worker;
+          resolve(worker.state);
+        }
+      };
+      worker.addEventListener("statechange", check);
+      check();
+    };
+    const watch = () => observe(reg.installing);
+    reg.addEventListener("updatefound", watch);
+    observe(reg.installing ?? reg.waiting);
   });
   await reg.update().catch(() => {});
   return outcome;
 });
 
 /** True once the drawing's recovery record holds edits (the app writes it 250 ms after an edit). */
-const recovered = (page: Page) => page.evaluate(() => new Promise<boolean>((resolve) => {
-  const request = indexedDB.open("pixel-editor", 2);
-  request.onerror = () => resolve(false);
-  request.onsuccess = () => {
-    const db = request.result;
-    const read = db.transaction("autosave").objectStore("autosave").get("current");
-    read.onsuccess = () => { db.close(); resolve(!!read.result?.seq); };
-    read.onerror = () => { db.close(); resolve(false); };
-  };
-}));
+const recovered = async (page: Page) => (await recoveryDrafts(page)).some((draft) => draft.needsFileSave);
 
 /** The build caches the worker currently keeps. */
 const buildCaches = (page: Page) => page.evaluate(async () => (await caches.keys()).filter((name) => name.startsWith("pixiful:")).length);
@@ -266,8 +276,13 @@ test("a busy app asks; a failed backup never reloads; Update now keeps the drawi
     // A backup that cannot be written stops the update: no reload, and editing resumes.
     await page.evaluate(() => {
       const put = IDBObjectStore.prototype.put;
-      (window as unknown as { restorePut: () => void }).restorePut = () => { IDBObjectStore.prototype.put = put; };
+      const add = IDBObjectStore.prototype.add;
+      (window as unknown as { restorePut: () => void }).restorePut = () => {
+        IDBObjectStore.prototype.put = put;
+        IDBObjectStore.prototype.add = add;
+      };
       IDBObjectStore.prototype.put = () => { throw new DOMException("Quota exceeded", "QuotaExceededError"); };
+      IDBObjectStore.prototype.add = () => { throw new DOMException("Quota exceeded", "QuotaExceededError"); };
     });
     await page.getByRole("button", { name: "Update now" }).click();
     await expect(page.getByText("Couldn’t back up your drawing. Save your work (Ctrl+S), then update.")).toBeVisible();
@@ -278,7 +293,8 @@ test("a busy app asks; a failed backup never reloads; Update now keeps the drawi
     await page.evaluate(() => (window as unknown as { restorePut: () => void }).restorePut());
 
     const dialogs: string[] = [];
-    page.on("dialog", (dialog) => { dialogs.push(dialog.type()); void dialog.dismiss(); });
+    const watchDialog = (dialog: import("@playwright/test").Dialog) => { dialogs.push(dialog.type()); void dialog.dismiss(); };
+    page.on("dialog", watchDialog);
     await page.getByRole("button", { name: "Update now" }).click();
     await expect(page.locator("body")).toHaveAttribute("data-build", "b");
     await ready(page);
@@ -286,6 +302,13 @@ test("a busy app asks; a failed backup never reloads; Update now keeps the drawi
     expect(await pixelAt(page, 4, 4)).toEqual(ink);
     expect((await pixelAt(page, 6, 6))[3]).toBe(255);
     await expect(page.locator("#update-notice")).toBeHidden();
+    // Recovery remains durable if the newly mounted editor leaves before any new edit.
+    page.off("dialog", watchDialog);
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.reload();
+    await ready(page);
+    expect(await pixelAt(page, 4, 4)).toEqual(ink);
+    expect((await pixelAt(page, 6, 6))[3]).toBe(255);
   } finally {
     release.close();
   }
@@ -518,7 +541,7 @@ test("installed-app file launches guard dirty work and bind Save to the winning 
     (window as unknown as Launches).launch(name, hold), { name, hold });
   const finished = (name: string) => page.evaluate((name) => (window as unknown as Launches).finished(name), name);
   const saveTargets = () => page.evaluate(() => (window as unknown as Launches).writes);
-  const dialog = shadow(page).getByRole("dialog", { name: "Discard unsaved changes?" });
+  const dialog = shadow(page).getByRole("dialog", { name: "Open another drawing?" });
 
   await launch("First");
   await finished("First");
@@ -551,7 +574,7 @@ test("installed-app file launches guard dirty work and bind Save to the winning 
   await click(page, 4, 4);
   await expect(page).toHaveTitle("• Winner · Pixiful");
   await launch("Confirmed");
-  await dialog.getByRole("button", { name: "Discard", exact: true }).click();
+  await dialog.getByRole("button", { name: "Open file", exact: true }).click();
   await finished("Confirmed");
   await expect(page).toHaveTitle("Confirmed · Pixiful");
   await click(page, 1, 1);
@@ -605,8 +628,8 @@ test("an installed-app launch received during an update backup waits for the cur
     await page.evaluate(() => (window as unknown as PendingLaunch).launch());
     await expect(page).toHaveTitle("• Untitled · Pixiful");
     await page.evaluate(() => (window as unknown as PendingLaunch).finishBackup());
-    const dialog = shadow(page).getByRole("dialog", { name: "Discard unsaved changes?" });
-    await dialog.getByRole("button", { name: "Discard", exact: true }).click();
+    const dialog = shadow(page).getByRole("dialog", { name: "Open another drawing?" });
+    await dialog.getByRole("button", { name: "Open file", exact: true }).click();
     await expect(page).toHaveTitle("arrived · Pixiful");
     expect(await buildOf(page)).toBe("a");
   } finally {

@@ -1,5 +1,26 @@
-import { describe, expect, it } from "vitest";
-import { newerBuildTookOver, waitingUpdate } from "../../app/pwa.js";
+import { describe, expect, it, vi } from "vitest";
+import { newerBuildTookOver, recentUpdateReload, waitingUpdate } from "../../app/pwa.js";
+
+it("recognizes only a recent old updater mark that a modern reload has not superseded", () => {
+  const now = 100_000;
+  const storage = new Map<string, string>();
+  const legacyKey = "pixiful:update-reload";
+  const modernKey = "pixiful:update-reload-v2";
+  const time = vi.spyOn(Date, "now").mockReturnValue(now);
+  vi.stubGlobal("sessionStorage", { getItem: (key: string) => storage.get(key) ?? null });
+  try {
+    storage.set(legacyKey, String(now - 2000));
+    expect(recentUpdateReload()).toBe(true);
+    storage.set(modernKey, String(now - 1000));
+    expect(recentUpdateReload()).toBe(false);
+    storage.delete(modernKey);
+    storage.set(legacyKey, String(now - 60_000));
+    expect(recentUpdateReload()).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+    time.mockRestore();
+  }
+});
 
 const worker = () => ({}) as ServiceWorker;
 

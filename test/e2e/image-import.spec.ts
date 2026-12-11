@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { click, docToClient, expectNoErrors, openApp, pixelAt, shadow } from "./helpers.js";
+import { click, docToClient, expectNoErrors, openApp, pixelAt, recoveryDrafts, shadow } from "./helpers.js";
 import { encodePng } from "../live/node-codec.js";
 import { PixelDocument, projectToBlob } from "../../src/core/index.js";
 import type { Editor } from "../../src/editor/editor.js";
@@ -49,15 +49,7 @@ test("clipboard pixels fill the starter drawing at their exact size and restore 
   await expect(canvas(page)).toHaveAttribute("aria-label", /47.*12/);
   expect(await pixelAt(page, 46, 11)).toEqual([241, 23, 97, 255]);
   await expect(page).toHaveTitle(/•/);
-  await expect.poll(() => page.evaluate(() => new Promise<boolean>((resolve) => {
-    const request = indexedDB.open("pixel-editor");
-    request.onsuccess = () => {
-      const db = request.result;
-      const transaction = db.transaction("autosave");
-      const record = transaction.objectStore("autosave").get("current");
-      transaction.oncomplete = () => { db.close(); resolve(!!record.result); };
-    };
-  }))).toBe(true);
+  await expect.poll(async () => (await recoveryDrafts(page)).length).toBe(1);
   await page.reload();
   await expect(canvas(page)).toHaveAttribute("aria-label", /47.*12/);
   expect(await pixelAt(page, 46, 11)).toEqual([241, 23, 97, 255]);
@@ -147,6 +139,47 @@ test("an untyped image file pastes as movable pixels on existing work", async ({
   expect(await pixelAt(page, 1, 1)).toEqual(original);
 });
 
+test("page hide leaves a floating paste editable and confirmed New checkpoints its pixels", async ({ page }) => {
+  await openApp(page);
+  const editor = shadow(page);
+  const newDrawing = async (size: string) => {
+    await editor.locator(".doc-btn").click();
+    await editor.getByRole("menuitem", { name: "New…", exact: true }).click();
+    await dialog(page).getByRole("button", { name: size, exact: true }).click();
+    await dialog(page).getByRole("button", { name: "Create", exact: true }).click();
+    await expect(dialog(page)).toHaveCount(0);
+  };
+  await newDrawing("16 × 16");
+  await transfer(page, "paste", { files: [{ name: "pixel.png", bytes: png(1, 1) }] });
+  await expect(editor.locator("button[data-tool=move]")).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveTitle(/• Untitled/);
+  const hidden = await editor.evaluate(async (element) => {
+    const host = element as unknown as Pick<import("../../src/element.js").PixelEditorElement, "getProject"> & { ws: { editor: Editor } };
+    const read = host.getProject;
+    let captures = 0;
+    host.getProject = function () { captures++; return read.call(this); };
+    try {
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+      await Promise.resolve(); // The flush's write microtask has sampled the dirty state.
+    } finally { host.getProject = read; }
+    const floating = host.ws.editor.floating;
+    return { captures, position: floating && [floating.x, floating.y] as const };
+  });
+  expect(hidden.captures).toBe(0);
+  expect(await recoveryDrafts(page)).toHaveLength(0);
+  expect(hidden.position).not.toBeNull();
+
+  await newDrawing("32 × 32");
+  await expect(canvas(page)).toHaveAttribute("aria-label", /32.*32/);
+  await expect.poll(() => recoveryDrafts(page)).toMatchObject([{ width: 16, height: 16, needsFileSave: true }]);
+  await editor.locator(".doc-btn").click();
+  await editor.getByRole("menuitem", { name: "Recover work…" }).click();
+  await dialog(page).getByRole("button", { name: "Recover", exact: true }).click();
+  await expect(canvas(page)).toHaveAttribute("aria-label", /16.*16/);
+  const [x, y] = hidden.position!;
+  expect(await pixelAt(page, x, y)).toEqual([241, 23, 97, 255]);
+});
+
 test("oversized paste on a deliberate canvas requires a new drawing or cancellation", async ({ page }) => {
   await openApp(page);
   await click(page, 1, 1);
@@ -154,7 +187,7 @@ test("oversized paste on a deliberate canvas requires a new drawing or cancellat
   const files = [{ name: "large.png", type: "image/png", bytes: png(65, 37) }];
   await transfer(page, "paste", { files });
   await expect(dialog(page)).toContainText(/larger than this canvas/);
-  await expect(dialog(page)).toContainText(/discards unsaved changes/);
+  await expect(dialog(page)).toContainText(/closes this one/);
   await expect(dialog(page).getByRole("button", { name: "Place in drawing" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   expect(await pixelAt(page, 1, 1)).toEqual(original);
@@ -217,11 +250,11 @@ test("a copied project file uses the normal open confirmation", async ({ page })
   doc.addLayer("Imported layer");
   const files = [{ name: "sprite.pixiful", bytes: await projectToBlob(doc) }];
   await transfer(page, "paste", { files });
-  await expect(dialog(page)).toContainText("Discard unsaved changes?");
+  await expect(dialog(page)).toContainText("Open another drawing?");
   await dialog(page).getByRole("button", { name: "Keep editing" }).click();
   await expect(canvas(page)).toHaveAttribute("aria-label", /32.*32/);
   await transfer(page, "paste", { files });
-  await dialog(page).getByRole("button", { name: "Discard", exact: true }).click();
+  await dialog(page).getByRole("button", { name: "Open file", exact: true }).click();
   await expect(canvas(page)).toHaveAttribute("aria-label", /17.*9/);
   await expect(page).toHaveTitle("sprite · Pixiful");
   const project = await page.evaluate(async () => {

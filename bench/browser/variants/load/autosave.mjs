@@ -2,7 +2,7 @@
 // Setup loads the built app (dist-app or ?app=) in a same-origin iframe with an empty recovery
 // database and opens a full-coverage project (res, layers) through el.loadProject. Each sample
 // makes one pencil click; the app schedules its recovery write, serializes the project and stores
-// it. IDBObjectStore.put is wrapped to see the record "current" commit; builds that store from the
+// it. IDBObjectStore.put is wrapped to see the draft project commit; builds that store from the
 // recovery worker are seen through its reply, which it sends once the transaction has committed.
 // Params: res (default 2160), layers (default 1), metric = latency | gap.
 //   latency  sample = click -> recovery transaction committed (includes the app's debounce)
@@ -27,8 +27,10 @@ export async function setup(params, ctx) {
   const put = win.IDBObjectStore.prototype.put;
   win.IDBObjectStore.prototype.put = function (value, key) {
     const req = put.call(this, value, key);
-    if (key === "current" && value && typeof value.project === "string") {
-      const entry = { putAt: performance.now(), chars: value.project.length, committedAt: 0 };
+    const project = this.transaction.db.name === "pixiful-recovery" && this.name === "projects" ? value
+      : key === "current" ? value?.project : undefined;
+    if (typeof project === "string") {
+      const entry = { putAt: performance.now(), chars: project.length, committedAt: 0 };
       this.transaction.addEventListener("complete", () => {
         entry.committedAt = performance.now();
         commits.push(entry);

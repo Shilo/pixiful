@@ -14,6 +14,7 @@ import type { Workspace } from "./workspace.js";
 import * as HostTools from "./host-tools.js";
 import { h, mod } from "./dom.js";
 import { keyed } from "../index.js";
+import { standaloneRecovery } from "./standalone-file-open.js";
 
 export function newDocument(ws: Workspace, width: number, height: number, background?: Color): void {
   ws.editor.doc.requireCapability("replaceDocument");
@@ -28,44 +29,129 @@ export function newDocument(ws: Workspace, width: number, height: number, backgr
 
 export async function openFromPicker(ws: Workspace): Promise<void> {
   if (!ws.allowed("replaceDocument")) return; // checked before the file chooser opens
+  const current = standaloneRecovery.has(ws.root.host) ? captureTarget(ws) : undefined;
   const file = await pickFile(`image/png,image/gif,image/jpeg,image/webp,${PROJECT_EXTENSION},${LEGACY_PROJECT_EXTENSIONS.join(",")},application/json,.json,${ASEPRITE_ACCEPT}`);
-  if (file) await openFile(ws, () => file);
+  if (!file) return;
+  if (current && !current()) { ws.notify(ws.t("file.openFailed"), "error"); return; }
+  await openFile(ws, () => file);
 }
 
 export async function openFile(
   ws: Workspace,
   read: () => File | Promise<File>,
-  onOpened?: (file: File) => void,
-): Promise<boolean | undefined> {
-  if (ws.transientDialogs.size) return;
+  native?: { onOpened(file: File): void; latest(): boolean },
+): Promise<boolean | "deferred" | undefined> {
+  if (ws.transientDialogs.size) return native ? "deferred" : undefined;
   if (!ws.allowed("replaceDocument")) return false;
   const current = importTarget(ws);
+  const latest = () => current() && (!native || native.latest());
+  const standalone = standaloneRecovery.get(ws.root.host);
+  if (!native) standalone?.supersedeLaunch();
   try {
     const file = await read();
-    if (!current()) return;
-    const doc = await readDocument(ws, file, current);
-    if (!doc || !current() || ws.transientDialogs.size) return;
+    if (!latest()) return;
+    const doc = await readDocument(ws, file, latest);
+    if (!doc || !latest()) return;
+    if (ws.transientDialogs.size) return native ? "deferred" : undefined;
+    if (standalone) {
+      const asks = ws.editor.dirty;
+      if (!(await Dialogs.confirmDiscard(ws, () => standalone.nativeConfirmation(ws.shownName)))) return false;
+      try {
+        return await replacePrepared(ws, asks ? current : latest, doc, titleFromFileName(file.name),
+          () => native?.onOpened(file), undefined, asks ? undefined : native?.latest);
+      } catch (error) {
+        if (!ws.destroyed) ws.notify(ws.say(error), "error");
+        return false;
+      }
+    }
     if (!(await Dialogs.confirmDiscard(ws))) return false;
     if (!current()) return;
     if (!ws.allowed("replaceDocument")) return false;
     ws.openGeneration++;
     ws.setTitle(titleFromFileName(file.name));
     setDoc(ws, doc);
-    onOpened?.(file);
+    native?.onOpened(file);
     return true;
   } catch (e) {
-    if (!current()) return;
+    if (!latest()) return;
     ws.notify(e instanceof Error ? ws.say(e) : ws.t("file.openFailed"), "error");
     return false;
   }
+}
+
+export async function createDrawing(ws: Workspace, width: number, height: number, background?: Color): Promise<boolean> {
+  const standalone = standaloneRecovery.get(ws.root.host);
+  if (!standalone) {
+    if (!(await Dialogs.confirmDiscard(ws))) return false;
+    newDocument(ws, width, height, background);
+    return true;
+  }
+  standalone.supersedeLaunch();
+  const doc = new PixelDocument({ width, height, palette: ws.editor.doc.palette, background, history: ws.historyOptions });
+  return replacePrepared(ws, importTarget(ws), doc, "Untitled", () => { ws.blankCanvas = "new"; });
+}
+
+export async function recoverDrawing(
+  ws: Workspace,
+  read: () => Promise<{ project: Blob | string; title: string; dirty: boolean }>,
+  onOpened: () => void,
+  prepareMount?: () => Promise<void>,
+  unreadable?: () => Error,
+): Promise<boolean> {
+  const current = importTarget(ws);
+  const saved = await read();
+  if (!current()) return false;
+  const doc = await readDocument(ws, { project: saved.project }, current).catch((error) => { throw unreadable?.() ?? error; });
+  if (!doc || !current()) return false;
+  if (saved.dirty) doc.history.markUnsaved();
+  return replacePrepared(ws, current, doc, saved.title, onOpened, prepareMount);
+}
+
+function replacePrepared(
+  ws: Workspace, current: () => boolean, doc: PixelDocument, title: string,
+  onOpened?: () => void, prepareMount?: () => Promise<void>,
+  latest?: () => boolean,
+): Promise<boolean> {
+  return standaloneRecovery.get(ws.root.host)!.replace({
+    current,
+    settle: () => {
+      const settled = settleStandalone(ws, current);
+      return settled && (() => settled() && (!latest || latest()));
+    },
+    prepareMount,
+    mount: () => {
+      ws.openGeneration++;
+      ws.setTitle(title);
+      setDoc(ws, doc);
+      onOpened?.();
+    },
+  });
+}
+
+/** A clipping refusal must leave the floating selection available to place or cancel. */
+export function settleStandalone(ws: Workspace, current = importTarget(ws)): (() => boolean) | undefined {
+  const ed = ws.editor;
+  if (!current() || ws.saving || ed.doc.mutating || ed.hostTool !== null || ed.playing || ed.floatingOverhangs
+    || !ed.doc.can("replaceDocument")) return;
+  if (!ed.commitFloating()) return;
+  const settled = importTarget(ws);
+  return () => settled() && !ws.saving && !ed.doc.mutating && ed.hostTool === null && !ed.playing && ed.doc.can("replaceDocument");
 }
 
 /**
  * Opens an image or project; replaces the current document. When opens
  * overlap, only the most recent request is applied.
  */
-export async function open(ws: Workspace, source: ImageSource | { project: unknown }): Promise<void> {
+export async function open(ws: Workspace, source: ImageSource | { project: unknown }, protect = false): Promise<void> {
   ws.editor.doc.requireCapability("replaceDocument");
+  const standalone = protect && standaloneRecovery.get(ws.root.host);
+  if (standalone) {
+    standalone.supersedeLaunch();
+    const current = importTarget(ws);
+    const doc = await readDocument(ws, source, current);
+    if (doc && current()) await replacePrepared(ws, current, doc, ws.title);
+    return;
+  }
   const gen = ++ws.openGeneration;
   const current = () => !ws.destroyed && gen === ws.openGeneration;
   const doc = await readDocument(ws, source, current);
@@ -201,14 +287,15 @@ export async function downloadProject(ws: Workspace): Promise<void> {
  * Builds the save payload from one frozen copy of the document, so every
  * format describes the same revision even if the user keeps drawing.
  */
-export async function buildSaveResult(ws: Workspace): Promise<{ result: SaveResult; revision: number; doc: PixelDocument }> {
-  ws.editor.commitFloating();
+export async function buildSaveResult(ws: Workspace, settled = false): Promise<{ result: SaveResult; revision: number; doc: PixelDocument }> {
+  if (!settled) ws.editor.commitFloating();
   const doc = ws.editor.doc;
   const revision = doc.history.revision;
   // Committed pixels only: a stroke still in progress is not part of `revision`, so it must not be in the file.
   // Copy-on-write; kept (not released) while the result's gif() and aseprite() may still read it.
   const snap = ownedSnapshot(ws.editor.doc._sharedSnapshot({ committed: true }));
   const frameId = ws.editor.activeFrameId;
+  const title = ws.title;
   const [png, project] = await Promise.all([exportImage(ws, { format: "png" }, snap, frameId), projectBlob(ws, snap)]);
   const result: SaveResult = {
     png,
@@ -220,7 +307,7 @@ export async function buildSaveResult(ws: Workspace): Promise<{ result: SaveResu
     height: snap.height,
     frames: snap.frames.length,
     layers: snap.layers.length,
-    title: ws.title,
+    title,
   };
   return { result, revision, doc };
 }
@@ -245,6 +332,13 @@ export async function save(ws: Workspace): Promise<boolean> {
     ws.editor.events.emit("saverequest", undefined);
     return false;
   }
+  const standalone = standaloneRecovery.get(ws.root.host);
+  if (standalone) {
+    const blocked = standalone.saveBlocked();
+    if (blocked) { ws.notify(blocked); return false; }
+    if (ws.editor.floatingOverhangs) { ws.notify(ws.t("file.saveClipped")); return false; }
+    if (!ws.editor.commitFloating()) return false;
+  }
   // Synchronous, inside the user's gesture: lets a host open a native save
   // picker before transient user activation expires.
   ws.opts.onSaveStart?.();
@@ -255,10 +349,10 @@ export async function save(ws: Workspace): Promise<boolean> {
   ws.saving = true;
   HostTools.renderSaveButton(ws);
   try {
-    const { result, revision, doc } = await buildSaveResult(ws);
+    const { result, revision, doc } = await buildSaveResult(ws, !!standalone);
     await ws.opts.onSave(result);
     // Only the saved document's saved revision becomes clean.
-    if (ws.editor.doc === doc) ws.editor.markSaved(revision);
+    if (ws.editor.doc === doc && (!standalone || ws.title === result.title)) ws.editor.markSaved(revision);
     ws.notify(ws.t("file.saved"));
     return true;
   } catch (e) {
@@ -267,6 +361,7 @@ export async function save(ws: Workspace): Promise<boolean> {
   } finally {
     ws.saving = false;
     HostTools.renderSaveButton(ws);
+    standalone?.saveFinished();
   }
 }
 
@@ -360,8 +455,13 @@ export async function onDrop(ws: Workspace, transfer: DataTransfer): Promise<voi
 
 function importTarget(ws: Workspace): () => boolean {
   ws.dropDownload?.abort();
+  ws.transferGeneration++;
+  return captureTarget(ws);
+}
+
+function captureTarget(ws: Workspace): () => boolean {
   const ed = ws.editor;
-  const generation = ++ws.transferGeneration;
+  const generation = ws.transferGeneration;
   const openGeneration = ws.openGeneration;
   const { doc, activeLayerId, activeFrameId, floating } = ed;
   const { revision } = doc.history;
@@ -417,8 +517,14 @@ async function importImage(ws: Workspace, file: Blob, name: string, dropped: boo
       if (!current() || !ws.allowed("replaceDocument")) return;
       const doc = imageDocument(ws, buf);
       if (ws.standaloneFeedback) doc.history.markUnsaved();
+      const title = name ? titleFromFileName(name) : "Untitled";
+      const standalone = standaloneRecovery.get(ws.root.host);
+      if (standalone) {
+        standalone.supersedeLaunch();
+        return replacePrepared(ws, current, doc, title);
+      }
       ws.openGeneration++;
-      ws.setTitle(name ? titleFromFileName(name) : "Untitled");
+      ws.setTitle(title);
       setDoc(ws, doc);
     };
     const paste = () => {
@@ -427,10 +533,11 @@ async function importImage(ws: Workspace, file: Blob, name: string, dropped: boo
     // A fitting paste respects the size chosen in New. An empty, untouched canvas
     // can open the image directly when the alternative would be an import dialog.
     const requiresChoice = oversized || dropped || !canPaste;
-    if (canOpen && ws.canAutoOpenImage(requiresChoice)) return openImage();
+    if (canOpen && ws.canAutoOpenImage(requiresChoice)) { await openImage(); return; }
     if (canOpen && requiresChoice) {
       let placing = false;
-      const replace = ed.dirty
+      const discardsDrawing = ed.dirty && !standaloneRecovery.has(ws.root.host);
+      const replace = discardsDrawing
         ? ws.l("file.importDiscard", { title: ws.shownName })
         : ws.l("file.importReplace");
       const size = oversized ? h("p", {}, ws.l("file.importTooBig", { width: buf.width, height: buf.height })) : null;
@@ -441,7 +548,7 @@ async function importImage(ws: Workspace, file: Blob, name: string, dropped: boo
           paste();
           placing = !!ed.floating && ed.floating !== previous;
         } }] : []),
-        { label: ws.l("file.importOpen"), danger: ed.dirty, run: openImage },
+        { label: ws.l("file.importOpen"), danger: discardsDrawing, run: openImage },
       ], {
         focus: (dialog) => dialog.querySelector(".primary") ?? dialog.querySelector("button"),
         onClose: () => {

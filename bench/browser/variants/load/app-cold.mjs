@@ -20,15 +20,22 @@ export async function setup(params, ctx) {
   }
 }
 
-function seedPrevious(project) {
+function seedDraft(project) {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("pixel-editor", 2);
-    request.onupgradeneeded = () => request.result.createObjectStore("autosave");
+    const request = indexedDB.open("pixiful-recovery", 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore("heads").createIndex("savedAt", "draft.savedAt");
+      request.result.createObjectStore("projects");
+      request.result.createObjectStore("legacy");
+    };
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
       const db = request.result;
-      const transaction = db.transaction("autosave", "readwrite");
-      transaction.objectStore("autosave").put({ docId: "bench-previous", title: "Previous drawing", project, savedAt: 1, seq: 1 }, "previous");
+      const transaction = db.transaction(["heads", "projects"], "readwrite");
+      const docId = "bench-previous";
+      const draft = { docId, writeId: "bench-revision", title: "Previous drawing", savedAt: 1, seq: 1, kind: "drawing", needsFileSave: true };
+      transaction.objectStore("heads").put({ owner: null, cleanThrough: -1, draft }, docId);
+      transaction.objectStore("projects").put(project, docId);
       transaction.oncomplete = () => { db.close(); resolve(); };
       transaction.onabort = () => { db.close(); reject(transaction.error); };
     };
@@ -37,7 +44,7 @@ function seedPrevious(project) {
 
 async function once(ctx, i) {
   await clearRecovery();
-  if (ctx.state.previousProject) await seedPrevious(ctx.state.previousProject);
+  if (ctx.state.previousProject) await seedDraft(ctx.state.previousProject);
   const t0 = performance.now();
   const f = iframe(ctx.root, `${ctx.state.url}?cold=${ctx.round}-${i}-${Math.random().toString(36).slice(2)}`);
   try {
@@ -50,12 +57,12 @@ async function once(ctx, i) {
     await until(() => f.contentDocument.body.classList.contains("ready"), win);
     const readyMs = performance.now() - t0;
     if (el.dirty) throw new Error("Cold start picked up a previous trial's unsaved drawing");
-    if (ctx.state.previousProject && !el.ws.opts.recovery.list().length) throw new Error("Previous drawing absent from the ready editor");
     click(el, 1, 1);
     await frameIn(win);
     await taskIn(win);
     const total = performance.now() - t0;
     if (!el.dirty) throw new Error("The pencil click did not change the document");
+    if (ctx.state.previousProject) await until(() => el.ws.opts.recovery.list().length, win, 5_000);
     const renderer = rendererOf(el);
     const nav = win.performance.getEntriesByType("navigation")[0];
     const res = win.performance.getEntriesByType("resource");

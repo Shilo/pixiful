@@ -148,7 +148,7 @@ test("Save writes a .pixiful project through the save picker, and dropped .pixif
     expect((await pixelAt(page, 2, 3))[3]).toBe(0);
     await drop(name);
     // The erase left unsaved changes, so opening asks first.
-    await shadow(page).getByRole("dialog", { name: "Discard unsaved changes?" }).getByRole("button", { name: "Discard" }).click();
+    await shadow(page).getByRole("dialog", { name: "Open another drawing?" }).getByRole("button", { name: "Open file" }).click();
     await expect(page).toHaveTitle(new RegExp(`^${name.slice(0, name.lastIndexOf("."))} · Pixiful`));
     expect((await pixelAt(page, 2, 3))[3]).toBe(255);
   }
