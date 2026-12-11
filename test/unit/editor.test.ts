@@ -257,6 +257,18 @@ describe("Editor tools", () => {
     expect(cel().data).toEqual(new Uint32Array([red, red, red, red]));
   });
 
+  it("keeps an unchecked fractional selection from clearing a neighboring pixel on lift", () => {
+    const { ed, cel } = setup(4, 1);
+    cel().data[2] = red;
+    const mask = new Uint8Array([0, 0, 1, 0]);
+    ed.setSelection(new Selection(4, 1, mask, { x: Number.EPSILON * 17 / 16, y: 0, w: 2, h: 1 }));
+    ed.setTool("move");
+    ed.pointerDown(P(0, 0));
+    expect(cel().data).toEqual(new Uint32Array([0, 0, red, 0]));
+    ed.pointerUp();
+    ed.cancelFloating();
+  });
+
   it("restores the retained preview when the lift source becomes masked", () => {
     const { ed, cel } = setup(6, 2);
     const original = new Uint32Array([red, red, red, 0, 0, 0, 0, 0, 0, 0, 0, 0]);

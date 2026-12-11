@@ -1337,15 +1337,24 @@ export class Editor {
     const sel = this.floatingSource;
     if (!sel) return;
     const b = sel.bounds;
-    const { width, data } = e.buffer;
+    const { width, height, data } = e.buffer;
     const bits = sel.rectangular ? null : sel.mask;
+    const integerBounds = sel.width === width && Number.isInteger(b.x) && Number.isInteger(b.y) &&
+      Number.isInteger(b.w) && Number.isInteger(b.h) &&
+      b.x >= 0 && b.y >= 0 && b.x + b.w <= width && b.y + b.h <= height;
     for (let y = b.y; y < b.y + b.h; y++) {
       const start = y * width + b.x;
       if (!bits) data.fill(0, start, start + b.w);
       else {
         const maskStart = y * sel.width + b.x;
-        const end = start + b.w;
-        for (let src = maskStart, dst = start; dst < end; src++, dst++) if (bits[src]) data[dst] = 0;
+        if (integerBounds) {
+          const end = start + b.w;
+          for (let src = maskStart | 0, dst = start | 0; dst < end; src++, dst++) if (bits[src]) data[dst] = 0;
+        } else {
+          // A caller can supply unchecked selection bounds. Keep each index
+          // relative to its original row instead of accumulating roundoff.
+          for (let x = 0; x < b.w; x++) if (bits[maskStart + x]) data[start + x] = 0;
+        }
       }
     }
     e.touch(b);
