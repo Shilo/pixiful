@@ -1352,7 +1352,7 @@ export class Editor {
 
   private floatingSource: Selection | null = null;
   private floatingDestination: Rect | null = null;
-  private floatingCanonicalAlpha = false;
+  private floatingCanonicalAlpha: boolean | undefined;
   private implicitTransformSelection = false;
 
   private renderFloating(): void {
@@ -1367,10 +1367,7 @@ export class Editor {
     const previous = this.floatingDestination;
     let dest = clipRect({ x: f.x, y: f.y, w: buffer.width, h: buffer.height }, width, height);
     if (!Number.isInteger(f.x) || !Number.isInteger(f.y)) dest = { x: 0, y: 0, w: 0, h: 0 };
-    // Lifting in place can replace the complete cut in one pass, including
-    // writing zero for transparent pixels. Later stamps may overlap intact art.
-    const replaceCut = !previous && cut && dest.x === cut.x && dest.y === cut.y &&
-      dest.w === cut.w && dest.h === cut.h && dest.w === buffer.width && dest.h === buffer.height;
+    if (!previous) this.floatingCanonicalAlpha = undefined;
     if (!cut) {
       this.floatingDestination = null;
       e.restore();
@@ -1379,29 +1376,21 @@ export class Editor {
       // The source was never cut out, or the last preview needed the mask path.
       // Restore an existing mask preview before switching back to a rectangle.
       e.restore();
-      if (!replaceCut) {
-        for (let y = cut.y; y < cut.y + cut.h; y++) data.fill(0, y * width + cut.x, y * width + cut.x + cut.w);
-      }
+      for (let y = cut.y; y < cut.y + cut.h; y++) data.fill(0, y * width + cut.x, y * width + cut.x + cut.w);
     } else if (previous.w && previous.h) {
       restoreDestination(e, cut, previous);
     }
-    // A complete first blit can verify that every transparent word is already zero.
-    // Those words can later be copied over the hole without changing the floating buffer.
+    // Check alpha only on the first move that can use a bulk copy over the hole.
+    // The initial lift and previews that overlap intact pixels use the alpha test.
     const insideCut = cut && dest.x >= cut.x && dest.y >= cut.y &&
       dest.x + dest.w <= cut.x + cut.w && dest.y + dest.h <= cut.y + cut.h;
-    const copy = f.coversBounds || (previous && insideCut && this.floatingCanonicalAlpha);
-    let hiddenRgb = 0;
+    const copy = f.coversBounds || (previous && insideCut && (this.floatingCanonicalAlpha ??= transparentWordsAreZero(buffer)));
     if (dest.w > 0 && dest.h > 0) {
       for (let y = dest.y; y < dest.y + dest.h; y++) {
         const src = (y - f.y) * buffer.width + dest.x - f.x;
         const dst = y * width + dest.x;
         if (copy) data.set(buffer.data.subarray(src, src + dest.w), dst);
-        else if (replaceCut) for (let x = 0; x < dest.w; x++) {
-          const c = buffer.data[src + x]!;
-          const visible = c >>> 24 ? c : 0;
-          data[dst + x] = visible;
-          hiddenRgb |= c ^ visible;
-        } else for (let x = 0; x < dest.w; x++) {
+        else for (let x = 0; x < dest.w; x++) {
           const c = buffer.data[src + x]!;
           if (c >>> 24) data[dst + x] = c;
         }
@@ -1409,7 +1398,6 @@ export class Editor {
     }
     if (cut) {
       this.floatingDestination = dest;
-      if (!previous) this.floatingCanonicalAlpha = !!replaceCut && hiddenRgb === 0;
       let dirty = previous ?? cut;
       if (!dirty.w || !dirty.h) dirty = dest;
       else if (dest.w && dest.h) dirty = unionRect(dirty, dest);
@@ -1792,6 +1780,15 @@ function restoreDestination(edit: CelEdit, cut: Rect, dest: Rect): void {
       if (end < to) data.set(original.subarray(end, to), end);
     }
   }
+}
+
+function transparentWordsAreZero(buffer: PixelBuffer): boolean {
+  const { data } = buffer;
+  for (let i = 0; i < data.length; i++) {
+    const color = data[i]!;
+    if (color && !(color >>> 24)) return false;
+  }
+  return true;
 }
 
 function coversBounds(buffer: PixelBuffer): boolean {
