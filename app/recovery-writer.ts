@@ -11,8 +11,8 @@
  * Where the worker cannot start or stops, the same store runs here. A worker that stopped is started
  * again after a write here succeeds, a few times per page load.
  */
-import { RecoveryConflict, recordInfo, storeAutosave, type Autosave, type KnownRecord, type MovedRecord, type RecordInfo } from "./autosave.js";
-import type { StoreReply, StoreRequest } from "./recovery.worker.js";
+import { hasPrevious, loadPrevious, RecoveryConflict, recordInfo, storeAutosave, type Autosave, type KnownRecord, type MovedRecord, type RecordInfo } from "./autosave.js";
+import type { RecoveryReply, RecoveryRequest, StoreRequest } from "./recovery.worker.js";
 
 type Moved = MovedRecord<RecordInfo>;
 type Pending = { resolve: (moved: Moved) => void; reject: (e: unknown) => void; here: () => Promise<Moved> };
@@ -51,11 +51,11 @@ function start(): Worker | null {
   } catch {
     return (worker = null);
   }
-  worker.onmessage = (e: MessageEvent<StoreReply>) => {
+  worker.onmessage = (e: MessageEvent<RecoveryReply>) => {
     const p = pending.get(e.data.id);
     if (!p) return;
     pending.delete(e.data.id);
-    if (e.data.ok) p.resolve(e.data.moved);
+    if (e.data.ok) p.resolve(e.data.previous);
     else if (e.data.conflict) p.reject(new RecoveryConflict(e.data.message));
     // Any other failure (the worker's IndexedDB connection, a Blob it could not read) is tried once
     // on the page before recovery is reported unavailable. A record the worker did commit is found
@@ -94,12 +94,30 @@ export async function storeRecovery(record: Omit<Autosave, "project"> & { projec
     return moved;
   }
   const id = nextId++;
+  const request: StoreRequest = { id, record, expected, expectedId: expected ? writtenBy.get(expected) ?? null : null };
+  const moved = await requestRecovery(w, request, here);
+  writtenBy.set(record, id);
+  return moved;
+}
+
+/** Lists the previous drawing without cloning its project onto the main thread. */
+export async function loadPreviousInfo(): Promise<RecordInfo | null> {
+  if (!worker && !(await hasPrevious())) return null;
+  const here = async () => {
+    const record = await loadPrevious();
+    return record && recordInfo(record);
+  };
+  const w = typeof Worker === "undefined" ? null : start();
+  return w ? (await requestRecovery(w, { id: nextId++, readPrevious: true }, here)) ?? null : here();
+}
+
+function requestRecovery(w: Worker, request: RecoveryRequest, here: () => Promise<Moved>): Promise<Moved> {
+  const { id } = request;
   // A worker that stays alive but never answers would hold every later autosave and the update
   // backup: after the deadline it is stopped and its requests run here.
   const deadline = setTimeout(() => pending.has(id) && stop(), REPLY_DEADLINE_MS);
-  const moved = await new Promise<Moved>((resolve, reject) => {
+  return new Promise<Moved>((resolve, reject) => {
     pending.set(id, { resolve, reject, here });
-    const request: StoreRequest = { id, record, expected, expectedId: expected ? writtenBy.get(expected) ?? null : null };
     try {
       w.postMessage(request);
     } catch (e) {
@@ -107,6 +125,4 @@ export async function storeRecovery(record: Omit<Autosave, "project"> & { projec
       reject(e);
     }
   }).finally(() => clearTimeout(deadline));
-  writtenBy.set(record, id);
-  return moved;
 }

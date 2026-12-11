@@ -161,6 +161,43 @@ async function seedPrevious(page: Page, withCurrent = false, previousProject?: s
   }, { withCurrent, previousProject, currentNeedsFileSave });
 }
 
+test("focus refreshes previous drawing details off the main thread", async ({ page }) => {
+  await page.addInitScript(() => {
+    const instrumented = window as Window & { previousReads?: number; previousReplies?: number };
+    instrumented.previousReads = 0;
+    instrumented.previousReplies = 0;
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (key) {
+      if (key === "previous") instrumented.previousReads!++;
+      return get.call(this, key);
+    };
+    const Native = window.Worker;
+    window.Worker = class extends Native {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (options?.name === "pixiful-recovery") this.addEventListener("message", (event) => {
+          if (event.data.ok && event.data.previous) instrumented.previousReplies!++;
+        });
+      }
+    };
+  });
+  await openApp(page);
+  await seedPrevious(page);
+  await openApp(page, { keepStorage: true });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(() => page.evaluate(() => (window as Window & { previousReplies?: number }).previousReplies ?? 0)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => (window as Window & { previousReads?: number }).previousReads)).toBe(1);
+  const editor = page.locator("pixiful-editor");
+  await editor.locator(".doc-btn").click();
+  const recover = editor.getByRole("menuitem", { name: "Recover work…" });
+  await expect(recover).toBeVisible();
+  await recover.click();
+  const dialog = editor.getByRole("dialog", { name: "Recover work" });
+  await expect(dialog.getByRole("radio", { name: /Earlier drawing/ })).toBeChecked();
+  await expect(dialog.getByRole("img", { name: "Artwork preview" })).toBeVisible();
+  expect(await page.evaluate(() => (window as Window & { previousReads?: number }).previousReads ?? 0)).toBeGreaterThan(1);
+});
+
 for (const unsaved of [true, false]) {
   test(`startup restores a ${unsaved ? "dirty recovery copy" : "clean update backup"} with the right save protection`, async ({ page }) => {
     await page.addInitScript(() => Reflect.deleteProperty(window, "showSaveFilePicker"));
@@ -266,6 +303,33 @@ test("a changed recovery record never replaces the active drawing", async ({ pag
   await editor.getByRole("menuitem", { name: "Recover work…" }).click();
   await recovery.getByRole("button", { name: "Recover", exact: true }).click();
   await expect(page).toHaveTitle(/Earlier drawing · Pixiful/);
+});
+
+test("recovery checks the exact previewed project even when its metadata is unchanged", async ({ page }) => {
+  await openApp(page);
+  await seedPrevious(page);
+  await openApp(page, { keepStorage: true });
+  const editor = page.locator("pixiful-editor");
+  await editor.locator(".doc-btn").click();
+  await editor.getByRole("menuitem", { name: "Recover work…" }).click();
+  const recovery = editor.getByRole("dialog", { name: "Recover work" });
+  await expect(recovery.getByRole("img", { name: "Artwork preview" })).toBeVisible();
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open("pixel-editor", 2);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction("autosave", "readwrite");
+      const store = tx.objectStore("autosave");
+      const get = store.get("previous");
+      get.onsuccess = () => store.put({ ...get.result, project: `${get.result.project} ` }, "previous");
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  }));
+  await recovery.getByRole("button", { name: "Recover", exact: true }).click();
+  await expect(recovery.getByRole("alert")).toContainText("has changed");
+  await expect(page).toHaveTitle(/Untitled · Pixiful/);
 });
 
 test("recovery preserves a peer tab's active snapshot at the same edit sequence", async ({ page }) => {
@@ -704,6 +768,12 @@ test("a recovery worker that never answers is stopped after a deadline and the w
     } as typeof Worker;
   });
   await openApp(page);
+  await seedPrevious(page);
+  await openApp(page, { keepStorage: true });
+  const editor = page.locator("pixiful-editor");
+  await editor.locator(".doc-btn").click();
+  await expect(editor.getByRole("menuitem", { name: "Recover work…" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.locator("pixiful-editor").getByRole("application").press("-");
   await click(page, 3, 3);
   await page.clock.fastForward(1_000); // the autosave debounce: the request goes to the silent worker

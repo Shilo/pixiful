@@ -7,17 +7,37 @@
 // default document (the click must make the document dirty).
 // metrics: readyMs (editor ready), entryMs (main entry script response end), mountChunkMs
 // (editor chunk response end), requests (resource entries).
-import { appUrl, clearRecovery, click, frameIn, iframe, rendererOf, taskIn, toParentClock, until, usePointer } from "./_load.mjs";
+import { appUrl, clearRecovery, click, dims, frameIn, iframe, projectText, rendererOf, taskIn, toParentClock, until, usePointer } from "./_load.mjs";
 
 export const meta = { description: "Standalone app cold start to first pencil input" };
 
 export async function setup(params, ctx) {
   usePointer(params);
   ctx.state.url = new URL(appUrl(import.meta.url), location.href).href;
+  if (params.previous) {
+    const [width, height] = dims({ res: params.previous });
+    ctx.state.previousProject = await projectText(width, height, 1);
+  }
+}
+
+function seedPrevious(project) {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("pixel-editor", 2);
+    request.onupgradeneeded = () => request.result.createObjectStore("autosave");
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const transaction = db.transaction("autosave", "readwrite");
+      transaction.objectStore("autosave").put({ docId: "bench-previous", title: "Previous drawing", project, savedAt: 1, seq: 1 }, "previous");
+      transaction.oncomplete = () => { db.close(); resolve(); };
+      transaction.onabort = () => { db.close(); reject(transaction.error); };
+    };
+  });
 }
 
 async function once(ctx, i) {
   await clearRecovery();
+  if (ctx.state.previousProject) await seedPrevious(ctx.state.previousProject);
   const t0 = performance.now();
   const f = iframe(ctx.root, `${ctx.state.url}?cold=${ctx.round}-${i}-${Math.random().toString(36).slice(2)}`);
   try {
@@ -29,6 +49,7 @@ async function once(ctx, i) {
     await el.ready;
     await until(() => f.contentDocument.body.classList.contains("ready"), win);
     const readyMs = performance.now() - t0;
+    if (ctx.state.previousProject && !el.ws.opts.recovery.list().length) throw new Error("Previous drawing absent from the ready editor");
     click(el, 1, 1);
     await frameIn(win);
     await taskIn(win);

@@ -6,8 +6,8 @@ import { definePixelEditor, type PixelEditorElement, type SaveResult } from "../
 import { standaloneToastLanes, Toast, TOAST_STYLES } from "../src/ui/toast.js";
 import { standaloneFileOpen } from "../src/ui/standalone-file-open.js";
 import { LEGACY_PROJECT_EXTENSIONS, PROJECT_EXTENSION, PROJECT_FILE_NAME, PROJECT_FILE_TYPE } from "../src/core/project-file.js";
-import { clearAutosave, loadAutosave, loadPrevious, moveToPrevious, RecoveryConflict, storeAutosave, swapWithPrevious, type Autosave, type KnownRecord, type RecordInfo } from "./autosave.js";
-import { storeRecovery } from "./recovery-writer.js";
+import { clearAutosave, loadAutosave, loadPrevious, moveToPrevious, RecoveryConflict, recordInfo, storeAutosave, swapWithPrevious, type Autosave, type KnownRecord, type RecordInfo } from "./autosave.js";
+import { loadPreviousInfo, storeRecovery } from "./recovery-writer.js";
 import { applyUpdateBeforeStart, startOfflineApp } from "./pwa.js";
 import { i18n, pickLanguage, startLanguage, t } from "./i18n.js";
 
@@ -104,12 +104,14 @@ async function start(): Promise<void> {
   let lastStored: KnownRecord | null = saved;
   if (saved) session.id = saved.docId;
   /** The drawing replaced when another one was started or opened (offered in the Document menu). */
-  let previous: RecordInfo | null = await loadPrevious().catch(() => null);
+  let previous: RecordInfo | null = await loadPrevious().then((record) => record && recordInfo(record), () => null);
+  /** The exact revision shown in the open recovery dialog, released when the dialog closes. */
+  let previousPreview: { id: string; read: Promise<Autosave | null> } | null = null;
   /** Bumped by every change of `previous`, so a slower read never replaces a newer value. */
   let previousGen = 0;
   const refreshPrevious = async () => {
     const gen = ++previousGen;
-    const record = await loadPrevious().catch(() => null);
+    const record = await loadPreviousInfo().catch(() => null);
     if (gen === previousGen) previous = record;
   };
   /**
@@ -118,10 +120,8 @@ async function start(): Promise<void> {
    * record that changed meanwhile is not returned.
    */
   const fullPrevious = async (info: RecordInfo): Promise<Autosave | null> => {
-    if (info.project !== undefined) return info as Autosave;
     const record = await loadPrevious();
-    if (!record || recoveryId(record) !== recoveryId(info) || record.title !== info.title) return null;
-    if (previous === info) previous = record;
+    if (!record || recoveryId(record) !== recoveryId(info) || record.title !== info.title || record.needsFileSave !== info.needsFileSave) return null;
     return record;
   };
 
@@ -295,7 +295,13 @@ async function start(): Promise<void> {
       preview: async (id, signal) => {
         const info = previous;
         if (!info || recoveryId(info) !== id) return null;
-        const record = await fullPrevious(info);
+        signal.throwIfAborted();
+        const preview = { id, read: fullPrevious(info) };
+        previousPreview = preview;
+        signal.addEventListener("abort", () => {
+          if (previousPreview === preview) previousPreview = null;
+        }, { once: true });
+        const record = await preview.read;
         if (!record) return null;
         const [{ deserializeProject }, { scaleNearest }, { encodePng }] = await Promise.all([
           import("../src/core/project.js"), import("../src/core/selection.js"), import("../src/io/browser.js"),
@@ -303,7 +309,7 @@ async function start(): Promise<void> {
         signal.throwIfAborted();
         const project = await deserializeProject(record.project);
         signal.throwIfAborted();
-        if (previous !== record) return null;
+        if (!previous || recoveryId(previous) !== id || previous.title !== info.title) return null;
         const pixels = project.composite(project.frames[0]!.id);
         const scale = Math.min(1, 192 / Math.max(pixels.width, pixels.height));
         const png = await encodePng(scale === 1 ? pixels : scaleNearest(pixels,
@@ -334,13 +340,14 @@ async function start(): Promise<void> {
     if (recovering || updateLock) throw new Error(t("recovery.busy"));
     if (!info || recoveryId(info) !== id)
       throw new Error(t("recovery.changed"));
+    const preview = previousPreview?.id === id ? previousPreview : null;
     recovering = true;
     clearTimeout(timer);
     let restored = false;
     try {
       while (movingPrevious) await movingPrevious;
       await writing;
-      const expected = await fullPrevious(info).catch(() => null);
+      const expected = await (preview?.read ?? fullPrevious(info)).catch(() => null);
       if (!expected) throw new Error(t("recovery.changed"));
       const active = session;
       const seq = editSeq;

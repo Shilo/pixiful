@@ -91,7 +91,7 @@ export const loadAutosave = async (): Promise<Autosave | null> => recoveryRecord
  * A record as the Document menu knows it: everything but the project, which is read only to preview
  * or recover it.
  */
-export type RecordInfo = Omit<Autosave, "project"> & { project?: string };
+export type RecordInfo = Omit<Autosave, "project">;
 
 /** The record without its project: what a write reports, so nobody reads "previous" back to list it. */
 export const recordInfo = ({ project: _, ...info }: Autosave): RecordInfo => info;
@@ -135,6 +135,9 @@ export async function storeAutosave(v: Autosave, known: KnownRecord | null): Pro
 
 /** The previous drawing's record, if any (the one replaced when another drawing was started or opened). */
 export const loadPrevious = async (): Promise<Autosave | null> => recoveryRecord(await tx("readonly", (s) => s.get(PREVIOUS)));
+
+/** Check for a previous copy without loading its project or starting the recovery worker. */
+export const hasPrevious = async (): Promise<boolean> => !!(await tx("readonly", (s) => s.count(PREVIOUS)));
 
 /** A clean new canvas still replaces the previous session's recovery copy. */
 export async function moveToPrevious(docId: string, seq: number): Promise<void> {

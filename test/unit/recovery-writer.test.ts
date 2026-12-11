@@ -1,18 +1,18 @@
 // The app's autosave writer (app/recovery-writer.ts) with a scripted recovery worker.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { StoreReply, StoreRequest } from "../../app/recovery.worker.js";
+import type { RecoveryReply, RecoveryRequest } from "../../app/recovery.worker.js";
 
 class RecoveryConflict extends Error {}
 const storeAutosave = vi.fn(async (_record: unknown, _expected: unknown): Promise<unknown> => undefined);
 vi.mock("../../app/autosave.js", async (actual) => ({ ...(await actual<object>()), RecoveryConflict, storeAutosave }));
 
 /** How each new worker answers a request; null: it never answers. */
-let answer: (req: StoreRequest) => StoreReply | null = (req) => ({ id: req.id, ok: true, chars: 0 });
+let answer: (req: RecoveryRequest) => RecoveryReply | null = (req) => ({ id: req.id, ok: true });
 let refuse = false;
 const made: FakeWorker[] = [];
 
 class FakeWorker {
-  onmessage: ((e: MessageEvent<StoreReply>) => void) | null = null;
+  onmessage: ((e: MessageEvent<RecoveryReply>) => void) | null = null;
   onerror: ((e: ErrorEvent) => void) | null = null;
   onmessageerror: (() => void) | null = null;
   terminated = false;
@@ -20,9 +20,9 @@ class FakeWorker {
     if (refuse) throw new Error("Workers are refused here");
     made.push(this);
   }
-  postMessage(req: StoreRequest): void {
+  postMessage(req: RecoveryRequest): void {
     const r = answer(req);
-    if (r) queueMicrotask(() => !this.terminated && this.onmessage?.({ data: r } as MessageEvent<StoreReply>));
+    if (r) queueMicrotask(() => !this.terminated && this.onmessage?.({ data: r } as MessageEvent<RecoveryReply>));
   }
   crash(): void {
     this.onerror?.({ preventDefault() {} } as ErrorEvent);
@@ -40,7 +40,7 @@ async function freshWriter() {
 }
 
 beforeEach(() => {
-  answer = (req) => ({ id: req.id, ok: true, chars: 0 });
+  answer = (req) => ({ id: req.id, ok: true });
   refuse = false;
   made.length = 0;
   storeAutosave.mockClear();
@@ -81,7 +81,7 @@ describe("recovery writer", () => {
       const pending = storeRecovery(record(restart * 2 + 1), null);
       made.at(-1)!.crash(); // its request runs on the page
       await pending;
-      answer = (req) => ({ id: req.id, ok: true, chars: 0 });
+      answer = (req) => ({ id: req.id, ok: true });
       // The next write runs on the page; the one after it gets a new worker.
       await storeRecovery(record(restart * 2 + 2), null);
       expect(made.length).toBe(restart + 1);
@@ -108,7 +108,7 @@ describe("recovery writer", () => {
     await vi.advanceTimersByTimeAsync(30_000);
     await pending;
     expect(made[0]!.terminated).toBe(true);
-    answer = (req) => ({ id: req.id, ok: true, chars: 0 });
+    answer = (req) => ({ id: req.id, ok: true });
     await storeRecovery(record(2), null);
     await storeRecovery(record(3), null);
     expect(made.length).toBe(2);
@@ -127,13 +127,13 @@ describe("recovery writer", () => {
 
   it("reports the record a write moved into the previous record, without its project", async () => {
     const moved = { docId: "other", title: "Other drawing", savedAt: 5, seq: 9, needsFileSave: true };
-    answer = (req) => ({ id: req.id, ok: true, chars: 0, moved });
+    answer = (req) => ({ id: req.id, ok: true, previous: moved });
     const { storeRecovery } = await freshWriter();
     await expect(storeRecovery(record(1), null)).resolves.toEqual(moved);
     // A write that moved nothing says so; one that cannot tell (already stored) says it does not know.
-    answer = (req) => ({ id: req.id, ok: true, chars: 0, moved: null });
+    answer = (req) => ({ id: req.id, ok: true, previous: null });
     await expect(storeRecovery(record(2), null)).resolves.toBeNull();
-    answer = (req) => ({ id: req.id, ok: true, chars: 0 });
+    answer = (req) => ({ id: req.id, ok: true });
     await expect(storeRecovery(record(3), null)).resolves.toBeUndefined();
     // On the page, the moved record's project is dropped too.
     refuse = true;
