@@ -3,15 +3,18 @@
 // metrics: rAF intervals, per-frame main-thread work, DOM writes. gap=<ms>: untimed idle before each
 // stroke (render caches released after a pause, such as the below-active composite, rebuild during it).
 import { setupHd, rafDrag } from "./_hd.mjs";
-import { nextTask } from "./_editor.mjs";
+import { coalescedMove, nextTask, workspace } from "./_editor.mjs";
 
 export const meta = { description: "HD pencil stroke, rAF-paced moves" };
 export async function setup(params, ctx) {
   await setupHd(import.meta.url, params, ctx, (s) => {
-    s.el.setTool("pencil");
+    s.el.setTool(params.tool === "shape" ? "shape" : "pencil");
+    if (params.tool === "shape") workspace(s.el).editor.updateSettings({ shapeKind: "rect", shapeFilled: true });
     s.el.setBrushSize(4);
   });
   ctx.state.gap = Number(params.gap ?? 0);
+  ctx.state.shape = params.tool === "shape";
+  ctx.state.dispatchMove = coalescedMove(Number(params.samples ?? 1));
 }
 export async function run(n, ctx) {
   const s = ctx.state;
@@ -21,7 +24,15 @@ export async function run(n, ctx) {
     if (s.gap) await new Promise((r) => setTimeout(r, s.gap));
     await nextTask();
     // A sweep across the middle of the artwork with a wave, 1/160 of the width per move.
-    const r = await rafDrag(s, { moves: 120, path: (i) => [s.w * (0.1 + (0.8 * i) / 120), s.h * (0.5 + 0.25 * Math.sin(i / 10 + k))] });
+    const r = await rafDrag(s, s.shape ? {
+      moves: 12,
+      path: (i) => [s.w * (0.2 + 0.5 * i / 12), s.h * (0.2 + 0.4 * i / 12)],
+      dispatchMove: s.dispatchMove,
+    } : {
+      moves: 120,
+      path: (i) => [s.w * (0.1 + 0.8 * i / 120), s.h * (0.5 + 0.25 * Math.sin(i / 10 + k))],
+      dispatchMove: s.dispatchMove,
+    });
     out.samples.push(...r.samples);
     out.metrics.events += r.metrics.events;
     for (const key of ["interval", "work", "writes"]) out.metrics[key].push(...r.metrics[key]);
