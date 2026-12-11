@@ -30,6 +30,12 @@ export async function setup(params, ctx) {
   if (block) {
     if (block >= Math.min(width, height)) throw new Error("Move block needs room to travel");
     selection = core.Selection.rect(width, height, { x: 0, y: 0, w: block, h: block });
+  } else if (pattern === "checkerboard") {
+    const mask = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) {
+      for (let x = y % 2; x < width; x += 2) mask[y * width + x] = 1;
+    }
+    selection = core.Selection.fromMask(width, height, mask);
   } else if (pattern === "masked" || pattern === "fragmented") {
     const mask = new Uint8Array(width * height).fill(1);
     for (let y = Math.floor(height / 3); y < Math.floor(height * 2 / 3); y++) {
@@ -124,6 +130,7 @@ export async function run(n, ctx) {
     else if (s.metric === "first") out.samples.push(drag.samples[0]);
     else if (s.metric === "first-work") out.samples.push(drag.metrics.firstWork);
     else if (s.metric === "steady") out.samples.push(...drag.samples.slice(1));
+    else if (s.metric === "interval") out.samples.push(...drag.metrics.interval);
     else if (s.metric === "release") out.samples.push(drag.metrics.up);
     else out.samples.push(...drag.samples);
     out.metrics.interval.push(...drag.metrics.interval);
