@@ -1520,6 +1520,9 @@ export class Editor {
     if (!f || !this.doc.host) return false;
     const b = this.floatingBounds();
     const { buffer } = f;
+    // The first and last pixel indices bound every visible pixel.
+    if (f.x >= b.x && f.y >= b.y && buffer.width - 1 + f.x < b.x + b.w &&
+        buffer.height - 1 + f.y < b.y + b.h) return false;
     for (let y = 0; y < buffer.height; y++) {
       const ty = y + f.y;
       for (let x = 0; x < buffer.width; x++) {
@@ -1541,6 +1544,7 @@ export class Editor {
     const f = this.floating;
     if (!f || !this.doc.host) return false;
     const b = this.floatingBounds();
+    if (f.buffer.width <= b.w && f.buffer.height <= b.h) return false;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let y = 0; y < f.buffer.height; y++) for (let x = 0; x < f.buffer.width; x++) {
       if (!(f.buffer.data[y * f.buffer.width + x]! >>> 24)) continue;

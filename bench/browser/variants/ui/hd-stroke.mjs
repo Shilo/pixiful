@@ -8,12 +8,16 @@ import { prepareMove, nextTask, untilPresented, workspace } from "./_editor.mjs"
 export const meta = { description: "HD pencil stroke, rAF-paced moves" };
 export async function setup(params, ctx) {
   await setupHd(import.meta.url, params, ctx, (s) => {
-    s.el.setTool(params.tool === "shape" ? "shape" : "pencil");
+    const tool = params.tool === "shape" || params.tool === "eraser" ? params.tool : "pencil";
+    s.el.setTool(tool);
     if (params.tool === "shape") workspace(s.el).editor.updateSettings({ shapeKind: "rect", shapeFilled: true });
+    if (params.mirror) s.el.setToolOptions({ mirrorX: true });
     s.el.setBrushSize(Number(params.size ?? 4));
   });
   ctx.state.gap = Number(params.gap ?? 0);
   ctx.state.shape = params.tool === "shape";
+  ctx.state.erase = params.tool === "eraser";
+  ctx.state.mirror = !!params.mirror;
   ctx.state.shared = Number(params.shared);
   ctx.state.moves = Number(params.moves ?? (ctx.state.shape ? 12 : 120));
   ctx.state.size = Number(params.size ?? 4);
@@ -37,6 +41,7 @@ export async function run(n, ctx) {
       const [x, y] = path(s.moves);
       check.push([x, y + Math.floor(s.size / 2)]);
     }
+    if (!s.shape && s.mirror) check.push(...check.map(([x, y]) => [s.w - 1 - x, y]));
     const original = check.map(([x, y]) => read(x, y));
     const edits = ed.doc.history.size;
     // A sweep across the middle of the artwork with a wave, 1/160 of the width per move.
@@ -55,7 +60,8 @@ export async function run(n, ctx) {
     out.metrics.up.push(r.metrics.up);
     out.metrics.renderer = r.metrics.renderer;
     if (r.metrics.profile) (out.metrics.profile ??= []).push(r.metrics.profile);
-    if (ed.doc.history.size !== edits + 1 || check.some(([x, y]) => read(x, y) !== ed.primary)) {
+    const painted = s.erase ? 0 : ed.primary;
+    if (ed.doc.history.size !== edits + 1 || check.some(([x, y]) => read(x, y) !== painted)) {
       throw new Error("HD stroke missed a landmark");
     }
     // Warmup and every timed replay start with the same artwork. Painting the
