@@ -411,13 +411,12 @@ export class ViewportInput {
         return;
       }
       if (this.drawingPointer === e.pointerId) {
-        const events = e.getCoalescedEvents?.();
         // A Move preview replaces the previous position. Replaying intermediate samples
         // only rebuilds the preview multiple times before the next frame.
+        const movesPixels = this.editor.tool === "move" || (this.editor.tool === "select" && this.editor.floating);
+        const events = movesPixels ? undefined : e.getCoalescedEvents?.();
         if (!events?.length) {
           this.editor.pointerMove(this.input(e));
-        } else if (this.editor.tool === "move" || (this.editor.tool === "select" && this.editor.floating)) {
-          this.editor.pointerMove(this.input(events[events.length - 1]!));
         } else {
           // Freehand strokes still use every sample to follow the actual pointer path.
           for (const sample of events) this.editor.pointerMove(this.input(sample));

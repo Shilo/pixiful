@@ -67,6 +67,10 @@ test("a coalesced drag on a large imported image previews the latest position on
   const color: [number, number, number, number] = [241, 23, 97, 255];
   expect(await transfer(page, "paste", { files: [{ name: "wide.png", type: "image/png", bytes: png(2000, 477, color) }] })).toBe(true);
   await expect(canvas(page)).toHaveAttribute("aria-label", /2000.*477/);
+  const renderer = process.env.PE_RENDERER;
+  if (renderer === "webgl2" || renderer === "webgpu") {
+    await expect(shadow(page).locator(".stage")).toHaveAttribute("data-renderer", renderer);
+  }
   await shadow(page).locator("button[data-tool=move]").click();
   const from = await docToClient(page, 900, 200);
   const to = await docToClient(page, 972, 224);
@@ -92,7 +96,8 @@ test("a coalesced drag on a large imported image previews the latest position on
       bubbles: true, cancelable: true, composed: true,
     });
     const parent = event(1);
-    const samples = Array.from({ length: 8 }, (_, index) => event((index + 1) / 8));
+    // The browser can adjust the dispatched coordinates after collecting the raw samples.
+    const samples = Array.from({ length: 8 }, (_, index) => event((index + 1) / 9));
     Object.defineProperty(parent, "getCoalescedEvents", { value: () => samples });
     try {
       target.dispatchEvent(parent);
