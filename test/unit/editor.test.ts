@@ -133,6 +133,19 @@ describe("Editor tools", () => {
     expect(copy.bounds).toEqual({ x: 0, y: 1, w: 2, h: 2 });
   });
 
+  it.each([false, true])("keeps selection pixels independent of writable bounds (mask read first: %s)", (readFirst) => {
+    const buf = new PixelBuffer(4, 1, new Uint32Array([1, 2, 3, 4]));
+    const sel = Selection.rect(4, 1, { x: 0, y: 0, w: 2, h: 1 })!;
+    if (readFirst) Array.from(sel.mask);
+    sel.bounds.x = 1;
+    expect(sel.contains(0, 0)).toBe(true);
+    expect(sel.contains(2, 0)).toBe(false);
+    expect(sel.extract(buf).data).toEqual(new Uint32Array([2, 0]));
+    sel.bounds.x = 3;
+    expect(sel.extract(buf).data).toEqual(new Uint32Array(2));
+    expect(sel.mask).toEqual(new Uint8Array([1, 1, 0, 0]));
+  });
+
   it("eyedropper samples the composite", () => {
     const { ed } = setup();
     ed.pointerDown(P(3, 3));
@@ -236,6 +249,26 @@ describe("Editor tools", () => {
     expect(ed.floating).toBeNull();
     expect(cel().get(5, 5)).toBe(red);
     expect(cel().get(0, 0)).toBe(red);
+  });
+
+  it.each([false, true])("moves a materialized selection to the release point (masked: %s)", (masked) => {
+    const { ed, cel } = setup(8, 2);
+    const blue = rgba(0, 0, 255);
+    cel().data.set([red, blue]);
+    const selection = Selection.rect(8, 2, { x: 0, y: 0, w: 2, h: 1 })!;
+    const mask = selection.mask;
+    if (masked) mask[1] = 0;
+    ed.setSelection(selection);
+    ed.setTool("move");
+    ed.pointerDown(P(0, 0));
+    ed.pointerMove(P(2, 0));
+    ed.pointerUp(P(5, 0));
+    expect(ed.floating?.x).toBe(5);
+    expect(ed.floating?.mask === null).toBe(!masked);
+    expect(ed.placeFloating()).toBe(true);
+    expect(cel().data.slice(0, 7)).toEqual(new Uint32Array([0, masked ? blue : 0, 0, 0, 0, red, masked ? 0 : blue]));
+    ed.undo();
+    expect(cel().data.slice(0, 7)).toEqual(new Uint32Array([red, blue, 0, 0, 0, 0, 0]));
   });
 
   it("copies and pastes pixels in display order across a reflected view", () => {

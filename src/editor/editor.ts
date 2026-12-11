@@ -938,6 +938,10 @@ export class Editor {
     }
     // Shapes commit exactly what the release position and modifiers describe.
     if (this.tool === "shape" && p) this.previewShape(p);
+    if (p && this.tool === "move" && (this.dragOffset || this.celMove) &&
+        (this.rasterPixelX(Math.floor(p.x)) !== this.last?.x || Math.floor(p.y) !== this.last?.y)) {
+      this.pointerMove(p);
+    }
     this.stroking = false;
     if (this.celMove) this.finishCelMove();
     if ((this.tool === "pencil" || this.tool === "eraser" || this.tool === "shape") && this.edit) {
@@ -1313,6 +1317,9 @@ export class Editor {
         const start = (b.y + y) * sel.width + b.x;
         mask.data.set(bits.subarray(start, start + b.w), y * b.w);
       }
+      // A fill or other reader may have materialized a solid selection. Detect it
+      // once at the lift, while still respecting mutations to the public mask.
+      if (b.x >= 0 && b.y >= 0 && b.x + b.w <= sel.width && b.y + b.h <= sel.height && !mask.data.includes(0)) mask = null;
     }
     this.selection = sel;
     this.floating = { buffer, mask, coversBounds: coversBounds(buffer), x: b.x, y: b.y, lifted: true };

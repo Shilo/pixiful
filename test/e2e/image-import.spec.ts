@@ -74,7 +74,7 @@ test("a coalesced drag on a large imported image previews the latest position on
   await shadow(page).locator("button[data-tool=move]").click();
   const from = await docToClient(page, 900, 200);
   const to = await docToClient(page, 972, 224);
-  const result = await page.evaluate(({ from, to }) => {
+  const result = await page.evaluate(async ({ from, to }) => {
     const host = document.querySelector("pixiful-editor")! as Element & { ws: { editor: Editor } };
     const ed = host.ws.editor;
     const target = host.shadowRoot!.querySelector<HTMLCanvasElement>(".stage canvas")!;
@@ -101,16 +101,23 @@ test("a coalesced drag on a large imported image previews the latest position on
     Object.defineProperty(parent, "getCoalescedEvents", { value: () => samples });
     try {
       target.dispatchEvent(parent);
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      const [panX, panY, zoom] = target.dataset.view!.split(",").map(Number) as [number, number, number];
+      const read = (target as unknown as Record<symbol, (x: number, y: number, w: number, h: number, presented: boolean) => Uint8ClampedArray | Promise<Uint8ClampedArray>>)[Symbol.for("pixiful.readScreen")]!;
+      const screen = async (x: number, y: number) => [...await read(Math.floor(panX + (x + 0.5) * zoom), Math.floor(panY + (y + 0.5) * zoom), 1, 1, true)];
+      const presented = await screen(90, 42);
+      const exposed = await screen(12, 42);
       target.dispatchEvent(new PointerEvent("pointerup", {
         clientX: to.x, clientY: to.y, pointerId: 1, pointerType: "mouse", isPrimary: true,
         bubbles: true, cancelable: true, composed: true,
       }));
-      return { count: updates.length, x: ed.floating?.x, y: ed.floating?.y };
+      return { count: updates.length, x: ed.floating?.x, y: ed.floating?.y, presented, exposed };
     } finally {
       ed.pointerMove = previous;
     }
   }, { from, to });
-  expect(result).toEqual({ count: 1, x: 72, y: 24 });
+  expect(result).toMatchObject({ count: 1, x: 72, y: 24, presented: color });
+  expect(result.exposed).not.toEqual(color);
   await canvas(page).focus();
   await page.keyboard.press("Enter");
   expect(await pixelAt(page, 0, 0)).toEqual([0, 0, 0, 0]);

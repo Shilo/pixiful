@@ -5,6 +5,7 @@ import { floodFill } from "./raster.js";
 export class Selection {
   declare readonly mask: Uint8Array;
   #bits: Uint8Array | null;
+  #region: Rect | null;
 
   constructor(
     readonly width: number,
@@ -13,6 +14,7 @@ export class Selection {
     readonly bounds: Rect,
   ) {
     this.#bits = mask;
+    this.#region = mask ? null : { ...bounds };
     if (mask) this.mask = mask;
     else {
       // Keep the public mask as an enumerable own property, including for copies of a Selection.
@@ -22,12 +24,15 @@ export class Selection {
 
   /** A rectangular selection needs no mask until a caller requests the pixel array. */
   get rectangular(): boolean {
-    return this.#bits === null;
+    const r = this.#region;
+    const b = this.bounds;
+    return this.#bits === null && !!r && b.x === r.x && b.y === r.y && b.w === r.w && b.h === r.h;
   }
 
   private materializeMask(): Uint8Array {
     if (this.#bits) return this.#bits;
-    const { width, height, bounds: r } = this;
+    const { width, height } = this;
+    const r = this.#region!;
     const mask = new Uint8Array(width * height);
     for (let y = r.y; y < r.y + r.h; y++) mask.fill(1, y * width + r.x, y * width + r.x + r.w);
     this.#bits = mask;
@@ -59,9 +64,10 @@ export class Selection {
   }
 
   contains(x: number, y: number): boolean {
-    if (!this.rectangular) return x >= 0 && y >= 0 && x < this.width && y < this.height && this.mask[y * this.width + x] === 1;
-    const b = this.bounds;
-    return x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h && Number.isInteger(x) && Number.isInteger(y);
+    if (x < 0 || y < 0 || x >= this.width || y >= this.height) return false;
+    const region = this.#region;
+    if (this.#bits || !region || !Number.isInteger(x) || !Number.isInteger(y)) return this.mask[y * this.width + x] === 1;
+    return x >= region.x && y >= region.y && x < region.x + region.w && y < region.y + region.h;
   }
 
   invert(): Selection | null {

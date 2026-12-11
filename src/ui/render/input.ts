@@ -411,10 +411,11 @@ export class ViewportInput {
         return;
       }
       if (this.drawingPointer === e.pointerId) {
-        // A Move preview replaces the previous position. Replaying intermediate samples
-        // only rebuilds the preview multiple times before the next frame.
-        const movesPixels = this.editor.tool === "move" || (this.editor.tool === "select" && this.editor.floating);
-        const events = movesPixels ? undefined : e.getCoalescedEvents?.();
+        // These previews replace the previous position. Host Shape keeps the full
+        // path because an intermediate position can produce a host refusal.
+        const { tool, floating, doc } = this.editor;
+        const latestOnly = tool === "move" || (tool === "select" && floating) || (tool === "shape" && !doc.host);
+        const events = latestOnly ? undefined : e.getCoalescedEvents?.();
         if (!events?.length) {
           this.editor.pointerMove(this.input(e));
         } else {
