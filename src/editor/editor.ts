@@ -1748,14 +1748,19 @@ function selectionFromFloating(w: number, h: number, f: Floating): Selection | n
   let minX = w, maxX = -1, minY = h, maxY = -1;
   for (let y = dest.y; y < dest.y + dest.h; y++) {
     const src = (y - f.y) * m.width - f.x;
-    for (let x = dest.x; x < dest.x + dest.w; x++) {
-      if (!m.data[src + x]) continue;
-      mask[y * w + x] = 1;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (minY === h) minY = y;
-      maxY = y;
-    }
+    const end = dest.x + dest.w;
+    let left = dest.x;
+    while (left < end && !m.data[src + left]) left++;
+    if (left === end) continue;
+    let right = end - 1;
+    while (right > left && !m.data[src + right]) right--;
+    // Bounds only depend on each row's first and last selected pixel.
+    const row = y * w;
+    for (let x = left; x <= right; x++) mask[row + x] = m.data[src + x] ? 1 : 0;
+    if (left < minX) minX = left;
+    if (right > maxX) maxX = right;
+    if (minY === h) minY = y;
+    maxY = y;
   }
   return maxX < 0 ? null : new Selection(w, h, mask, { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 });
 }
