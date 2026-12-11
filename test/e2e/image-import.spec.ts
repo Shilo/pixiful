@@ -139,6 +139,47 @@ test("an untyped image file pastes as movable pixels on existing work", async ({
   expect(await pixelAt(page, 1, 1)).toEqual(original);
 });
 
+test("page hide leaves a floating paste editable and confirmed New checkpoints its pixels", async ({ page }) => {
+  await openApp(page);
+  const editor = shadow(page);
+  const newDrawing = async (size: string) => {
+    await editor.locator(".doc-btn").click();
+    await editor.getByRole("menuitem", { name: "New…", exact: true }).click();
+    await dialog(page).getByRole("button", { name: size, exact: true }).click();
+    await dialog(page).getByRole("button", { name: "Create", exact: true }).click();
+    await expect(dialog(page)).toHaveCount(0);
+  };
+  await newDrawing("16 × 16");
+  await transfer(page, "paste", { files: [{ name: "pixel.png", bytes: png(1, 1) }] });
+  await expect(editor.locator("button[data-tool=move]")).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveTitle(/• Untitled/);
+  const hidden = await editor.evaluate(async (element) => {
+    const host = element as unknown as Pick<import("../../src/element.js").PixelEditorElement, "getProject"> & { ws: { editor: Editor } };
+    const read = host.getProject;
+    let captures = 0;
+    host.getProject = function () { captures++; return read.call(this); };
+    try {
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+      await Promise.resolve(); // The flush's write microtask has sampled the dirty state.
+    } finally { host.getProject = read; }
+    const floating = host.ws.editor.floating;
+    return { captures, position: floating && [floating.x, floating.y] as const };
+  });
+  expect(hidden.captures).toBe(0);
+  expect(await recoveryDrafts(page)).toHaveLength(0);
+  expect(hidden.position).not.toBeNull();
+
+  await newDrawing("32 × 32");
+  await expect(canvas(page)).toHaveAttribute("aria-label", /32.*32/);
+  await expect.poll(() => recoveryDrafts(page)).toMatchObject([{ width: 16, height: 16, needsFileSave: true }]);
+  await editor.locator(".doc-btn").click();
+  await editor.getByRole("menuitem", { name: "Recover work…" }).click();
+  await dialog(page).getByRole("button", { name: "Recover", exact: true }).click();
+  await expect(canvas(page)).toHaveAttribute("aria-label", /16.*16/);
+  const [x, y] = hidden.position!;
+  expect(await pixelAt(page, x, y)).toEqual([241, 23, 97, 255]);
+});
+
 test("oversized paste on a deliberate canvas requires a new drawing or cancellation", async ({ page }) => {
   await openApp(page);
   await click(page, 1, 1);

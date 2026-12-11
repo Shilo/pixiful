@@ -17,6 +17,7 @@ export class RecoverySession {
   handle: SaveFileHandle | null = null;
   cleanThrough = -1;
   writing?: Promise<void>;
+  queuedRecovery?: "default" | "strict";
   saving?: Promise<void>;
   private release?: Release;
   private registration?: Promise<void>;

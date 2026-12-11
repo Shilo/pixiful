@@ -109,7 +109,6 @@ async function start(): Promise<void> {
   let mountedCleanBackup: string | undefined;
   let session = startup.session ?? new RecoverySession();
   let timer = 0;
-  let queued = false;
   let transitioning = false;
   let transitionDone: Promise<void> | undefined;
   let recovering = false;
@@ -203,10 +202,11 @@ async function start(): Promise<void> {
     else setTimeout(scan, 100);
   };
 
+  const committedDirty = () => standaloneWorkspace.get(el)?.committedDirty() ?? false;
   const capture = async (target: RecoverySession, current: () => boolean): Promise<DraftRecord | undefined> => {
     const info = el.info;
     const seq = target.seq;
-    const needsFileSave = el.dirty;
+    const needsFileSave = committedDirty();
     const project = await el.getProject();
     if (target !== session || seq !== target.seq || !current()) return;
     return { docId: target.authority.docId, writeId: recoveryId(), seq, kind: "drawing",
@@ -229,13 +229,16 @@ async function start(): Promise<void> {
     recoveryOk = true;
     announce();
   };
-  const writeRecovery = async (durability: IDBTransactionDurability = "default") => {
+  const writeRecovery = async (durability: "default" | "strict" = "default") => {
     if (transitioning || updating) return;
     const target = session;
-    if (target.writing) { queued = true; return target.writing; }
+    if (target.writing) {
+      if (target.queuedRecovery !== "strict") target.queuedRecovery = durability;
+      return target.writing;
+    }
     const work = Promise.resolve().then(async () => {
       if (target !== session || transitioning || updating) return;
-      if (!el.dirty) {
+      if (!committedDirty()) {
         if (target.draft && !target.saving) await clear(target, target.seq);
         return;
       }
@@ -243,13 +246,15 @@ async function start(): Promise<void> {
       const record = await capture(target, () => true);
       if (record) await persist(target, record, durability);
     }).catch((error) => {
-      if (target === session && !(error instanceof RecoveryConflict && !el.dirty)) warn(error);
+      if (target === session && !(error instanceof RecoveryConflict && !committedDirty())) warn(error);
     }).finally(() => {
       target.writing = undefined;
-      if (queued) {
-        queued = false;
-        if (!transitioning && !updating) schedule();
-      }
+      const queued = target.queuedRecovery;
+      target.queuedRecovery = undefined;
+      if (!queued || target !== session || transitioning || updating) return;
+      // Background timers can stall. Drain a lifecycle flush as soon as the in-flight write settles.
+      if (queued === "strict") flush();
+      else schedule();
     });
     target.writing = work;
     return work;

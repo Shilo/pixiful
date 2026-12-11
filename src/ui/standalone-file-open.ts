@@ -29,6 +29,7 @@ export const standaloneWorkspace = new WeakMap<HTMLElement, {
     prepareMount?: () => Promise<void>,
     unreadable?: () => Error,
   ): Promise<boolean>;
+  committedDirty(): boolean;
   settleForUpdate(): (() => boolean) | undefined;
   dialogsOpen(): boolean;
   refreshRecovery(): void;

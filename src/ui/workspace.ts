@@ -677,6 +677,8 @@ export class Workspace {
       standaloneFileOpen.set(host, (read, onOpened, latest) => FileIO.openFile(this, read, { onOpened, latest }));
       standaloneWorkspace.set(host, {
         recover: (read, onOpened, prepareMount, unreadable) => FileIO.recoverDrawing(this, read, onOpened, prepareMount, unreadable),
+        // Standalone snapshots include committed pixels. A floating preview stays on the canvas.
+        committedDirty: () => ed.doc.history.dirty,
         settleForUpdate: () => this.transientDialogs.size ? undefined : FileIO.settleStandalone(this),
         dialogsOpen: () => !!this.transientDialogs.size,
         refreshRecovery: () => this.refreshRecoveryAttention(),

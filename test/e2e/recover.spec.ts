@@ -267,6 +267,74 @@ for (const refuse of [false, true]) {
   });
 }
 
+for (const rejectFollowUp of [false, true]) test(
+  rejectFollowUp ? "a failed queued page-hide flush reports the error without retrying forever"
+    : "a page hide during an in-flight autosave flushes newer pixels without another debounce",
+  async ({ page }) => {
+  type FlushProbe = { release?: () => void; requests: IDBTransactionDurability[] };
+  type ProbeWindow = Window & { flushProbe: FlushProbe };
+  await page.addInitScript((rejectFollowUp) => {
+    const probe: FlushProbe = { requests: [] };
+    (window as unknown as ProbeWindow).flushProbe = probe;
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (options?.name !== "pixiful-recovery") return;
+        const send = this.postMessage.bind(this);
+        this.postMessage = (message: { id: number; record?: unknown; durability?: IDBTransactionDurability }) => {
+          if (message.record && message.durability) probe.requests.push(message.durability);
+          if (rejectFollowUp && message.record && probe.requests.length === 2) {
+            queueMicrotask(() => this.onmessage?.(new MessageEvent("message", {
+              data: { id: message.id, ok: false, conflict: true, message: "Injected conflict" },
+            })));
+            return;
+          }
+          send(message);
+        };
+        this.addEventListener("message", (event) => {
+          if (!event.data.draft || probe.release) return;
+          event.stopImmediatePropagation();
+          probe.release = () => this.onmessage?.(event);
+        });
+      }
+    };
+  }, rejectFollowUp);
+  await openApp(page);
+  await click(page, 3, 3);
+  // The first real transaction has committed A, but the app still has an in-flight logical write.
+  await page.waitForFunction(() => !!(window as unknown as ProbeWindow).flushProbe.release);
+  const first = await firstDraft(page);
+  await holdDebounce(page);
+  await click(page, 8, 8);
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  expect(await recoveryDrafts(page)).toEqual([first]);
+  await page.evaluate(() => (window as unknown as ProbeWindow).flushProbe.release!());
+  if (rejectFollowUp) {
+    await expect(page.getByRole("alert").filter({ hasText: "Another tab changed the recovery copy" })).toBeVisible();
+    expect(await recoveryDrafts(page)).toEqual([first]);
+    expect(await page.evaluate(() => (window as unknown as ProbeWindow).flushProbe.requests)).toEqual(["default", "strict"]);
+    return;
+  }
+  await expect.poll(async () => (await recoveryDrafts(page))[0]?.seq).toBe(first.seq + 1);
+  expect(await page.evaluate(() => (window as unknown as ProbeWindow).flushProbe.requests)).toEqual(["default", "strict"]);
+  const project = await page.evaluate((docId) => new Promise<string>((resolve, reject) => {
+    const open = indexedDB.open("pixiful-recovery");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction("projects");
+      const read = tx.objectStore("projects").get(docId);
+      tx.oncomplete = () => { db.close(); resolve(read.result); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  }), first.docId);
+  const drawing = await deserializeProject(project);
+  const pixels = drawing.composite(drawing.frames[0]!.id);
+  expect(pixels.get(3, 3)).not.toBe(0);
+  expect(pixels.get(8, 8)).not.toBe(0);
+});
+
 test("an embedded recovery notice leaves the badge until the exact drafts are seen", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 550 });
   await openApp(page);
