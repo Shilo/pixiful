@@ -126,7 +126,7 @@ export class Selection {
     const { width: w, height: h, mask, bounds: b } = this;
     const right = b.x + b.w;
     const bottom = b.y + b.h;
-    if (Number.isInteger(w) && Number.isInteger(h) &&
+    if (ArrayBuffer.isView(mask) && Number.isInteger(w) && Number.isInteger(h) &&
         Number.isInteger(b.x) && Number.isInteger(b.y) && Number.isInteger(right) && Number.isInteger(bottom) &&
         b.x >= 0 && b.y >= 0 && right >= b.x && bottom >= b.y && right <= w && bottom <= h) {
       // Reuse the previous cell's membership and keep the document's right edge

@@ -121,6 +121,13 @@ describe("selection and transforms", () => {
     const selection = new Selection(1, 1, mask, { x: 0, y: 0, w: 1, h: 1 });
     expect(selection.edges()).toEqual([]);
   });
+  it("reads a proxied mask only at in-document coordinates", () => {
+    const mask = new Proxy(new Uint8Array([1]), {
+      get: (target, key) => key === "-1" ? 1 : Reflect.get(target, key),
+    });
+    const selection = new Selection(1, 1, mask, { x: 0, y: 0, w: 1, h: 1 });
+    expect(selection.edges()).toEqual([[0, 0, 1, 0], [0, 0, 0, 1], [1, 0, 1, 1], [0, 1, 1, 1]]);
+  });
   it("uses the mask’s actual bytes for packed outline scans", () => {
     const mask = new Uint8Array(8).fill(1);
     const selection = new Selection(4, 2, mask, { x: 0, y: 0, w: 4, h: 2 });
