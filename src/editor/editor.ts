@@ -1343,7 +1343,7 @@ export class Editor {
     const integerBounds = sel.width === width && Number.isInteger(b.x) && Number.isInteger(b.y) &&
       Number.isInteger(b.w) && Number.isInteger(b.h) && b.w > 0 && b.h > 0 &&
       b.x >= 0 && b.y >= 0 && b.x + b.w <= width && b.y + b.h <= height;
-    const words = bits && integerBounds && b.w >= 4 ? alignedMaskWords(bits, width * height) : null;
+    const words = bits && integerBounds && b.w >= 4 ? alignedMaskWords(bits, width * height, data) : null;
     for (let y = b.y; y < b.y + b.h; y++) {
       const start = y * width + b.x;
       if (!bits) data.fill(0, start, start + b.w);

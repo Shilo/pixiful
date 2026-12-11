@@ -388,6 +388,22 @@ describe("Editor tools", () => {
     expect(cel().data.every((color) => color === red)).toBe(true);
   });
 
+  it("reads aliased mask bytes as the live cel clears them", () => {
+    const { ed, cel } = setup(4, 1);
+    const blue = rgba(0, 0, 255);
+    const original = new Uint32Array([0x01010101, red, blue, red]);
+    cel().data.set(original);
+    const mask = new Uint8Array(cel().data.buffer, 0, 4);
+    ed.setSelection(Selection.fromMask(4, 1, mask));
+    ed.setTool("move");
+    ed.pointerDown(P(0, 0));
+    ed.pointerMove(P(4, 0));
+    expect(cel().data).toEqual(new Uint32Array([0, red, blue, red]));
+    ed.pointerUp();
+    ed.cancelFloating();
+    expect(cel().data).toEqual(original);
+  });
+
   it("finds the exact bounds of an irregular selection when the mask crosses a canvas edge", () => {
     const { ed, cel } = setup(8, 5);
     cel().data.fill(red);
