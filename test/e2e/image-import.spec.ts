@@ -97,6 +97,34 @@ test("oversized paste on a deliberate canvas requires a new drawing or cancellat
   expect(await pixelAt(page, 64, 36)).toEqual([241, 23, 97, 255]);
 });
 
+for (const kind of ["drop", "paste"] as const) {
+  test(`an oversized ${kind} opens at full size on a freshly created blank drawing`, async ({ page }) => {
+    await openApp(page);
+    await shadow(page).locator(".doc-btn").click();
+    await shadow(page).getByRole("menuitem", { name: "New…", exact: true }).click();
+    await dialog(page).getByRole("button", { name: "Create", exact: true }).click();
+    await expect(dialog(page)).toHaveCount(0);
+    const files = [{ name: "wide.png", bytes: png(72, 8) }];
+    await transfer(page, kind, { files });
+    await expect(canvas(page)).toHaveAttribute("aria-label", /72.*8/);
+    await expect(dialog(page)).toHaveCount(0);
+    expect(await pixelAt(page, 71, 7)).toEqual([241, 23, 97, 255]);
+  });
+}
+
+test("undoing to a blank canvas still asks before replacing the drawing", async ({ page }) => {
+  await openApp(page);
+  await click(page, 1, 1);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(page).toHaveTitle("Untitled · Pixiful");
+  await transfer(page, "drop", { files: [{ name: "wide.png", bytes: png(72, 8) }] });
+  await expect(dialog(page)).toContainText("Opening a new drawing closes this one.");
+  await dialog(page).getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(canvas(page)).toHaveAttribute("aria-label", /32.*32/);
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  expect((await pixelAt(page, 1, 1))[3]).toBe(255);
+});
+
 test("a multi-file drop on editor chrome lets the user choose and place one image", async ({ page }) => {
   await openApp(page);
   await click(page, 1, 1);

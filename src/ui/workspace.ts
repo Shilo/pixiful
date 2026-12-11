@@ -139,9 +139,9 @@ export class Workspace {
   readonly recoveryToast = new Toast(h("div", { class: "recovery-notice" }), () => Layout.layoutFeedback(this));
   readonly hostToast = new Toast(h("div", { class: "host-status", "aria-hidden": "true" }), () => Layout.layoutFeedback(this));
   readonly standaloneFeedback: HTMLElement | undefined;
-  private starterCanvas = true;
-  get isStarterCanvas(): boolean {
-    return !!this.standaloneFeedback && this.starterCanvas
+  blankCanvas: "starter" | "new" | null = "starter";
+  canAutoOpenImage(requiresChoice: boolean): boolean {
+    return !!this.standaloneFeedback && (this.blankCanvas === "starter" || (requiresChoice && this.blankCanvas === "new"))
       && !this.hasArt && !this.editor.dirty && this.title === "Untitled";
   }
   popover: HTMLElement | null = null;
@@ -583,7 +583,7 @@ export class Workspace {
     sub(ed.events.on("document", (doc) => this.els.canvas.setAttribute("aria-label", canvasLabel(this.t, doc.width, doc.height))));
     e.canvas.setAttribute("aria-label", canvasLabel(this.t, ed.doc.width, ed.doc.height));
     sub(ed.events.on("document", () => {
-      this.starterCanvas = false;
+      this.blankCanvas = null;
       this.dropDownload?.abort();
       this.drawerTouched = false;
       this.aiTool.quietLayers.clear();
@@ -764,7 +764,7 @@ export class Workspace {
 
   /** Renames the document (the bar, its accessible name and exports follow). */
   setTitle(title: string): void {
-    if (title !== this.title) this.starterCanvas = false;
+    if (title !== this.title) this.blankCanvas = null;
     this.title = title;
     this.queueRender();
   }

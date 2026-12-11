@@ -23,6 +23,7 @@ export function newDocument(ws: Workspace, width: number, height: number, backgr
   ws.setPanelEnabled(ANIMATE_PANEL.id, false, false);
   ws.framesDismissed = false;
   ws.editor.setDocument(doc);
+  ws.blankCanvas = "new";
 }
 
 export async function openFromPicker(ws: Workspace): Promise<void> {
@@ -411,10 +412,11 @@ async function importImage(ws: Workspace, file: Blob, name: string, dropped: boo
     const paste = () => {
       if (current()) ed.paste(buf);
     };
-    // A browser clipboard can represent copied pixels and a copied file the same way.
-    // Paste fits into an existing drawing. Only the untouched starter canvas opens immediately.
-    if (canOpen && ws.isStarterCanvas) return openImage();
-    if (canOpen && (oversized || dropped || !canPaste)) {
+    // A fitting paste respects the size chosen in New. An empty, untouched canvas
+    // can open the image directly when the alternative would be an import dialog.
+    const requiresChoice = oversized || dropped || !canPaste;
+    if (canOpen && ws.canAutoOpenImage(requiresChoice)) return openImage();
+    if (canOpen && requiresChoice) {
       let placing = false;
       const replace = ed.dirty
         ? ws.l("file.importDiscard", { title: ws.shownName })
