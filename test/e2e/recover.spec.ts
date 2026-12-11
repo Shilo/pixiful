@@ -332,6 +332,29 @@ test("recovery checks the exact previewed project even when its metadata is unch
   await expect(page).toHaveTitle(/Untitled · Pixiful/);
 });
 
+test("Recover retries when reading the previous drawing for its preview failed", async ({ page }) => {
+  await openApp(page);
+  await seedPrevious(page);
+  await openApp(page, { keepStorage: true });
+  await page.evaluate(() => {
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (key) {
+      if (key === "previous") {
+        IDBObjectStore.prototype.get = get;
+        throw new Error("Temporary failure reading the previous drawing");
+      }
+      return get.call(this, key);
+    };
+  });
+  const editor = page.locator("pixiful-editor");
+  await editor.locator(".doc-btn").click();
+  await editor.getByRole("menuitem", { name: "Recover work…" }).click();
+  const recovery = editor.getByRole("dialog", { name: "Recover work" });
+  await expect(recovery.getByText("Preview unavailable")).toBeVisible();
+  await recovery.getByRole("button", { name: "Recover", exact: true }).click();
+  await expect(page).toHaveTitle(/Earlier drawing · Pixiful/);
+});
+
 test("recovery preserves a peer tab's active snapshot at the same edit sequence", async ({ page }) => {
   await openApp(page);
   await seedPrevious(page, true);

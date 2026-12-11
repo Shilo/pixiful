@@ -347,7 +347,7 @@ async function start(): Promise<void> {
     try {
       while (movingPrevious) await movingPrevious;
       await writing;
-      const expected = await (preview?.read ?? fullPrevious(info)).catch(() => null);
+      const expected = await (preview ? preview.read.catch(() => fullPrevious(info)) : fullPrevious(info)).catch(() => null);
       if (!expected) throw new Error(t("recovery.changed"));
       const active = session;
       const seq = editSeq;
