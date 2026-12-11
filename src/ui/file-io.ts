@@ -29,22 +29,34 @@ export function newDocument(ws: Workspace, width: number, height: number, backgr
 export async function openFromPicker(ws: Workspace): Promise<void> {
   if (!ws.allowed("replaceDocument")) return; // checked before the file chooser opens
   const file = await pickFile(`image/png,image/gif,image/jpeg,image/webp,${PROJECT_EXTENSION},${LEGACY_PROJECT_EXTENSIONS.join(",")},application/json,.json,${ASEPRITE_ACCEPT}`);
-  if (file) await openFile(ws, file);
+  if (file) await openFile(ws, () => file);
 }
 
-export async function openFile(ws: Workspace, file: File): Promise<void> {
-  if (!ws.allowed("replaceDocument")) return;
+export async function openFile(
+  ws: Workspace,
+  read: () => File | Promise<File>,
+  onOpened?: (file: File) => void,
+): Promise<boolean | undefined> {
+  if (ws.transientDialogs.size) return;
+  if (!ws.allowed("replaceDocument")) return false;
   const current = importTarget(ws);
   try {
+    const file = await read();
+    if (!current()) return;
     const doc = await readDocument(ws, file, current);
-    if (!doc || !current() || ws.transientDialogs.size || !(await Dialogs.confirmDiscard(ws))) return;
-    if (current() && ws.allowed("replaceDocument")) {
-      ws.openGeneration++;
-      ws.setTitle(titleFromFileName(file.name));
-      setDoc(ws, doc);
-    }
+    if (!doc || !current() || ws.transientDialogs.size) return;
+    if (!(await Dialogs.confirmDiscard(ws))) return false;
+    if (!current()) return;
+    if (!ws.allowed("replaceDocument")) return false;
+    ws.openGeneration++;
+    ws.setTitle(titleFromFileName(file.name));
+    setDoc(ws, doc);
+    onOpened?.(file);
+    return true;
   } catch (e) {
-    if (current()) ws.notify(e instanceof Error ? ws.say(e) : ws.t("file.openFailed"), "error");
+    if (!current()) return;
+    ws.notify(e instanceof Error ? ws.say(e) : ws.t("file.openFailed"), "error");
+    return false;
   }
 }
 
@@ -374,7 +386,7 @@ async function importFiles(ws: Workspace, files: File[], dropped: boolean): Prom
   const current = importTarget(ws);
   const file = files.length === 1 ? supported[0] : await chooseImport(ws, supported, (file) => file.name);
   if (!file || !current()) return;
-  if (isNativeFile(file)) await openFile(ws, file);
+  if (isNativeFile(file)) await openFile(ws, () => file);
   else await importImage(ws, file, !dropped && /^image\.png$/i.test(file.name) ? "" : file.name, dropped, current);
 }
 

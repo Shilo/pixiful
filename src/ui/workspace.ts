@@ -31,6 +31,7 @@ import * as RecoveryAttention from "./recovery-attention.js";
 import * as Popovers from "./popovers.js";
 import * as MainMenu from "./main-menu.js";
 import * as FileIO from "./file-io.js";
+import { standaloneFileOpen } from "./standalone-file-open.js";
 import { mayDropImage } from "../io/image-transfer.js";
 import * as Keyboard from "./keyboard.js";
 import * as Tooltips from "./tooltips.js";
@@ -672,6 +673,10 @@ export class Workspace {
     Popovers.bindPopoverButton(this, e.paletteZoom, () => Popovers.menu(this, e.paletteZoom, Status.zoomItems(this), undefined, this.t("chrome.zoom.name")));
 
     const host = this.root.host as HTMLElement;
+    if (this.standaloneFeedback) {
+      standaloneFileOpen.set(host, (read, onOpened) => FileIO.openFile(this, read, onOpened));
+      this.disposers.push(() => { standaloneFileOpen.delete(host); });
+    }
     // Leaving the page with unsaved work asks the host to store it now, before any debounce.
     this.disposers.push(watchPageLeave(window, () => ({ dirty: ed.dirty, version: ed.doc.history.revision }),
       (reason) => host.dispatchEvent(new CustomEvent("persistrequest", { detail: { reason } }))));
@@ -1153,10 +1158,6 @@ export class Workspace {
 
   async openFromPicker(): Promise<void> {
     return FileIO.openFromPicker(this);
-  }
-
-  async openFile(file: File): Promise<void> {
-    return FileIO.openFile(this, file);
   }
 
   /** Opens an image or project; replaces the current document. */
