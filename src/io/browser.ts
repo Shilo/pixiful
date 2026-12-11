@@ -31,19 +31,23 @@ function ctx2d(c: HTMLCanvasElement | OffscreenCanvas): CanvasRenderingContext2D
 /** Largest encoded file accepted for import. */
 export const MAX_IMPORT_BYTES = 256 * 1024 * 1024;
 
+function imageTooLarge(width: number, height: number): never {
+  throw keyed(new ImageLoadError(`The image is ${width}×${height}; the largest canvas is ${MAX_SIZE}×${MAX_SIZE}.`), "error.image.canvasTooLarge", { width, height, max: MAX_SIZE });
+}
+
 /**
  * A still PNG or a GIF's first frame decoded without a canvas (src/io/png.ts), so its pixels are
  * exact; else null, and the canvas decodes it. Files typed as another image format never load the
  * decoder; a PNG or GIF served under any other type is still recognized by its bytes.
  */
-const exactImage = (blob: Blob) => (/^image\/(jpe?g|webp|avif|bmp)/i.test(blob.type) ? null : import("./png.js").then((m) => m.decodeExactBlob(blob, MAX_SIZE), () => null));
+const exactImage = (blob: Blob) => (/^image\/(jpe?g|webp|avif|bmp)/i.test(blob.type) ? null : import("./png.js").then((m) => m.decodeExactBlob(blob, MAX_SIZE, imageTooLarge), () => null));
 
 /** Decodes any supported source into a PixelBuffer at its natural size. */
 
 export async function decodeImage(source: ImageSource): Promise<PixelBuffer> {
   const tooBig = (w: number, h: number) => w > MAX_SIZE || h > MAX_SIZE;
   if (typeof ImageData !== "undefined" && source instanceof ImageData) {
-    if (tooBig(source.width, source.height)) throw keyed(new ImageLoadError(`The image is ${source.width}×${source.height}; the largest canvas is ${MAX_SIZE}×${MAX_SIZE}.`), "error.image.canvasTooLarge", { width: source.width, height: source.height, max: MAX_SIZE });
+    if (tooBig(source.width, source.height)) imageTooLarge(source.width, source.height);
     return PixelBuffer.fromRGBA(source.width, source.height, source.data);
   }
   if (source instanceof Blob && source.size > MAX_IMPORT_BYTES) throw keyed(new ImageLoadError("This file is too large to open (over 256 MB)."), "error.fileTooLarge");
@@ -77,14 +81,16 @@ export async function decodeImage(source: ImageSource): Promise<PixelBuffer> {
     const w = "naturalWidth" in bitmap && bitmap.naturalWidth ? bitmap.naturalWidth : bitmap.width;
     const h = "naturalHeight" in bitmap && bitmap.naturalHeight ? bitmap.naturalHeight : bitmap.height;
     if (!w || !h) throw keyed(new ImageLoadError("The image is empty."), "error.image.empty");
-    if (tooBig(w, h)) throw keyed(new ImageLoadError(`The image is ${w}×${h}; the largest canvas is ${MAX_SIZE}×${MAX_SIZE}.`), "error.image.canvasTooLarge", { width: w, height: h, max: MAX_SIZE });
+    if (tooBig(w, h)) imageTooLarge(w, h);
     const canvas = makeCanvas(w, h);
     try {
       const ctx = ctx2d(canvas);
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(bitmap as CanvasImageSource, 0, 0);
-      const data = ctx.getImageData(0, 0, w, h);
-      return PixelBuffer.fromRGBA(w, h, data.data);
+      // getImageData owns a new RGBA array. The caller never sees it, so handing the
+      // same storage to the cel avoids keeping a second full-size copy alive.
+      const { data } = ctx.getImageData(0, 0, w, h);
+      return new PixelBuffer(w, h, new Uint32Array(data.buffer, data.byteOffset, w * h));
     } finally {
       release(canvas);
     }

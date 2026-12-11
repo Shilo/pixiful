@@ -1408,12 +1408,29 @@ export class CelEdit {
   /** Puts the cel back to its pre-edit state wherever it was touched. */
   restore(): void {
     if (!this.bounds) return;
-    const w = this.buffer.width;
-    for (const t of this.tiles) {
-      const r = this.tileRect(t);
-      for (let y = r.y; y < r.y + r.h; y++) {
-        const s = y * w + r.x;
-        this.buffer.data.set(this.before.subarray(s, s + r.w), s);
+    const { width, height, data } = this.buffer;
+    const b = this.bounds;
+    const left = Math.floor(b.x / PATCH_TILE) * PATCH_TILE;
+    const top = Math.floor(b.y / PATCH_TILE) * PATCH_TILE;
+    const right = Math.ceil((b.x + b.w) / PATCH_TILE) * PATCH_TILE;
+    const bottom = Math.ceil((b.y + b.h) / PATCH_TILE) * PATCH_TILE;
+    // Large rectangular previews tend to touch every tile inside their dirty bounds. Copy
+    // contiguous rows in that case, without slicing the same row again for each tile.
+    if (this.tiles.size === ((right - left) / PATCH_TILE) * ((bottom - top) / PATCH_TILE)) {
+      const endX = Math.min(right, width);
+      const endY = Math.min(bottom, height);
+      if (left === 0 && endX === width && top === 0 && endY === height) data.set(this.before);
+      else for (let y = top; y < endY; y++) {
+        const row = y * width;
+        data.set(this.before.subarray(row + left, row + endX), row + left);
+      }
+    } else {
+      for (const t of this.tiles) {
+        const r = this.tileRect(t);
+        for (let y = r.y; y < r.y + r.h; y++) {
+          const s = y * width + r.x;
+          data.set(this.before.subarray(s, s + r.w), s);
+        }
       }
     }
     this.emitPixels(this.bounds);
@@ -1430,27 +1447,35 @@ export class CelEdit {
       this.releaseIfFresh();
       return false;
     }
-    const w = this.buffer.width;
-    const h = this.buffer.height;
+    const { width: w, height: h, data } = this.buffer;
+    const rects: Rect[] = [];
+    for (const t of [...this.tiles].sort((a, b) => a - b)) {
+      const r = this.tileRect(t);
+      let changed = false;
+      tile: for (let y = r.y; y < r.y + r.h; y++) {
+        const start = y * w + r.x;
+        for (let i = start; i < start + r.w; i++) {
+          if (data[i] === this.before[i]) continue;
+          changed = true;
+          break tile;
+        }
+      }
+      if (!changed) continue;
+      // Keep sparse changes as tiles, but copy adjacent changed tiles in one strip.
+      // Large edits then need one copy per strip row instead of a copy per tile row.
+      const last = rects.at(-1);
+      if (last?.y === r.y && last.x + last.w === r.x) last.w += r.w;
+      else rects.push(r);
+    }
     const patches: Array<{ r: Rect; before: Uint32Array; after: Uint32Array }> = [];
     let bounds: Rect | null = null;
-    for (const t of this.tiles) {
-      const r = this.tileRect(t);
+    for (const r of rects) {
       const before = new Uint32Array(r.w * r.h);
       for (let row = 0; row < r.h; row++) {
         const s = (r.y + row) * w + r.x;
         before.set(this.before.subarray(s, s + r.w), row * r.w);
       }
-      const after = this.buffer.read(r);
-      let changed = false;
-      for (let i = 0; i < after.length; i++) {
-        if (after[i] !== before[i]) {
-          changed = true;
-          break;
-        }
-      }
-      if (!changed) continue;
-      patches.push({ r, before, after });
+      patches.push({ r, before, after: this.buffer.read(r) });
       bounds = unionRect(bounds, r);
     }
     if (!patches.length || !bounds) {

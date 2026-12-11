@@ -2,7 +2,7 @@
  * Real-browser performance measurements. Writes docs/performance/results-<browser>.json.
  * Run: npx playwright test --config test/perf/playwright.config.ts
  */
-import { expect, test } from "@playwright/test";
+import { expect, test, type Request } from "@playwright/test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 // Results are merged into the file after every test, so a failing test
@@ -22,10 +22,11 @@ const results: Record<string, unknown> = new Proxy({} as Record<string, unknown>
 });
 
 test("startup: loader, lazy chunk and first paint", async ({ page }) => {
-  const bytes: Record<string, number> = {};
-  page.on("response", async (r) => {
-    if (r.request().resourceType() === "script") bytes[new URL(r.url()).pathname.split("/").pop()!] = (await r.body()).length;
-  });
+  const scripts: Request[] = [];
+  const recordScript = (request: Request) => {
+    if (request.resourceType() === "script") scripts.push(request);
+  };
+  page.on("requestfinished", recordScript);
   // Record the moment the app marks itself ready, not when Playwright's polling notices it.
   await page.addInitScript(() => {
     const w = window as unknown as { __readyAt?: number };
@@ -57,6 +58,12 @@ test("startup: loader, lazy chunk and first paint", async ({ page }) => {
     const readyAt = (window as unknown as { __readyAt?: number }).__readyAt ?? performance.now();
     return { domContentLoaded: Math.round(nav.domContentLoadedEventEnd), readyAt: Math.round(readyAt), fcp: paint ? Math.round(paint.startTime) : null };
   });
+  page.off("requestfinished", recordScript);
+  const bytes: Record<string, number> = {};
+  for (const request of scripts) {
+    const response = await request.response();
+    if (response) bytes[new URL(request.url()).pathname.split("/").pop()!] = (await response.body()).length;
+  }
   results.startup = { ...t, scriptBytesUncompressed: bytes };
 });
 

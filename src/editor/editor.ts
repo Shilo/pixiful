@@ -4,7 +4,7 @@
  * coordinates, and the UI renders from its state and events.
  */
 import {
-  PixelBuffer, PixelDocument, Selection, TRANSPARENT, brushFootprint, ellipse, floodFill, isLCorner, line,
+  PixelBuffer, PixelDocument, Selection, TRANSPARENT, brushFootprint, clipRect, ellipse, floodFill, isLCorner, line,
   rectangle, rectFromPoints, snapLine, flipHorizontal, flipVertical, rotateClockwise, DEFAULT_FOREGROUND, DEFAULT_BACKGROUND,
   type CelEdit, type Color, type Rect, type DocChange, type CelAddress, type LayerPropertyChange, type FrameStructureChange,
 } from "../core/index.js";
@@ -33,8 +33,10 @@ export interface ToolSettings {
 
 export interface Floating {
   buffer: PixelBuffer;
-  /** Same size as buffer; 1 where the floating block owns the pixel. */
-  mask: PixelBuffer;
+  /** Null for a rectangle; otherwise 1 where the floating block owns the pixel. */
+  mask: PixelBuffer | null;
+  /** Every pixel in the buffer replaces its destination, including translucent pixels. */
+  coversBounds: boolean;
   x: number;
   y: number;
   /** True when lifted from the canvas (move), false when pasted. */
@@ -936,6 +938,10 @@ export class Editor {
     }
     // Shapes commit exactly what the release position and modifiers describe.
     if (this.tool === "shape" && p) this.previewShape(p);
+    if (p && (this.tool === "move" || this.tool === "select") && (this.dragOffset || this.celMove) &&
+        (this.rasterPixelX(Math.floor(p.x)) !== this.last?.x || Math.floor(p.y) !== this.last?.y)) {
+      this.pointerMove(p);
+    }
     this.stroking = false;
     if (this.celMove) this.finishCelMove();
     if ((this.tool === "pencil" || this.tool === "eraser" || this.tool === "shape") && this.edit) {
@@ -996,10 +1002,14 @@ export class Editor {
   }
 
   private fill(edit: CelEdit, x: number, y: number, p: PointerInput): void {
+    const selection = this.selection;
+    const bounds = selection?.rectangular ? selection.bounds : undefined;
+    const mask = bounds ? null : selection?.mask;
     for (const [fx, fy] of this.mirrored(x, y)) {
       const rect = floodFill(edit.buffer, fx, fy, this.strokeColor, {
         global: this.settings.fillGlobal || p.shift,
-        mask: this.selection?.mask ?? null,
+        bounds,
+        mask,
       });
       if (!rect) continue;
       // Transparency lock: transparent pixels stay transparent.
@@ -1303,10 +1313,20 @@ export class Editor {
     this.edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, label);
     const buffer = sel.extract(this.edit.buffer);
     const b = sel.bounds;
-    const mask = new PixelBuffer(b.w, b.h);
-    for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) mask.data[y * b.w + x] = sel.mask[(b.y + y) * sel.width + b.x + x]!;
+    let mask: PixelBuffer | null = null;
+    if (!sel.rectangular) {
+      mask = new PixelBuffer(b.w, b.h);
+      const bits = sel.mask;
+      for (let y = 0; y < b.h; y++) {
+        const start = (b.y + y) * sel.width + b.x;
+        mask.data.set(bits.subarray(start, start + b.w), y * b.w);
+      }
+      // A fill or other reader may have materialized a solid selection. Detect it
+      // once at the lift, while still respecting mutations to the public mask.
+      if (b.x >= 0 && b.y >= 0 && b.x + b.w <= sel.width && b.y + b.h <= sel.height && !mask.data.includes(0)) mask = null;
+    }
     this.selection = sel;
-    this.floating = { buffer, mask, x: b.x, y: b.y, lifted: true };
+    this.floating = { buffer, mask, coversBounds: coversBounds(buffer), x: b.x, y: b.y, lifted: true };
     this.syncDirty();
     this.renderFloating();
   }
@@ -1316,8 +1336,15 @@ export class Editor {
     const sel = this.floatingSource;
     if (!sel) return;
     const b = sel.bounds;
+    const { width, data } = e.buffer;
+    const bits = sel.rectangular ? null : sel.mask;
     for (let y = b.y; y < b.y + b.h; y++) {
-      for (let x = b.x; x < b.x + b.w; x++) if (sel.mask[y * sel.width + x]) e.buffer.data[y * e.buffer.width + x] = 0;
+      const start = y * width + b.x;
+      if (!bits) data.fill(0, start, start + b.w);
+      else {
+        const maskStart = y * sel.width + b.x;
+        for (let x = 0; x < b.w; x++) if (bits[maskStart + x]) data[start + x] = 0;
+      }
     }
     e.touch(b);
   }
@@ -1333,19 +1360,20 @@ export class Editor {
     e.restore();
     if (f.lifted) this.clearLiftSource();
     const { buffer } = f;
-    const W = e.buffer.width;
-    const H = e.buffer.height;
-    for (let y = 0; y < buffer.height; y++) {
-      const ty = y + f.y;
-      if (ty < 0 || ty >= H) continue;
-      for (let x = 0; x < buffer.width; x++) {
-        const tx = x + f.x;
-        if (tx < 0 || tx >= W) continue;
-        const c = buffer.data[y * buffer.width + x]!;
-        if (c >>> 24) e.buffer.data[ty * W + tx] = c;
+    const { width, height, data } = e.buffer;
+    const dest = clipRect({ x: f.x, y: f.y, w: buffer.width, h: buffer.height }, width, height);
+    if (dest.w > 0 && dest.h > 0 && Number.isInteger(f.x) && Number.isInteger(f.y)) {
+      for (let y = dest.y; y < dest.y + dest.h; y++) {
+        const src = (y - f.y) * buffer.width + dest.x - f.x;
+        const dst = y * width + dest.x;
+        if (f.coversBounds) data.set(buffer.data.subarray(src, src + dest.w), dst);
+        else for (let x = 0; x < dest.w; x++) {
+          const c = buffer.data[src + x]!;
+          if (c >>> 24) data[dst + x] = c;
+        }
       }
     }
-    e.touch({ x: f.x, y: f.y, w: buffer.width, h: buffer.height });
+    e.touch(dest);
     this.events.emit("overlay", undefined);
   }
 
@@ -1503,7 +1531,7 @@ export class Editor {
       f.y += Math.trunc((f.buffer.height - next.height) / 2);
     }
     f.buffer = next;
-    f.mask = fn(f.mask);
+    if (f.mask) f.mask = fn(f.mask);
     this.selection = selectionFromFloating(this.doc.width, this.doc.height, f);
     this.renderFloating();
     // Placing a block that hangs over the canvas edge (or, in a host session, over its piece's
@@ -1522,6 +1550,7 @@ export class Editor {
     if (this.stroking) return;
     if (this.floating) {
       this.floating.buffer = new PixelBuffer(this.floating.buffer.width, this.floating.buffer.height);
+      this.floating.coversBounds = false;
       this.renderFloating();
       this.commitFloating();
       this.selection = null;
@@ -1531,7 +1560,14 @@ export class Editor {
     if (!this.selection || !this.canPaint()) return;
     const e = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, "Delete");
     const s = this.selection;
-    for (let i = 0; i < s.mask.length; i++) if (s.mask[i]) e.buffer.data[i] = 0;
+    const { width, data } = e.buffer;
+    if (s.rectangular) {
+      const b = s.bounds;
+      for (let y = b.y; y < b.y + b.h; y++) data.fill(0, y * width + b.x, y * width + b.x + b.w);
+    } else {
+      const mask = s.mask;
+      for (let i = 0; i < mask.length; i++) if (mask[i]) data[i] = 0;
+    }
     e.touch(s.bounds);
     e.commit();
   }
@@ -1595,11 +1631,9 @@ export class Editor {
     const x = at?.x ?? bounds.x + Math.max(0, Math.floor((bounds.w - buf.width) / 2));
     const y = at?.y ?? bounds.y + Math.max(0, Math.floor((bounds.h - buf.height) / 2));
     this.edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, "Paste");
-    const mask = new PixelBuffer(buf.width, buf.height);
-    mask.data.fill(1);
     const sourceX = this.displayReflection ? this.rasterEdgeX(x + buf.width) : x;
     const buffer = this.displayReflection ? flipHorizontal(buf) : buf.clone();
-    this.floating = { buffer, mask, x: sourceX, y, lifted: false };
+    this.floating = { buffer, mask: null, coversBounds: coversBounds(buffer), x: sourceX, y, lifted: false };
     this.selection = selectionFromFloating(this.doc.width, this.doc.height, this.floating);
     this.renderFloating();
     this.syncDirty();
@@ -1661,16 +1695,30 @@ export class Editor {
 
 /** Places a floating block's mask on the canvas as a Selection (clipped to the canvas). */
 function selectionFromFloating(w: number, h: number, f: Floating): Selection | null {
-  const mask = new Uint8Array(w * h);
   const { mask: m } = f;
-  for (let y = 0; y < m.height; y++) {
-    const ty = y + f.y;
-    if (ty < 0 || ty >= h) continue;
-    for (let x = 0; x < m.width; x++) {
-      const tx = x + f.x;
-      if (tx < 0 || tx >= w) continue;
-      if (m.data[y * m.width + x]) mask[ty * w + tx] = 1;
+  const rect = { x: f.x, y: f.y, w: f.buffer.width, h: f.buffer.height };
+  if (!Number.isInteger(f.x) || !Number.isInteger(f.y)) return null;
+  if (!m) return Selection.rect(w, h, rect);
+  const dest = clipRect(rect, w, h);
+  if (dest.w === 0 || dest.h === 0) return null;
+  const mask = new Uint8Array(w * h);
+  let minX = w, maxX = -1, minY = h, maxY = -1;
+  for (let y = dest.y; y < dest.y + dest.h; y++) {
+    const src = (y - f.y) * m.width - f.x;
+    for (let x = dest.x; x < dest.x + dest.w; x++) {
+      if (!m.data[src + x]) continue;
+      mask[y * w + x] = 1;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (minY === h) minY = y;
+      maxY = y;
     }
   }
-  return Selection.fromMask(w, h, mask);
+  return maxX < 0 ? null : new Selection(w, h, mask, { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 });
+}
+
+function coversBounds(buffer: PixelBuffer): boolean {
+  const { data } = buffer;
+  for (let i = 0; i < data.length; i++) if (!(data[i]! >>> 24)) return false;
+  return true;
 }

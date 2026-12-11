@@ -11,7 +11,7 @@ export type RecoveryCommand = { scan: true } | {
 export type StoreRequest = RecoveryCommand & { id: number };
 
 export type StoreReply =
-  | { id: number; ok: true; draft?: Draft }
+  | { id: number; ok: true; draft?: Draft; chars?: number }
   | { id: number; ok: false; conflict: boolean; message: string };
 
 self.onmessage = async (event: MessageEvent<StoreRequest>) => {
@@ -24,7 +24,10 @@ self.onmessage = async (event: MessageEvent<StoreRequest>) => {
       await scanLegacy();
       reply({ id, ok: true });
     } else {
-      reply({ id, ok: true, draft: await writeDraft(command.authority, command.record, command.durability) });
+      const { record, authority, durability } = command;
+      const project = typeof record.project === "string" ? record.project : await record.project.text();
+      const draft = await writeDraft(authority, { ...record, project }, durability);
+      reply({ id, ok: true, draft, chars: project.length });
     }
   } catch (error) {
     reply({ id, ok: false, conflict: error instanceof RecoveryConflict, message: String(error) });

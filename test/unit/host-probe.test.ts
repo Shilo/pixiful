@@ -307,11 +307,11 @@ describe("probe 2: Move of offset parts", () => {
     const { ctl, editor, A, events, flush } = setup();
     editor.setTool("move");
     editor.pointerDown(P(14, 5));
-    editor.pointerMove(P(16, 8));
+    editor.pointerMove(P(16, 5));
     const front = A("front", "walk-1");
     const back = A("back", "walk-1");
-    expect(editor.doc.peekCel(front.layerId, front.frameId)!.get(16, 6)).toBe(rgba(255, 255, 255));
-    expect(editor.doc.peekCel(back.layerId, back.frameId)!.get(2, 7)).toBe(rgba(10, 200, 30, 128));
+    expect(editor.doc.peekCel(front.layerId, front.frameId)!.get(16, 5)).toBe(rgba(255, 255, 255));
+    expect(editor.doc.peekCel(back.layerId, back.frameId)!.get(2, 6)).toBe(rgba(10, 200, 30, 128));
     editor.pointerUp(P(16, 8));
     expect(at(ctl.readCel(front)!.data, 4, 3, 3)).toEqual([255, 255, 255, 255]);
     expect(at(ctl.readCel(back)!.data, 5, 0, 2)).toEqual([10, 200, 30, 128]);

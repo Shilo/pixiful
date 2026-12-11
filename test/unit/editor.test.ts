@@ -122,6 +122,30 @@ describe("Editor tools", () => {
     expect(cel().get(2, 0)).toBe(0);
   });
 
+  it("exposes the complete rectangular mask when copied through the public core API", () => {
+    const sel = Selection.rect(4, 3, { x: -2, y: 1, w: 4, h: 3 })!;
+    expect(sel.rectangular).toBe(true);
+    expect(sel.contains(1, 2)).toBe(true);
+    expect(sel.rectangular).toBe(true);
+    Object.freeze(sel);
+    const copy = structuredClone(sel);
+    expect(copy.mask).toEqual(new Uint8Array([0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0]));
+    expect(copy.bounds).toEqual({ x: 0, y: 1, w: 2, h: 2 });
+  });
+
+  it.each([false, true])("keeps selection pixels independent of writable bounds (mask read first: %s)", (readFirst) => {
+    const buf = new PixelBuffer(4, 1, new Uint32Array([1, 2, 3, 4]));
+    const sel = Selection.rect(4, 1, { x: 0, y: 0, w: 2, h: 1 })!;
+    if (readFirst) Array.from(sel.mask);
+    sel.bounds.x = 1;
+    expect(sel.contains(0, 0)).toBe(true);
+    expect(sel.contains(2, 0)).toBe(false);
+    expect(sel.extract(buf).data).toEqual(new Uint32Array([2, 0]));
+    sel.bounds.x = 3;
+    expect(sel.extract(buf).data).toEqual(new Uint32Array(2));
+    expect(sel.mask).toEqual(new Uint8Array([1, 1, 0, 0]));
+  });
+
   it("eyedropper samples the composite", () => {
     const { ed } = setup();
     ed.pointerDown(P(3, 3));
@@ -162,6 +186,57 @@ describe("Editor tools", () => {
     expect(cel().get(4, 2)).toBe(0);
   });
 
+  it("moves a clipped dense layer back into view and commits exact pixels once", () => {
+    const { ed, cel } = setup(97, 49);
+    for (let i = 0; i < cel().data.length; i++) cel().data[i] = rgba(i & 255, (i >> 8) & 255, 5, i % 2 ? 255 : 128);
+    const original = cel().data.slice();
+    ed.setTool("move");
+    ed.pointerDown(P(40, 20));
+    ed.pointerMove(P(-58, 20));
+    expect(ed.selection).toBeNull();
+    expect(cel().isEmpty()).toBe(true);
+    ed.pointerMove(P(43, 22));
+    ed.pointerUp();
+    expect(ed.selection?.bounds).toEqual({ x: 3, y: 2, w: 94, h: 47 });
+    expect(ed.selection?.contains(3, 2)).toBe(true);
+    expect(ed.selection?.contains(2, 2)).toBe(false);
+    const moved = new Uint32Array(original.length);
+    for (let y = 0; y < 47; y++) moved.set(original.subarray(y * 97, y * 97 + 94), (y + 2) * 97 + 3);
+    expect(cel().data).toEqual(moved);
+    expect(ed.placeFloating()).toBe(true);
+    expect(ed.doc.history.size).toBe(1);
+    ed.undo();
+    expect(cel().data).toEqual(original);
+    ed.redo();
+    expect(cel().data).toEqual(moved);
+  });
+
+  it("leaves holes in a translated mask and preserves pixels beneath transparent paste", () => {
+    const { ed, cel } = setup(6, 2);
+    const blue = rgba(0, 0, 255);
+    cel().data.set([red, blue, red, blue, blue, blue]);
+    const original = cel().data.slice();
+    const mask = new Uint8Array(12);
+    mask.set([1, 0, 1]);
+    ed.setSelection(Selection.fromMask(6, 2, mask));
+    ed.setTool("move");
+    ed.pointerDown(P(0, 0));
+    ed.pointerMove(P(3, 0));
+    ed.pointerUp();
+    expect(ed.selection?.bounds).toEqual({ x: 3, y: 0, w: 3, h: 1 });
+    expect(ed.selection?.mask.slice(0, 6)).toEqual(new Uint8Array([0, 0, 0, 1, 0, 1]));
+    expect(cel().data.slice(0, 6)).toEqual(new Uint32Array([0, blue, 0, red, blue, red]));
+    ed.cancelFloating();
+    expect(cel().data).toEqual(original);
+
+    ed.paste(new PixelBuffer(3, 1, new Uint32Array([red, rgba(1, 2, 3, 0), red])), { x: 4, y: 0 });
+    expect(ed.selection?.bounds).toEqual({ x: 4, y: 0, w: 2, h: 1 });
+    expect(cel().get(4, 0)).toBe(red);
+    expect(cel().get(5, 0)).toBe(blue);
+    ed.nudge(-1, 0);
+    expect(cel().data.slice(0, 6)).toEqual(new Uint32Array([red, blue, red, red, blue, red]));
+  });
+
   it("copy and paste create a floating block that commits on deselect", () => {
     const { ed, cel } = setup(8, 8);
     ed.pointerDown(P(0, 0));
@@ -174,6 +249,59 @@ describe("Editor tools", () => {
     expect(ed.floating).toBeNull();
     expect(cel().get(5, 5)).toBe(red);
     expect(cel().get(0, 0)).toBe(red);
+  });
+
+  it.each([false, true])("moves a materialized selection to the release point (masked: %s)", (masked) => {
+    const { ed, cel } = setup(8, 2);
+    const blue = rgba(0, 0, 255);
+    cel().data.set([red, blue]);
+    const selection = Selection.rect(8, 2, { x: 0, y: 0, w: 2, h: 1 })!;
+    const mask = selection.mask;
+    if (masked) mask[1] = 0;
+    ed.setSelection(selection);
+    ed.setTool("move");
+    ed.pointerDown(P(0, 0));
+    ed.pointerMove(P(2, 0));
+    ed.pointerUp(P(5, 0));
+    expect(ed.floating?.x).toBe(5);
+    expect(ed.floating?.mask === null).toBe(!masked);
+    expect(ed.placeFloating()).toBe(true);
+    expect(cel().data.slice(0, 7)).toEqual(new Uint32Array([0, masked ? blue : 0, 0, 0, 0, red, masked ? 0 : blue]));
+    ed.undo();
+    expect(cel().data.slice(0, 7)).toEqual(new Uint32Array([red, blue, 0, 0, 0, 0, 0]));
+  });
+
+  it("moves a floating paste to the Select release position", () => {
+    const { ed, cel } = setup(8, 2);
+    ed.paste(new PixelBuffer(1, 1, new Uint32Array([red])), { x: 0, y: 0 });
+    ed.setTool("select");
+    ed.pointerDown(P(0, 0));
+    ed.pointerMove(P(2, 0));
+    ed.pointerUp(P(5, 0));
+    expect(ed.floating?.x).toBe(5);
+    expect(ed.placeFloating()).toBe(true);
+    expect(cel().get(5, 0)).toBe(red);
+  });
+
+  it("fills, deletes and inverts a rectangle without materializing its original mask", () => {
+    const { ed, cel } = setup(4, 4);
+    const outside = rgba(0, 0, 255);
+    cel().set(0, 0, outside);
+    const selection = Selection.rect(4, 4, { x: 1, y: 1, w: 2, h: 2 })!;
+    ed.setSelection(selection);
+    ed.setTool("fill");
+    ed.pointerDown(P(1, 1));
+    ed.pointerUp();
+    expect(cel().get(2, 2)).toBe(red);
+    expect(cel().get(2, 3)).toBe(0);
+    ed.deleteSelection();
+    expect(cel().get(0, 0)).toBe(outside);
+    expect(cel().data.subarray(1).every((color) => color === 0)).toBe(true);
+    ed.undo();
+    expect(cel().get(2, 2)).toBe(red);
+    expect(selection.invert()?.contains(1, 1)).toBe(false);
+    expect(selection.invert()?.contains(0, 0)).toBe(true);
+    expect(selection.rectangular).toBe(true);
   });
 
   it("copies and pastes pixels in display order across a reflected view", () => {

@@ -200,6 +200,22 @@ export function pointer(target, type, x, y, buttons = type === "pointerup" ? 0 :
   target.dispatchEvent(new PointerEvent(type, init));
 }
 
+export function coalescedMove(count) {
+  if (count <= 1) return undefined;
+  return (target, previous, point, buttons) => {
+    const event = (fraction) => new PointerEvent("pointermove", {
+      clientX: previous.x + (point.x - previous.x) * fraction,
+      clientY: previous.y + (point.y - previous.y) * fraction,
+      pointerId: 1, pointerType: pointerKind, isPrimary: true,
+      button: -1, buttons, bubbles: true, composed: true, cancelable: true,
+    });
+    const parent = event(1);
+    const samples = Array.from({ length: count }, (_, index) => event((index + 1) / count));
+    Object.defineProperty(parent, "getCoalescedEvents", { value: () => samples });
+    target.dispatchEvent(parent);
+  };
+}
+
 export function key(target, k, opts = {}) {
   target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, composed: true, cancelable: true, ...opts }));
   target.dispatchEvent(new KeyboardEvent("keyup", { key: k, bubbles: true, composed: true, cancelable: true, ...opts }));

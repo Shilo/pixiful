@@ -168,10 +168,12 @@ export async function until(fn, win = window, timeoutMs = 120_000) {
 
 /** Deletes the standalone app's recovery database (empty-cache cold start). */
 export function clearRecovery() {
-  return new Promise((resolve) => {
-    const req = indexedDB.deleteDatabase("pixel-editor");
-    req.onsuccess = req.onerror = req.onblocked = () => resolve();
-  });
+  return Promise.all(["pixiful-recovery", "pixel-editor"].map((name) => new Promise((resolve, reject) => {
+    const req = indexedDB.deleteDatabase(name);
+    // A blocked delete is still pending. Start the next fixture only after it commits.
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  })));
 }
 
 export function iframe(root, src) {

@@ -411,9 +411,17 @@ export class ViewportInput {
         return;
       }
       if (this.drawingPointer === e.pointerId) {
-        // Coalesced events keep fast strokes gap-free and accurate.
-        const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
-        for (const ce of events.length ? events : [e]) this.editor.pointerMove(this.input(ce));
+        // These previews replace the previous position. Host Shape keeps the full
+        // path because an intermediate position can produce a host refusal.
+        const { tool, floating, doc } = this.editor;
+        const latestOnly = tool === "move" || (tool === "select" && floating) || (tool === "shape" && !doc.host);
+        const events = latestOnly ? undefined : e.getCoalescedEvents?.();
+        if (!events?.length) {
+          this.editor.pointerMove(this.input(e));
+        } else {
+          // Freehand strokes still use every sample to follow the actual pointer path.
+          for (const sample of events) this.editor.pointerMove(this.input(sample));
+        }
       } else if (this.drawingPointer === null) {
         this.editor.setHover(this.toDoc(e.clientX, e.clientY));
       } else {

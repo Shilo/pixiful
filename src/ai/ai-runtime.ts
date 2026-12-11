@@ -594,8 +594,10 @@ export class AiRuntime {
     const cel = ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId);
     if (!sel || !cel) return !!sel;
     const b = sel.bounds;
+    if (sel.rectangular) return !anyPixel(cel.data, cel.width, b);
+    const mask = sel.mask;
     for (let y = b.y; y < b.y + b.h; y++) {
-      for (let x = b.x; x < b.x + b.w; x++) if (sel.mask[y * sel.width + x] && cel.data[y * cel.width + x]! >>> 24) return false;
+      for (let x = b.x; x < b.x + b.w; x++) if (mask[y * sel.width + x] && cel.data[y * cel.width + x]! >>> 24) return false;
     }
     return true;
   }

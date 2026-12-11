@@ -4,6 +4,8 @@
 
 ## Summary
 
+The [December 11 editor audit](19-editor-performance-audit.md) covers the large-image Move regression and subsequent startup, rendering, and I/O checks against `9c5f2fc`.
+
 Desktop at 1× unless marked; after = the default WebGL 2 backend. Ratios below 1 are faster.
 
 | Path | Before | After | Ratio | Verdict |

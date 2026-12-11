@@ -75,22 +75,29 @@ export class PixelBuffer {
 
   /** Smallest rect containing every non-transparent pixel, or null. */
   contentBounds(): Rect | null {
-    let minX = this.width;
-    let minY = this.height;
-    let maxX = -1;
-    let maxY = -1;
-    for (let y = 0; y < this.height; y++) {
-      const row = y * this.width;
-      for (let x = 0; x < this.width; x++) {
-        if (this.data[row + x] !== 0) {
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-        }
+    const { width, data } = this;
+    let first = 0;
+    while (first < data.length && data[first] === 0) first++;
+    if (first === data.length) return null;
+    let last = data.length - 1;
+    while (last > first && data[last] === 0) last--;
+    const minY = Math.floor(first / width);
+    const maxY = Math.floor(last / width);
+    let minX = Math.min(first % width, last % width);
+    let maxX = Math.max(first % width, last % width);
+    // Only pixels outside the known horizontal bounds can make the rectangle wider.
+    for (let y = minY; y <= maxY && (minX > 0 || maxX < width - 1); y++) {
+      const row = y * width;
+      for (let x = 0; x < minX; x++) {
+        if (data[row + x] === 0) continue;
+        minX = x;
+      }
+      for (let x = width - 1; x > maxX; x--) {
+        if (data[row + x] === 0) continue;
+        maxX = x;
       }
     }
-    return maxX < 0 ? null : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+    return { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
   }
 }
 

@@ -3,32 +3,55 @@
 // metrics: rAF intervals, per-frame main-thread work, DOM writes. gap=<ms>: untimed idle before each
 // stroke (render caches released after a pause, such as the below-active composite, rebuild during it).
 import { setupHd, rafDrag } from "./_hd.mjs";
-import { nextTask } from "./_editor.mjs";
+import { coalescedMove, nextTask, untilPresented, workspace } from "./_editor.mjs";
 
 export const meta = { description: "HD pencil stroke, rAF-paced moves" };
 export async function setup(params, ctx) {
   await setupHd(import.meta.url, params, ctx, (s) => {
-    s.el.setTool("pencil");
+    s.el.setTool(params.tool === "shape" ? "shape" : "pencil");
+    if (params.tool === "shape") workspace(s.el).editor.updateSettings({ shapeKind: "rect", shapeFilled: true });
     s.el.setBrushSize(4);
   });
   ctx.state.gap = Number(params.gap ?? 0);
+  ctx.state.shape = params.tool === "shape";
+  ctx.state.dispatchMove = coalescedMove(Number(params.samples ?? 1));
 }
 export async function run(n, ctx) {
   const s = ctx.state;
-  const out = { samples: [], metrics: { events: 0, interval: [], work: [], writes: [] } };
+  const ed = workspace(s.el).editor;
+  const readInterior = () => ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId).get(Math.floor(s.w / 2), Math.floor(s.h / 2));
+  const out = { samples: [], metrics: { events: 0, interval: [], work: [], writes: [], down: [], up: [] } };
   for (let k = 0; k < n; k++) {
     s.el.setColor(k % 2 ? "#ff0044" : "#00cc66");
     if (s.gap) await new Promise((r) => setTimeout(r, s.gap));
     await nextTask();
+    const original = s.shape ? readInterior() : 0;
+    const edits = ed.doc.history.size;
     // A sweep across the middle of the artwork with a wave, 1/160 of the width per move.
-    const r = await rafDrag(s, { moves: 120, path: (i) => [s.w * (0.1 + (0.8 * i) / 120), s.h * (0.5 + 0.25 * Math.sin(i / 10 + k))] });
+    const r = await rafDrag(s, s.shape ? {
+      moves: 12,
+      path: (i) => [s.w * (0.2 + 0.5 * i / 12), s.h * (0.2 + 0.4 * i / 12)],
+      dispatchMove: s.dispatchMove,
+    } : {
+      moves: 120,
+      path: (i) => [s.w * (0.1 + 0.8 * i / 120), s.h * (0.5 + 0.25 * Math.sin(i / 10 + k))],
+      dispatchMove: s.dispatchMove,
+    });
     out.samples.push(...r.samples);
     out.metrics.events += r.metrics.events;
     for (const key of ["interval", "work", "writes"]) out.metrics[key].push(...r.metrics[key]);
+    out.metrics.down.push(r.metrics.down);
+    out.metrics.up.push(r.metrics.up);
     out.metrics.renderer = r.metrics.renderer;
     if (r.metrics.profile) (out.metrics.profile ??= []).push(r.metrics.profile);
+    if (s.shape) {
+      if (ed.doc.history.size !== edits + 1 || readInterior() === original) throw new Error("Shape did not change the cel");
+      ed.undo();
+      await untilPresented(s.el);
+      if (ed.doc.history.size !== edits || readInterior() !== original) throw new Error("Shape reset did not restore the cel");
+    }
   }
-  if (!s.el.dirty) throw new Error("HD stroke did not change the document");
+  if (!s.shape && !s.el.dirty) throw new Error("HD stroke did not change the document");
   return out;
 }
 export async function teardown(ctx) {

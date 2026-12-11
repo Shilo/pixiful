@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { click, drawLine, expectNoErrors, openApp, pickColor, pixelAt, shadow } from "./helpers.js";
+import { click, docToClient, drawLine, expectNoErrors, openApp, pickColor, pixelAt, shadow } from "./helpers.js";
+import type { Editor } from "../../src/editor/editor.js";
 
 function layerActionPositions(row: Locator): Promise<number[]> {
   return row.locator("button.icon").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().right));
@@ -57,6 +58,47 @@ async function expectOpacitySliderWorks(panel: Locator, touch: boolean): Promise
 }
 
 test.describe("standalone editor", () => {
+  test("shape uses the dispatched endpoint and release modifiers while pencil follows raw samples", async ({ page }) => {
+    const { errors } = await openApp(page);
+    const start = await docToClient(page, 3, 3);
+    const bend = await docToClient(page, 4, 10);
+    const end = await docToClient(page, 8, 5);
+    const result = await page.evaluate(({ start, bend, end }) => {
+      const host = document.querySelector("pixiful-editor")! as Element & { ws: { editor: Editor } };
+      const ed = host.ws.editor;
+      const canvas = host.shadowRoot!.querySelector<HTMLCanvasElement>(".stage canvas")!;
+      canvas.setPointerCapture = canvas.releasePointerCapture = () => {};
+      const pointer = (type: string, p: { x: number; y: number }, shiftKey = false) => new PointerEvent(type, {
+        pointerId: 11, pointerType: "mouse", clientX: p.x, clientY: p.y, isPrimary: true,
+        button: type === "pointermove" ? -1 : 0, buttons: type === "pointerup" ? 0 : 1,
+        shiftKey, bubbles: true, cancelable: true, composed: true,
+      });
+      let rawReads = 0;
+      const drag = () => {
+        canvas.dispatchEvent(pointer("pointerdown", start));
+        const parent = pointer("pointermove", end);
+        Object.defineProperty(parent, "getCoalescedEvents", { value: () => {
+          rawReads++;
+          return [pointer("pointermove", bend), pointer("pointermove", end)];
+        } });
+        canvas.dispatchEvent(parent);
+      };
+      const hasInk = (x: number, y: number) => !!ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId)?.get(x, y);
+      ed.setTool("shape");
+      drag();
+      const shapePreview = rawReads === 0 && hasInk(8, 5) && !hasInk(4, 10);
+      canvas.dispatchEvent(pointer("pointerup", end, true));
+      const square = hasInk(8, 8) && !hasInk(4, 10);
+      ed.undo();
+      ed.setTool("pencil");
+      drag();
+      canvas.dispatchEvent(pointer("pointerup", end));
+      return { shapePreview, square, bentStroke: rawReads === 1 && hasInk(4, 10) && hasInk(8, 5) };
+    }, { start, bend, end });
+    expect(result).toEqual({ shapePreview: true, square: true, bentStroke: true });
+    await expectNoErrors(errors);
+  });
+
   test("opens straight into a fitted blank 32×32 canvas", async ({ page }) => {
     const { errors } = await openApp(page);
     const ed = shadow(page);

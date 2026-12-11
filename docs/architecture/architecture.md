@@ -51,8 +51,8 @@ Owns tool state, primary/secondary colors, the active layer and frame, the selec
 
 - Pencil and eraser rasterise Bresenham segments between pointer samples (and coalesced events), so fast strokes never gap. Optional pixel-perfect mode removes L-corner pixels from 1 px strokes.
 - Shapes: line (Shift snaps to 45°), rectangle and ellipse (Zingl's integer algorithm, Shift = square/circle, Alt = from centre), outline or filled.
-- Fill: exact-match scanline fill, contiguous or global, clipped by the selection mask.
-- Selection is a per-pixel mask plus bounds (rectangle or same-color "wand"). Moving lifts pixels into a floating buffer with its own mask; the whole move, nudge, flip or rotate commits as one undo step; Esc cancels.
+- Fill: exact-match scanline fill, contiguous or global, clipped by the selection rectangle or mask.
+- Selection stores a rectangle or a same-color wand mask with bounds. Rectangles allocate the public pixel mask on first access, using the original rectangle if the bounds have since changed. Moving lifts pixels into a floating buffer; the whole move, nudge, flip or rotate commits as one undo step. Esc cancels.
 - Locked or hidden layers refuse edits with a visible explanation instead of failing silently.
 
 ## Rendering (`src/ui/viewport.ts` and `src/ui/render/`)

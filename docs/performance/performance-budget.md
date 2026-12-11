@@ -39,6 +39,8 @@ Proposed launch targets, 22 November 2026.
 | Full 256×256, eight-layer composite | ≤4 ms p95 per invalidated frame | Use eight visible, nonblank layers with a mix of opaque and translucent pixels. Time blending plus the 1× `ImageData` upload into the detached canvas. Force full invalidation even if dirty updates are available and measure presentation separately. Four milliseconds uses about a quarter of the 16.7 ms frame interval. |
 | Undo and redo history | ≤32 MiB (33,554,432 bytes) of retained payload and ≤2,000 retained operations per editor | Count owned history pixel buffers and structural-command payload across both stacks, including retained deleted cels and counting shared buffers once. The entry ceiling also bounds per-command metadata. The 500 compact benchmark strokes held about 1.23 MiB. A full 1024×1024 before/after patch consumes 8 MiB, so four such pixel payloads alone could fill the cap. |
 
+The 11 December Move audit measured the editor chunk at 117.64 KiB gzip and first interaction at 142.97 KiB on `a6660ea`. Against its main base `7971429`, those are increases of 612 bytes and 1,266 bytes, respectively. The changes reduce repeated Move and Shape preview work, preserve rectangular selections through Fill and Delete, and keep the loader and lazy-entry checks passing. The existing soft targets still flag the overages. [Audit and comparison results](../research/stack-refactor/19-editor-performance-audit.md)
+
 ## Load order
 
 At the reference connection each level of the import waterfall costs at least one 80 ms round trip, more than most chunks take to transfer, so the editor's chunks are requested together rather than one import level at a time.

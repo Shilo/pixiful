@@ -90,14 +90,16 @@ export function defineHdVariant(moduleUrl, spec) {
  *   work      from the callback start to a task after the frame: rAF callbacks
  *             (incl. the canvas draw of the previous move), style, layout, paint record
  */
-export async function rafDrag(s, { moves = 120, path, button = 1 }) {
+export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove }) {
   const pts = Array.from({ length: moves + 1 }, (_, i) => {
     const [x, y] = path(i);
     return docToClient(s.el, x, y);
   });
   s.profiler?.reset();
   s.counter?.take();
+  const downStart = performance.now();
   pointer(s.canvas, "pointerdown", pts[0].x, pts[0].y, button);
+  const down = performance.now() - downStart;
   await nextTask();
   const move = [], interval = [], work = [], writes = [];
   let last = 0;
@@ -114,8 +116,10 @@ export async function rafDrag(s, { moves = 120, path, button = 1 }) {
       }
       requestAnimationFrame(cb);
       s.profiler?.begin("script");
+      const previous = pts[i];
       const p = pts[++i];
-      pointer(s.canvas, "pointermove", p.x, p.y, button);
+      if (dispatchMove) dispatchMove(s.canvas, previous, p, button);
+      else pointer(s.canvas, "pointermove", p.x, p.y, button);
       move.push(performance.now() - t);
       s.profiler?.begin("frame");
       nextTask().then(() => {
@@ -126,9 +130,11 @@ export async function rafDrag(s, { moves = 120, path, button = 1 }) {
     requestAnimationFrame(cb);
   });
   s.profiler?.end();
+  const upStart = performance.now();
   pointer(s.canvas, "pointerup", pts[moves].x, pts[moves].y, 0);
+  const up = performance.now() - upStart;
   await settle(2);
-  const metrics = { events: moves, interval, work, writes, renderer: rendererOf(s.el) };
+  const metrics = { events: moves, interval, work, writes, down, up, renderer: rendererOf(s.el) };
   if (s.profiler) metrics.profile = s.profiler.snapshot();
   return { samples: move, metrics };
 }

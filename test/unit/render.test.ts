@@ -8,6 +8,35 @@ import {
 } from "../../src/ui/render/backend.js";
 import { FrameSource, sliceBudget } from "../../src/ui/render/frame-source.js";
 import { Canvas2DBackend, StripMap, stripZoom, useStrips } from "../../src/ui/render/canvas2d.js";
+import { VectorPass } from "../../src/ui/render/vector.js";
+import { PixelDocument, Selection } from "../../src/core/index.js";
+import { Editor } from "../../src/editor/editor.js";
+
+describe("rectangle selection outline", () => {
+  it.each([false, true])("matches the original mask path without materializing the selection (reflected: %s)", (reflected) => {
+    const ed = new Editor(new PixelDocument({ width: 12, height: 10 }));
+    if (reflected) ed.displayReflection = { x: 1, width: 10 };
+    const bounds = { x: 1, y: 0, w: 4, h: 3 };
+    const selection = Selection.rect(12, 10, bounds)!;
+    const reference = Selection.rect(12, 10, bounds)!;
+    ed.setSelection(selection);
+    const pass = new VectorPass(ed);
+    const segments: number[][] = [];
+    let from: number[] = [];
+    const ctx = {
+      beginPath() {}, setLineDash() {}, stroke() {},
+      moveTo(x: number, y: number) { from = [x, y]; },
+      lineTo(x: number, y: number) { segments.push([...from, x, y]); },
+    } as unknown as CanvasRenderingContext2D;
+    const v = { zoom: 1.25, dpr: 1.5, panX: 2, panY: -3, width: 48, height: 48, insetX: 0, insetY: 0, showRulers: false };
+    pass.draw(ctx, v, { token: (_, fallback) => fallback, fontFamily: () => "sans-serif" });
+    const x = (u: number) => v.panX + ed.rasterEdgeX(u) * v.zoom + 0.5;
+    const y = (u: number) => v.panY + u * v.zoom + 0.5;
+    const expected = reference.edges().map(([ax, ay, bx, by]) => [x(ax), y(ay), x(bx), y(by)]);
+    expect(segments.sort()).toEqual(expected.sort());
+    expect(selection.rectangular).toBe(true);
+  });
+});
 
 const THEME: PixelTheme = { bed: "#555", checkA: "#ccc", checkB: "#aaa", shadow: "rgba(0,0,0,0.38)", grid: "rgba(0, 0, 0, 0.18)", edge: "rgba(0, 0, 0, 0.18)" };
 

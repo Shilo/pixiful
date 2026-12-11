@@ -211,13 +211,40 @@ export class VectorPass {
     const sel = this.editor.selection;
     if (!sel || this.hideSelection) return;
     const z = v.zoom;
-    // Selections are immutable, so their outline (an O(area) mask scan) is computed once each.
-    let edges = this.edges.get(sel);
-    if (!edges) this.edges.set(sel, (edges = sel.edges()));
     ctx.beginPath();
-    for (const [ax, ay, bx, by] of edges) {
-      ctx.moveTo(v.panX + this.editor.rasterEdgeX(ax) * z + 0.5, v.panY + ay * z + 0.5);
-      ctx.lineTo(v.panX + this.editor.rasterEdgeX(bx) * z + 0.5, v.panY + by * z + 0.5);
+    if (sel.rectangular) {
+      const { x, y, w, h } = sel.bounds;
+      const left = v.panX + this.editor.rasterEdgeX(x) * z + 0.5;
+      const right = v.panX + this.editor.rasterEdgeX(x + w) * z + 0.5;
+      const top = v.panY + y * z + 0.5;
+      const bottom = v.panY + (y + h) * z + 0.5;
+      // Preserve one dash origin per document edge without building or scanning a mask.
+      let fromX = left;
+      for (let ix = x + 1; ix <= x + w; ix++) {
+        const toX = v.panX + this.editor.rasterEdgeX(ix) * z + 0.5;
+        ctx.moveTo(fromX, top);
+        ctx.lineTo(toX, top);
+        ctx.moveTo(fromX, bottom);
+        ctx.lineTo(toX, bottom);
+        fromX = toX;
+      }
+      let fromY = top;
+      for (let iy = y + 1; iy <= y + h; iy++) {
+        const toY = v.panY + iy * z + 0.5;
+        ctx.moveTo(left, fromY);
+        ctx.lineTo(left, toY);
+        ctx.moveTo(right, fromY);
+        ctx.lineTo(right, toY);
+        fromY = toY;
+      }
+    } else {
+      // Masked selections keep their exact outline, including holes and disjoint parts.
+      let edges = this.edges.get(sel);
+      if (!edges) this.edges.set(sel, (edges = sel.edges()));
+      for (const [ax, ay, bx, by] of edges) {
+        ctx.moveTo(v.panX + this.editor.rasterEdgeX(ax) * z + 0.5, v.panY + ay * z + 0.5);
+        ctx.lineTo(v.panX + this.editor.rasterEdgeX(bx) * z + 0.5, v.panY + by * z + 0.5);
+      }
     }
     const dash = Math.max(3, Math.round(4 * v.dpr));
     ctx.lineWidth = Math.max(1, Math.round(v.dpr));

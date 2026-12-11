@@ -142,6 +142,32 @@ test("Undo back to clean retires the outdated draft and Redo saves the newer edi
   expect(newer.seq).toBeGreaterThan(original.seq);
 });
 
+test("draft refresh reads only metadata and Recover retries a failed preview read", async ({ page }) => {
+  await openApp(page);
+  await drop(page, "Earlier drawing", 24, 138);
+  await firstDraft(page);
+  await shadow(page).evaluate((host: import("../../src/element.js").PixelEditorElement) => host.newDocument(32, 32));
+  await page.evaluate(() => {
+    const state = window as Window & { artworkReads?: number };
+    state.artworkReads = 0;
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (key) {
+      if (this.name === "projects" && state.artworkReads!++ === 0) throw new Error("Temporary preview read failure");
+      return get.call(this, key);
+    };
+    window.dispatchEvent(new Event("focus"));
+  });
+  await shadow(page).locator(".doc-btn").click();
+  const recover = shadow(page).getByRole("menuitem", { name: "Recover work…" });
+  await expect(recover).toBeVisible();
+  expect(await page.evaluate(() => (window as Window & { artworkReads?: number }).artworkReads)).toBe(0);
+  await recover.click();
+  const dialog = shadow(page).getByRole("dialog", { name: "Recover work" });
+  await expect(dialog.getByText("Preview unavailable")).toBeVisible();
+  await dialog.getByRole("button", { name: "Recover", exact: true }).click();
+  await expect(page).toHaveTitle("• Earlier drawing · Pixiful");
+});
+
 test("a delayed first worker write cannot resurrect a saved drawing", async ({ page }) => {
   type ProbeWindow = Window & { recoveryGate: { resume?: () => void } };
   await page.addInitScript(() => {
