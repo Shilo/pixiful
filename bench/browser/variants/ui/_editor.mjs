@@ -200,8 +200,7 @@ export function pointer(target, type, x, y, buttons = type === "pointerup" ? 0 :
   target.dispatchEvent(new PointerEvent(type, init));
 }
 
-export function coalescedMove(count) {
-  if (count <= 1) return undefined;
+export function prepareMove(count) {
   return (target, previous, point, buttons) => {
     const event = (fraction) => new PointerEvent("pointermove", {
       clientX: previous.x + (point.x - previous.x) * fraction,
@@ -210,10 +209,18 @@ export function coalescedMove(count) {
       button: -1, buttons, bubbles: true, composed: true, cancelable: true,
     });
     const parent = event(1);
-    const samples = Array.from({ length: count }, (_, index) => event((index + 1) / count));
-    Object.defineProperty(parent, "getCoalescedEvents", { value: () => samples });
-    target.dispatchEvent(parent);
+    if (count > 1) {
+      const samples = Array.from({ length: count }, (_, index) => event((index + 1) / count));
+      Object.defineProperty(parent, "getCoalescedEvents", { value: () => samples });
+    }
+    return () => target.dispatchEvent(parent);
   };
+}
+
+export function coalescedMove(count) {
+  if (count <= 1) return undefined;
+  const prepare = prepareMove(count);
+  return (...args) => prepare(...args)();
 }
 
 export function key(target, k, opts = {}) {

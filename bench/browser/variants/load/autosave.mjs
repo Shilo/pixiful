@@ -26,11 +26,12 @@ export async function setup(params, ctx) {
   await el.ready;
   const win = f.contentWindow;
   const commits = [];
+  const trace = Number(params.trace) ? [] : null;
   const put = win.IDBObjectStore.prototype.put;
   win.IDBObjectStore.prototype.put = function (value, key) {
     const req = put.call(this, value, key);
     if (key === "current" && value && typeof value.project === "string") {
-      const entry = { seq: value.seq, chars: value.project.length, committedAt: 0 };
+      const entry = { docId: value.docId, seq: value.seq, chars: value.project.length, committedAt: 0 };
       this.transaction.addEventListener("complete", () => {
         entry.committedAt = performance.now();
         commits.push(entry);
@@ -46,16 +47,27 @@ export async function setup(params, ctx) {
     constructor(url, opts) {
       super(url, opts);
       this.tracksRecovery = opts?.name === "pixiful-recovery";
-      if (!this.tracksRecovery) return;
+      if (!this.tracksRecovery && !trace) return;
       this.addEventListener("message", (e) => {
-        const seq = this.requests.get(e.data?.id);
-        this.requests.delete(e.data?.id);
-        if (e.data?.ok && typeof e.data.chars === "number") commits.push({ seq, chars: e.data.chars, committedAt: performance.now() });
+        const request = this.requests.get(e.data?.id);
+        if (!request) return;
+        this.requests.delete(e.data.id);
+        const t = performance.now();
+        if (trace) trace.push({ name: request.op + ":reply", t, id: e.data.id, ok: e.data.ok, bytes: e.data.bytes?.byteLength });
+        if (this.tracksRecovery && e.data.ok && typeof e.data.chars === "number") {
+          commits.push({ docId: request.docId, seq: request.seq, chars: e.data.chars, committedAt: t });
+        }
       });
     }
 
     postMessage(message, ...options) {
-      if (this.tracksRecovery && message.record) this.requests.set(message.id, message.record.seq);
+      const op = this.tracksRecovery && message.record ? "store" : message.op;
+      if (op && (this.tracksRecovery || trace)) {
+        const { docId, seq } = message.record ?? {};
+        this.requests.set(message.id, { docId, seq, op });
+        if (trace) trace.push({ name: op + ":send", t: performance.now(), id: message.id, seq,
+          bytes: message.bytes?.byteLength ?? message.record?.project?.size });
+      }
       return super.postMessage(message, ...options);
     }
   };
@@ -70,8 +82,10 @@ export async function setup(params, ctx) {
   await el.loadProject(text);
   await untilPresented(el);
   await settle(3);
+  const doc = el.ws.editor.doc;
+  if (trace) installTrace(el, win, doc, trace);
   Object.assign(ctx.state, {
-    f, el, win, commits, loafs, metric: String(params.metric ?? "latency"),
+    f, el, win, doc, commits, trace, loafs, metric: String(params.metric ?? "latency"),
     edits: Number(params.edits ?? 1), interval: Number(params.editInterval ?? 375), seq: 0, x: 0,
   });
 }
@@ -82,6 +96,7 @@ export async function run(n, ctx) {
   const metrics = { latencyMs: [], maxGapMs: [], framesOver50: [], commits: [], projectChars: 0 };
   for (let i = 0; i < n; i++) {
     s.commits.length = 0;
+    if (s.trace) s.trace.length = 0;
     const gaps = [];
     let last = 0;
     let stop = false;
@@ -96,12 +111,15 @@ export async function run(n, ctx) {
     const t0 = performance.now();
     let lastEdit = t0;
     for (let edit = 0; edit < s.edits; edit++) {
-      lastEdit = performance.now();
+      const revision = s.doc.history.revision;
       click(s.el, (s.x++ % (s.el.info.width - 8)) + 4, 4);
+      if (s.doc.history.revision === revision) throw new Error("Pencil input made no history entry");
+      lastEdit = performance.now();
       s.seq++;
+      s.trace?.push({ name: "edit", t: lastEdit, seq: s.seq });
       if (edit + 1 < s.edits) await new Promise((resolve) => s.win.setTimeout(resolve, s.interval));
     }
-    const c = await until(() => s.commits.find((e) => e.committedAt && (s.edits === 1 || e.seq >= s.seq)), s.win, 60_000);
+    const c = await until(() => s.commits.find((e) => e.committedAt && e.seq === s.seq), s.win, 60_000);
     const latency = c.committedAt - lastEdit;
     await frameIn(s.win);
     stop = true;
@@ -116,11 +134,42 @@ export async function run(n, ctx) {
     metrics.framesOver50.push(gaps.filter((g) => g > 50).length);
     metrics.commits.push(s.commits.length);
     metrics.projectChars = c.chars;
+    if (s.trace) (metrics.trace ??= []).push(s.trace.map(({ t, ...entry }) => ({ ...entry, msFromFirstEdit: t - t0 })));
     samples.push(s.metric === "gap" ? maxGap : latency);
     if (!s.el.dirty) throw new Error("The click did not dirty the document");
     await settle(3);
   }
   return { samples, metrics };
+}
+
+function installTrace(el, win, doc, trace) {
+  const timeout = win.setTimeout;
+  win.setTimeout = function (fn, delay, ...args) {
+    if (delay !== 250 || typeof fn !== "function") return timeout.call(this, fn, delay, ...args);
+    trace.push({ name: "debounce:arm", t: performance.now() });
+    return timeout.call(this, (...values) => {
+      trace.push({ name: "debounce:fire", t: performance.now() });
+      fn(...values);
+    }, delay, ...args);
+  };
+  const snapshot = doc._sharedSnapshot;
+  doc._sharedSnapshot = function (...args) {
+    trace.push({ name: "snapshot:begin", t: performance.now() });
+    try {
+      return snapshot.apply(this, args);
+    } finally {
+      trace.push({ name: "snapshot:end", t: performance.now() });
+    }
+  };
+  const getProject = el.getProject;
+  el.getProject = async function (...args) {
+    trace.push({ name: "project:begin", t: performance.now() });
+    try {
+      return await getProject.apply(this, args);
+    } finally {
+      trace.push({ name: "project:end", t: performance.now() });
+    }
+  };
 }
 
 export async function teardown(ctx) {
