@@ -1,10 +1,6 @@
 import { PixelBuffer, clipRect, type Rect } from "./buffer.js";
 import { floodFill } from "./raster.js";
-
-const typedArray = Object.getPrototypeOf(Uint8Array.prototype);
-const maskBuffer = Object.getOwnPropertyDescriptor(typedArray, "buffer")!.get!;
-const maskByteOffset = Object.getOwnPropertyDescriptor(typedArray, "byteOffset")!.get!;
-const maskByteLength = Object.getOwnPropertyDescriptor(typedArray, "byteLength")!.get!;
+import { alignedMaskWords } from "./mask-words.js";
 
 /** A selection is a rectangle or a per-pixel mask plus its bounding box. */
 export class Selection {
@@ -137,11 +133,7 @@ export class Selection {
       // Reuse the previous cell's membership and keep the document's right edge
       // from wrapping into the next row. The mask may have been edited by a caller.
       const last = Math.min(right, w - 1);
-      // Use the actual storage even if the public mask shadows an accessor.
-      const offset: number = w % 4 === 0 && ArrayBuffer.isView(mask) ? maskByteOffset.call(mask) : -1;
-      const words = offset >= 0 && offset % 4 === 0 && maskByteLength.call(mask) >= w * h
-        ? new Uint32Array(maskBuffer.call(mask), offset, w * h / 4)
-        : null;
+      const words = w % 4 === 0 ? alignedMaskWords(mask, w * h) : null;
       for (let y = b.y; y <= bottom && y < h; y++) {
         const row = y * w;
         let left = b.x > 0 && mask[row + b.x - 1] === 1;

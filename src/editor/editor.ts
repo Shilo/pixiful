@@ -11,6 +11,7 @@ import {
 import { EditRefusedError, keyed, type Keyed, type Refusal } from "../index.js";
 import { refusedError } from "../core/session.js";
 import { unionRect } from "../core/buffer.js";
+import { alignedMaskWords } from "../core/mask-words.js";
 import { Emitter } from "./emitter.js";
 
 export type { ToolId } from "../types.js";
@@ -1342,6 +1343,7 @@ export class Editor {
     const integerBounds = sel.width === width && Number.isInteger(b.x) && Number.isInteger(b.y) &&
       Number.isInteger(b.w) && Number.isInteger(b.h) && b.w > 0 && b.h > 0 &&
       b.x >= 0 && b.y >= 0 && b.x + b.w <= width && b.y + b.h <= height;
+    const words = bits && integerBounds && b.w >= 4 ? alignedMaskWords(bits, width * height) : null;
     for (let y = b.y; y < b.y + b.h; y++) {
       const start = y * width + b.x;
       if (!bits) data.fill(0, start, start + b.w);
@@ -1349,7 +1351,23 @@ export class Editor {
         const maskStart = y * sel.width + b.x;
         if (integerBounds) {
           const end = start + b.w;
-          for (let src = maskStart | 0, dst = start | 0; dst < end; src++, dst++) if (bits[src]) data[dst] = 0;
+          let src = maskStart | 0, dst = start | 0;
+          while (dst < end) {
+            // Clear consecutive selected cells in one native fill. Read the
+            // current mask each time so an in-place mutation still takes effect.
+            if (words && (src & 3) === 0 && dst + 4 <= end && words[src >>> 2] === 0x01010101) {
+              const from = dst;
+              do {
+                src += 4;
+                dst += 4;
+              } while (dst + 4 <= end && words[src >>> 2] === 0x01010101);
+              data.fill(0, from, dst);
+            } else {
+              if (bits[src]) data[dst] = 0;
+              src++;
+              dst++;
+            }
+          }
         } else {
           // A caller can supply unchecked selection bounds. Keep each index
           // relative to its original row instead of accumulating roundoff.

@@ -369,6 +369,25 @@ describe("Editor tools", () => {
     expect(cel().data.slice(0, 6)).toEqual(new Uint32Array([red, blue, red, red, blue, red]));
   });
 
+  it("clears aligned runs from the current mask after an in-place mask edit", () => {
+    const { ed, cel } = setup(16, 1);
+    cel().data.fill(red);
+    const bits = new Uint8Array(16).fill(1, 0, 12);
+    bits[8] = 0;
+    const source = Selection.fromMask(16, 1, bits)!;
+    ed.setSelection(source);
+    ed.setTool("move");
+    ed.pointerDown(P(0, 0));
+    ed.pointerMove(P(16, 0));
+    expect(cel().data).toEqual(new Uint32Array([0, 0, 0, 0, 0, 0, 0, 0, red, 0, 0, 0, red, red, red, red]));
+    bits[5] = 0;
+    ed.pointerMove(P(17, 0));
+    expect(cel().data).toEqual(new Uint32Array([0, 0, 0, 0, 0, red, 0, 0, red, 0, 0, 0, red, red, red, red]));
+    ed.pointerUp();
+    ed.cancelFloating();
+    expect(cel().data.every((color) => color === red)).toBe(true);
+  });
+
   it("finds the exact bounds of an irregular selection when the mask crosses a canvas edge", () => {
     const { ed, cel } = setup(8, 5);
     cel().data.fill(red);
