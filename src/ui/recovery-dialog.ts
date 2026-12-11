@@ -9,9 +9,11 @@ import { keyed } from "../index.js";
 import { artworkCheckerSize } from "./transparency.js";
 import { dialog } from "./dialogs.js";
 import { refreshRecoveryAttention } from "./recovery-attention.js";
+import { standaloneRecoveryChooser } from "./standalone-recovery-chooser.js";
 import type { Workspace } from "./workspace.js";
 
 export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
+  const standalone = standaloneRecoveryChooser.get(provider);
   // The host's labels are shown as given; the editor's own follow its language.
   type Label = "recover" | "cancel" | "discard" | "discardTitle" | "confirmDiscard" | "discardWarning" | "empty" | "changed" | "preview" | "previewUnavailable";
   const text = (name: Label): string => provider.labels?.[name] ?? ws.t(`recovery.${name}`);
@@ -31,6 +33,15 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
   const previewAbort = new AbortController();
   const previewCache = new Map<string, Promise<{ url: string; width?: number; height?: number } | undefined>>();
   const previewUrls = new Set<string>();
+  let selectedPreview: AbortController | undefined;
+  let nextPreview = Promise.resolve();
+  const forgetPreview = (id: string) => {
+    const pending = previewCache.get(id);
+    previewCache.delete(id);
+    void pending?.then((preview) => {
+      if (preview && previewUrls.delete(preview.url)) URL.revokeObjectURL(preview.url);
+    });
+  };
   const picture = (id: string, large = false) => {
     const image = h("img", { class: "artwork-checker", alt: large ? live("preview") : "", decoding: "async", hidden: true });
     const frame = h("span", { class: "recovery-artwork", "aria-hidden": large ? undefined : "true" }, image);
@@ -38,14 +49,18 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
     if (large) frame.append(fallback);
     let pending = previewCache.get(id);
     if (!pending && provider.preview) {
-      pending = Promise.resolve().then(() => provider.preview!(id, previewAbort.signal)).then((preview) => {
-        if (!preview || previewAbort.signal.aborted) return;
+      const signal = selectedPreview?.signal ?? previewAbort.signal;
+      pending = (standalone ? nextPreview : Promise.resolve()).then(() => {
+        if (!signal.aborted) return provider.preview!(id, signal);
+      }).then((preview) => {
+        if (!preview || signal.aborted || previewAbort.signal.aborted) return;
         const blob = preview instanceof Blob ? { png: preview } : preview;
         const url = URL.createObjectURL(blob.png);
         previewUrls.add(url);
         return { ...blob, url };
       }).catch(() => undefined);
       previewCache.set(id, pending);
+      if (standalone) nextPreview = pending.then(() => {});
     }
     const showFallback = () => { image.hidden = true; fallback.hidden = false; };
     image.addEventListener("error", showFallback);
@@ -79,24 +94,35 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
 
   const selectedEntry = () => provider.list().find((entry) => entry.id === selected);
   const blocked = () => provider.blocked?.()
-    ?? (ws.editor.floating ? ws.t("recovery.blocked.floating") : undefined)
+    ?? (!standalone && ws.editor.floating ? ws.t("recovery.blocked.floating") : undefined)
     ?? (ws.hostSaveStatus === "saving" ? ws.t("recovery.blocked.saving") : undefined);
+  const discardUnavailable = (entry?: RecoveryEntry) => provider.discardBlocked?.()
+    ?? (entry ? standalone?.discardBlocked(entry.id) : undefined);
   const update = (records = provider.list()) => {
     const index = records.findIndex(({ id }) => id === selected);
     const record = records[index];
     const previewId = provider.preview && record?.hasPreview !== false ? record?.id : undefined;
     hero.hidden = !previewId;
     if (previewed !== previewId) {
+      if (standalone) {
+        selectedPreview?.abort();
+        selectedPreview = new AbortController();
+        if (previewed) forgetPreview(previewed);
+      }
       previewed = previewId;
       hero.replaceChildren(...(previewId ? [picture(previewId, true)] : []));
     }
     const unavailable = record?.unavailable ?? blocked();
-    const discardBlocked = provider.discardBlocked?.();
+    const discardBlocked = discardUnavailable(record);
     const message = !record ? text(records.length ? "changed" : "empty")
       : (record.unavailable ? undefined : unavailable) ?? discardBlocked ?? "";
     if (reason.textContent !== message) reason.textContent = message;
     reason.hidden = confirming && !discardBlocked;
     recoverButton.hidden = confirming;
+    if (standalone) {
+      const label = (record && standalone.copyLabel(record.id)) || text("recover");
+      if (recoverButton.textContent !== label) recoverButton.textContent = label;
+    }
     recoverButton.setAttribute("aria-disabled", String(!record || !!unavailable));
     recoverButton.setAttribute("aria-describedby", record?.unavailable ? `${reasonId}-${index}` : reasonId);
     if (discardButton) {
@@ -115,14 +141,11 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
     const now = new Date();
     calendarDay = now.toDateString();
     times = recoveryTimes(records, provider.locale?.() || ws.locale, now);
-    const thumbnails = provider.preview && records.length > 1 && records.some(({ hasPreview }) => hasPreview !== false);
+    const thumbnails = !standalone && provider.preview && records.length > 1 && records.some(({ hasPreview }) => hasPreview !== false);
     body.classList.toggle("recovery-multiple", !!thumbnails);
-    for (const [id, pending] of previewCache) {
+    for (const id of previewCache.keys()) {
       if (records.some((record) => record.id === id)) continue;
-      previewCache.delete(id);
-      void pending.then((preview) => {
-        if (preview && previewUrls.delete(preview.url)) URL.revokeObjectURL(preview.url);
-      });
+      forgetPreview(id);
     }
     selected = records.find((entry) => entry.id === selected)?.id
       ?? (preselect ? records.find((entry) => !entry.unavailable)?.id ?? records[0]?.id : undefined);
@@ -191,9 +214,9 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
   render();
   const d = dialog(ws, dialogTitle, body, [
     ...(provider.discard ? [{ label: live("discard"), danger: true, run: (event: MouseEvent) => {
-      if (provider.discardBlocked?.()) return false;
       const record = selectedEntry();
       if (!record) throw changed();
+      if (discardUnavailable(record)) return false;
       discardOpener = event;
       confirmation.replaceChildren(h("strong", {}, () => record.title || times[rendered.findIndex(({ id }) => record.id === id)] || ws.t("recovery.untitled")),
         ...(record.details ? [h("span", { class: "recovery-entry-details" }, record.details)] : []),
@@ -219,13 +242,13 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
       // A second click from the opening gesture must not commit the discard.
       if (event.detail > 1 || (event.detail > 0 && discardOpener && event.timeStamp - discardOpener.timeStamp < 500 &&
           Math.hypot(event.clientX - discardOpener.clientX, event.clientY - discardOpener.clientY) < 12)) return false;
-      if (provider.discardBlocked?.()) return false;
       const record = selectedEntry();
       if (!record) {
         render(provider.list(), false);
         confirm(false);
         throw changed();
       }
+      if (discardUnavailable(record)) return false;
       await act(provider.discard!, record.id);
       render();
       confirm(false);
@@ -243,6 +266,7 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
     onClose: () => {
       open = false;
       clearInterval(refresh);
+      selectedPreview?.abort();
       previewAbort.abort();
       for (const url of previewUrls) URL.revokeObjectURL(url);
     },
@@ -263,9 +287,15 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
     refreshRecoveryAttention(ws);
   };
   acknowledge(rendered);
+  standalone?.refresh(true);
+  let lastRefresh = performance.now();
   // A host operation can finish even while this editor-local dialog is open.
   refresh = window.setInterval(() => {
     if (busy) return;
+    if (standalone && performance.now() - lastRefresh >= 1000) {
+      lastRefresh = performance.now();
+      standalone.refresh();
+    }
     if (confirming) { update(); return; }
     const records = provider.list();
     if (new Date().toDateString() !== calendarDay || records.length !== rendered.length || records.some((entry, i) => {

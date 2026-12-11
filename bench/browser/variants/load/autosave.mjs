@@ -1,9 +1,8 @@
 // L7: the standalone app's IndexedDB autosave of a large project, and whether it blocks input.
 // Setup loads the built app (dist-app or ?app=) in a same-origin iframe with an empty recovery
 // database and opens a full-coverage project (res, layers) through el.loadProject. Each sample
-// makes one pencil click; the app schedules its recovery write, serializes the project and stores
-// it. IDBObjectStore.put is wrapped to see the record "current" commit; builds that store from the
-// recovery worker are seen through its reply, which it sends once the transaction has committed.
+// makes one or more pencil clicks and waits for the final revision to commit. Page writes are
+// observed via IndexedDB, and worker writes via the reply sent after the transaction commits.
 // Params: res (default 2160), layers (default 1), metric = latency | gap, edits (default 1).
 // Several edits, spaced by editInterval (default 375 ms), exercise drawing while a save runs.
 //   latency  sample = last click -> its recovery transaction committed (includes the debounce)
@@ -26,38 +25,55 @@ export async function setup(params, ctx) {
   await el.ready;
   const win = f.contentWindow;
   const commits = [];
+  const pendingDrafts = new WeakMap();
   const put = win.IDBObjectStore.prototype.put;
   win.IDBObjectStore.prototype.put = function (value, key) {
-    const req = put.call(this, value, key);
-    if (key === "current" && value && typeof value.project === "string") {
-      const entry = { seq: value.seq, chars: value.project.length, committedAt: 0 };
-      this.transaction.addEventListener("complete", () => {
-        entry.committedAt = performance.now();
-        commits.push(entry);
-      });
+    const req = put.apply(this, arguments);
+    const tx = this.transaction;
+    let seq;
+    let project;
+    if (tx.db.name === "pixiful-recovery") {
+      // Each drawing write puts its metadata before its artwork in the same transaction.
+      if (this.name === "heads" && value?.draft?.kind === "drawing") {
+        pendingDrafts.set(tx, { key, seq: value.draft.seq });
+      } else if (this.name === "projects") {
+        const draft = pendingDrafts.get(tx);
+        if (draft && draft.key === key) {
+          seq = draft.seq;
+          project = value;
+        }
+      }
+    } else if (tx.db.name === "pixel-editor" && this.name === "autosave" && key === "current") {
+      seq = value?.seq;
+      project = value?.project;
+    }
+    if (Number.isSafeInteger(seq) && typeof project === "string") {
+      const chars = project.length;
+      tx.addEventListener("complete", () => commits.push({ seq, chars, committedAt: performance.now() }));
     }
     return req;
   };
-  // Builds that store from the recovery worker (app/recovery-writer.ts): its reply follows the commit.
-  const NativeWorker = win.Worker;
-  win.Worker = class extends NativeWorker {
-    requests = new Map();
-
-    constructor(url, opts) {
-      super(url, opts);
-      this.tracksRecovery = opts?.name === "pixiful-recovery";
-      if (!this.tracksRecovery) return;
-      this.addEventListener("message", (e) => {
-        const seq = this.requests.get(e.data?.id);
-        this.requests.delete(e.data?.id);
-        if (e.data?.ok && typeof e.data.chars === "number") commits.push({ seq, chars: e.data.chars, committedAt: performance.now() });
-      });
+  // Hook the prototype so a recovery worker started by a startup scan is also observed.
+  const pendingWorkers = new WeakMap();
+  const postMessage = win.Worker.prototype.postMessage;
+  win.Worker.prototype.postMessage = function (message) {
+    const result = postMessage.apply(this, arguments);
+    if (Number.isSafeInteger(message?.record?.seq) && message.record.project != null) {
+      let requests = pendingWorkers.get(this);
+      if (!requests) {
+        requests = new Map();
+        pendingWorkers.set(this, requests);
+        this.addEventListener("message", ({ data }) => {
+          const seq = requests.get(data?.id);
+          requests.delete(data?.id);
+          if (seq !== undefined && data.ok && typeof data.chars === "number") {
+            commits.push({ seq, chars: data.chars, committedAt: performance.now() });
+          }
+        });
+      }
+      requests.set(message.id, message.record.seq);
     }
-
-    postMessage(message, ...options) {
-      if (this.tracksRecovery && message.record) this.requests.set(message.id, message.record.seq);
-      return super.postMessage(message, ...options);
-    }
+    return result;
   };
   const loafs = [];
   try {
@@ -101,7 +117,7 @@ export async function run(n, ctx) {
       s.seq++;
       if (edit + 1 < s.edits) await new Promise((resolve) => s.win.setTimeout(resolve, s.interval));
     }
-    const c = await until(() => s.commits.find((e) => e.committedAt && (s.edits === 1 || e.seq >= s.seq)), s.win, 60_000);
+    const c = await until(() => s.commits.find((e) => e.seq === s.seq), s.win, 60_000);
     const latency = c.committedAt - lastEdit;
     await frameIn(s.win);
     stop = true;
