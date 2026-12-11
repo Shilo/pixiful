@@ -2,6 +2,8 @@
 
 December 11, 2026. The comparison starts at the source of the shipped release, `4e6dd50`. The original Move reproduction is a 2000 × 477 PNG. Benchmarks use generated fixtures. The candidate remains in the performance follow-up worktree.
 
+The [performance research spike](21-performance-research-spike.md) maps workflow coverage and specifies the experiments that follow these results.
+
 ## Changes
 
 - Standalone rectangular lifts clear the source once. Each update restores the previous destination from the original pixels outside the cut and from transparent pixels inside it. The renderer receives the previous and current destination bounds. Undo tracks the cut and current destination, and cancel restores the pre-edit cel. A pasted block, a masked lift, or a host write-boundary edit uses the existing preview path.
@@ -74,7 +76,7 @@ The reviews found additional hot paths that warrant individual benchmarks: full-
 
 The T3 Code browser opened a disposable 2000 × 477 image on the public release, placed the moved image through WebGL 2, and verified exact undo. A local production build passed a trusted mouse drag with pointer capture and a phone-sized touch replay with exact undo and project reopen. On the final app bundle, a Wand selection of four isolated pixels moved through the canvas edge. The two remaining pixels and their selection bounds were exact, and cancel restored the original drawing.
 
-The final source, `dcda0f1`, passed type checking and 1,479 unit tests with 17 skips. The device matrix passed 261 with 36 skips. The forced-renderer runs passed 17 Canvas 2D tests, three Chromium hardware WebGL 2 tests, and two Edge WebGPU tests. The full browser performance suite passed all 15 cases, including the 500-stroke memory check and sustained host nudge. All 24 clean-install package examples passed. Keyed provider calls and USB hardware measurements remain outside these results.
+The final source, `dcda0f1`, passed type checking and 1,479 unit tests with 17 skips. The device matrix passed 261 with 36 skips. The forced-renderer runs passed 17 Canvas 2D tests, three Chromium hardware WebGL 2 tests, and two Edge WebGPU tests. The full browser performance suite passed all 15 cases, including the 500-stroke memory check and sustained host nudge. All 24 clean-install package examples passed. The [USB Android pass](#usb-android-pass) records the hardware results. Keyed provider calls remain untested in this campaign.
 
 The 1,959-case end-to-end matrix across Chromium, Firefox, and WebKit first recorded 1,394 passes, 555 skips, and 10 failures. Three Help checks caught an embedded library built before the final version stamp. Six cases hit interaction or teardown deadlines, and a Firefox locale case observed notification text left in English. After rebuilding the embedded library, the host matrix passed 200 with four skips. All 10 original failures passed in a separate single-worker replay.
 
