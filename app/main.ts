@@ -4,7 +4,8 @@
  */
 import { definePixelEditor, type PixelEditorElement, type SaveResult } from "../src/index.js";
 import { standaloneToastLanes, Toast, TOAST_STYLES } from "../src/ui/toast.js";
-import { LEGACY_PROJECT_EXTENSIONS, PROJECT_EXTENSION, PROJECT_FILE_NAME, PROJECT_FILE_TYPE, titleFromFileName } from "../src/core/project-file.js";
+import { standaloneFileOpen } from "../src/ui/standalone-file-open.js";
+import { LEGACY_PROJECT_EXTENSIONS, PROJECT_EXTENSION, PROJECT_FILE_NAME, PROJECT_FILE_TYPE } from "../src/core/project-file.js";
 import { clearAutosave, loadAutosave, loadPrevious, moveToPrevious, RecoveryConflict, storeAutosave, swapWithPrevious, type Autosave, type KnownRecord, type RecordInfo } from "./autosave.js";
 import { storeRecovery } from "./recovery-writer.js";
 import { applyUpdateBeforeStart, startOfflineApp } from "./pwa.js";
@@ -439,24 +440,39 @@ async function start(): Promise<void> {
     if (el.dirty && !releasing) e.preventDefault();
   });
   // Files opened with the installed app ("Open with Pixiful", or dropped on its icon).
-  window.launchQueue?.setConsumer(async ({ files }) => {
-    const handle = files[0];
-    if (!handle) return;
-    try {
-      const file = await handle.getFile();
-      await el.open(file); // the replaced drawing stays recoverable (Document menu)
-      el.setAttribute("name", titleFromFileName(file.name));
-      // Save writes back to a project or Aseprite file opened this way (after documentchange started the new session).
-      if (PROJECT_FILE_NAME.test(file.name) || isAsepriteFile(file.name)) setTimeout(() => (session.handle = handle as unknown as SaveFileHandle));
-    } catch {
-      showMessage(t("openFailed", { name: handle.name }));
+  let launchRequest = 0;
+  let openingFiles = 0;
+  let queuedLaunch: FileSystemFileHandle | undefined;
+  const openLaunch = async (handle: FileSystemFileHandle) => {
+    touched = true;
+    if (updateLock) {
+      queuedLaunch = handle;
+      return;
     }
+    const request = ++launchRequest;
+    openingFiles++;
+    try {
+      const result = await standaloneFileOpen.get(el)?.(async () => {
+        try { return await handle.getFile(); }
+        catch { throw new Error(t("openFailed", { name: handle.name })); }
+      }, (file) => {
+        // documentchange has created the session for this file. Bind it before yielding.
+        if (PROJECT_FILE_NAME.test(file.name) || isAsepriteFile(file.name)) session.handle = handle;
+      });
+      if (request === launchRequest && result === undefined) showMessage(t("openFailed", { name: handle.name }));
+    } finally {
+      openingFiles--;
+    }
+  };
+  window.launchQueue?.setConsumer(async ({ files }) => {
+    if (files[0]) await openLaunch(files[0]);
   });
   void startOfflineApp({
     untouched: () => !touched,
     // Applying an update reloads the page. The drawing is stored even when it was saved to a file,
     // so it reopens on the canvas, and the reload happens only once the stored copy reads back intact.
     backup: async () => {
+      if (openingFiles || queuedLaunch) return { ok: false, reason: t("recovery.busy") };
       // Stop input first: no edit can land between the snapshot and the reload.
       el.inert = true;
       updateLock = true;
@@ -473,6 +489,7 @@ async function start(): Promise<void> {
         lastStored = record;
         // Read it back: only a record that matches byte for byte counts as a backup.
         const stored = await loadAutosave();
+        if (queuedLaunch) return { ok: false, reason: t("recovery.busy") };
         const intact = stored?.docId === id && stored.seq === seq && stored.project === project &&
           stored.needsFileSave === record.needsFileSave;
         return intact ? { ok: true } : { ok: false, reason: t("update.backupUnconfirmed") };
@@ -484,6 +501,9 @@ async function start(): Promise<void> {
       el.inert = false;
       updateLock = false;
       if (el.dirty) schedule();
+      const launch = queuedLaunch;
+      queuedLaunch = undefined;
+      if (launch) void openLaunch(launch);
     },
     release: () => {
       releasing = true;

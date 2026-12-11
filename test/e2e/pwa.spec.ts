@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { writeOfflineWorker } from "../../app/pwa-build.js";
 import { LEGACY_PROJECT_EXTENSIONS, PROJECT_EXTENSION, PROJECT_FILE_TYPE } from "../../src/core/project-file.js";
-import { APP, click, pixelAt } from "./helpers.js";
+import { APP, click, pixelAt, shadow } from "./helpers.js";
 
 async function waitForControl(page: Page, url: string) {
   await page.goto(url);
@@ -479,3 +479,137 @@ for (const name of ["Opened-project.pixiful", "Older-project.pxproj"]) {
     expect(JSON.parse(written[0]!).format).toBe("pixel-editor-project");
   });
 }
+
+test("installed-app file launches guard dirty work and bind Save to the winning file", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Only Chromium browsers open files with installed web apps (File Handling API).");
+  const project = readFileSync(resolve(import.meta.dirname, "../fixtures/project/v1-before-codec.pxproj"), "utf8");
+  type Launches = {
+    launch(name: string, hold?: boolean): void;
+    release(name: string): void;
+    finished(name: string): Promise<void>;
+    writes: string[];
+  };
+  await page.addInitScript((project) => {
+    const w = window as unknown as Launches;
+    const reads = new Map<string, () => void>();
+    const completed = new Map<string, Promise<void>>();
+    w.writes = [];
+    Object.defineProperty(window, "showSaveFilePicker", { value: async () => { throw new Error("Unexpected picker"); } });
+    Object.defineProperty(window, "launchQueue", {
+      configurable: true,
+      value: { setConsumer: (consume: (params: object) => Promise<void>) => {
+        w.launch = (name, hold = false) => {
+          const file = new File([project], name + ".pixiful");
+          const read = hold ? new Promise<File>((resolve) => reads.set(name, () => resolve(file))) : Promise.resolve(file);
+          completed.set(name, consume({ files: [{
+            name: file.name,
+            getFile: () => read,
+            createWritable: async () => ({ write: async () => { w.writes.push(name); }, close: async () => {} }),
+          }] }));
+        };
+        w.release = (name) => reads.get(name)!();
+        w.finished = (name) => completed.get(name)!;
+      } },
+    });
+  }, project);
+  await page.goto(APP);
+  await ready(page);
+  const launch = (name: string, hold = false) => page.evaluate(({ name, hold }) =>
+    (window as unknown as Launches).launch(name, hold), { name, hold });
+  const finished = (name: string) => page.evaluate((name) => (window as unknown as Launches).finished(name), name);
+  const saveTargets = () => page.evaluate(() => (window as unknown as Launches).writes);
+  const dialog = shadow(page).getByRole("dialog", { name: "Discard unsaved changes?" });
+
+  await launch("First");
+  await finished("First");
+  await expect(page).toHaveTitle("First · Pixiful");
+  await click(page, 1, 1);
+  const before = await pixelAt(page, 1, 1);
+  await expect(page).toHaveTitle("• First · Pixiful");
+  await launch("Canceled");
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Keep editing" }).click();
+  await finished("Canceled");
+  await expect(page).toHaveTitle("• First · Pixiful");
+  expect(await pixelAt(page, 1, 1)).toEqual(before);
+  await shadow(page).locator(".stage canvas").focus();
+  await page.keyboard.press("Control+s");
+  await expect.poll(saveTargets).toEqual(["First"]);
+  await expect(page).toHaveTitle("First · Pixiful");
+
+  await launch("Slow", true);
+  await launch("Winner");
+  await finished("Winner");
+  await page.evaluate(() => (window as unknown as Launches).release("Slow"));
+  await finished("Slow");
+  await expect(page).toHaveTitle("Winner · Pixiful");
+  await click(page, 1, 1);
+  await expect(page).toHaveTitle("• Winner · Pixiful");
+  await page.keyboard.press("Control+s");
+  await expect.poll(saveTargets).toEqual(["First", "Winner"]);
+  await expect(page).toHaveTitle("Winner · Pixiful");
+  await click(page, 4, 4);
+  await expect(page).toHaveTitle("• Winner · Pixiful");
+  await launch("Confirmed");
+  await dialog.getByRole("button", { name: "Discard", exact: true }).click();
+  await finished("Confirmed");
+  await expect(page).toHaveTitle("Confirmed · Pixiful");
+  await click(page, 1, 1);
+  await page.keyboard.press("Control+s");
+  await expect.poll(saveTargets).toEqual(["First", "Winner", "Confirmed"]);
+});
+
+test("an installed-app launch received during an update backup waits for the current drawing", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Only Chromium browsers open files with installed web apps (File Handling API).");
+  type PendingLaunch = {
+    launch: () => Promise<void>;
+    backupStarted: boolean;
+    finishBackup: () => void;
+  };
+  await page.addInitScript(() => {
+    const w = window as unknown as PendingLaunch;
+    Object.defineProperty(window, "launchQueue", {
+      configurable: true,
+      value: { setConsumer: (consume: (params: object) => Promise<void>) => {
+        w.launch = () => consume({ files: [{
+          name: "arrived.png",
+          getFile: async () => {
+            const canvas = new OffscreenCanvas(3, 2);
+            canvas.getContext("2d")!.fillRect(0, 0, 1, 1);
+            return new File([await canvas.convertToBlob()], "arrived.png", { type: "image/png" });
+          },
+        }] });
+      } },
+    });
+  });
+  const release = releaseServer(makeBuild("a", "1.0.0"));
+  try {
+    await waitForControl(page, await release.url());
+    await click(page, 1, 1);
+    await expect.poll(() => recovered(page)).toBe(true);
+    await page.evaluate(() => {
+      const w = window as unknown as PendingLaunch;
+      const el = document.querySelector("pixiful-editor") as unknown as { getProject(): Promise<Blob> };
+      const getProject = el.getProject.bind(el);
+      el.getProject = async () => {
+        w.backupStarted = true;
+        await new Promise<void>((resolve) => { w.finishBackup = resolve; });
+        el.getProject = getProject;
+        return getProject();
+      };
+    });
+    release.deploy(makeBuild("b", "1.0.1"));
+    expect(await findUpdate(page)).toBe("activated");
+    await page.getByRole("button", { name: "Update now" }).click();
+    await page.waitForFunction(() => (window as unknown as PendingLaunch).backupStarted);
+    await page.evaluate(() => (window as unknown as PendingLaunch).launch());
+    await expect(page).toHaveTitle("• Untitled · Pixiful");
+    await page.evaluate(() => (window as unknown as PendingLaunch).finishBackup());
+    const dialog = shadow(page).getByRole("dialog", { name: "Discard unsaved changes?" });
+    await dialog.getByRole("button", { name: "Discard", exact: true }).click();
+    await expect(page).toHaveTitle("arrived · Pixiful");
+    expect(await buildOf(page)).toBe("a");
+  } finally {
+    release.close();
+  }
+});
