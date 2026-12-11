@@ -1382,7 +1382,7 @@ export class Editor {
     }
     // Check alpha only on the first move that can use a bulk copy over the hole.
     // The initial lift and previews that overlap intact pixels use the alpha test.
-    const insideCut = cut && dest.x >= cut.x && dest.y >= cut.y &&
+    const insideCut = dest.w > 0 && dest.h > 0 && cut && dest.x >= cut.x && dest.y >= cut.y &&
       dest.x + dest.w <= cut.x + cut.w && dest.y + dest.h <= cut.y + cut.h;
     const copy = f.coversBounds || (previous && insideCut && (this.floatingCanonicalAlpha ??= transparentWordsAreZero(buffer)));
     if (dest.w > 0 && dest.h > 0) {
