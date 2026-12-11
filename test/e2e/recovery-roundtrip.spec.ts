@@ -28,6 +28,11 @@ test("recovery preserves editable Aseprite content, frame metadata and the impor
     canvas.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, composed: true, cancelable: true }));
   }, bytes);
   await expect(page).toHaveTitle("Animation · Pixiful");
+  await page.evaluate(() => {
+    const set = window.setTimeout;
+    window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) =>
+      delay === 250 ? 0 : set(handler, delay, ...args)) as typeof set;
+  });
   await editor.locator(".doc-btn").click();
   await editor.getByRole("menuitem", { name: "Drawing", exact: true }).hover();
   await editor.getByRole("menuitem", { name: "Rename…" }).click();
@@ -40,13 +45,95 @@ test("recovery preserves editable Aseprite content, frame metadata and the impor
   expect(expected.frames.length).toBeGreaterThan(1);
   expect(expected.origin?.format).toBe("aseprite");
   expect(expected.origin?.data.length).toBeGreaterThan(0);
+  type DepartureWindow = Window & {
+    finishDeparture?: () => void;
+    finishLockRelease?: () => void;
+    finishOldRefresh?: () => void;
+    oldDraftCount?: number;
+    sawReleasedAuthority?: boolean;
+    sawHeldLock?: boolean;
+  };
+  await page.evaluate(() => {
+    const state = window as DepartureWindow;
+    const lockRequest = navigator.locks.request.bind(navigator.locks);
+    navigator.locks.request = <T,>(name: string, options: LockOptions | LockGrantedCallback<T>, callback?: LockGrantedCallback<T>) =>
+      typeof options === "function" ? lockRequest(name, options) : lockRequest(name, options, async (lock) => {
+        const result = await callback!(lock);
+        if (lock && !state.finishLockRelease) await new Promise<void>((resolve) => { state.finishLockRelease = resolve; });
+        return result;
+      });
+    const query = navigator.locks.query.bind(navigator.locks);
+    navigator.locks.query = () => {
+      if (state.finishOldRefresh) return query().then((snapshot) => {
+        if (state.finishLockRelease) state.sawHeldLock = !!snapshot.held?.some(({ name }) => name?.startsWith("pixiful-recovery:"));
+        return snapshot;
+      });
+      return new Promise((resolve) => { state.finishOldRefresh = () => resolve({ held: [], pending: [] }); });
+    };
+    const getAll = IDBIndex.prototype.getAll;
+    IDBIndex.prototype.getAll = function (...args) {
+      const request = getAll.apply(this, args);
+      if (this.name === "savedAt" && this.objectStore.name === "heads") {
+        request.addEventListener("success", () => {
+          state.oldDraftCount ??= request.result.length;
+          if (state.finishLockRelease) state.sawReleasedAuthority = request.result.some(
+            ({ owner, draft }) => owner === null && draft?.title === "Animated draft",
+          );
+        }, { once: true });
+      }
+      return request;
+    };
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      const request = put.call(this, value, key);
+      if (this.name === "heads" && value.owner === null && value.draft?.title === "Animated draft" && key !== undefined) {
+        // Keep the real authority release transaction alive until the menu and chooser have opened.
+        let waiting = true;
+        state.finishDeparture = () => { waiting = false; };
+        const keepAlive = () => { if (waiting) this.get(key).onsuccess = keepAlive; };
+        keepAlive();
+      }
+      return request;
+    };
+    window.dispatchEvent(new Event("focus"));
+  });
+  await page.waitForFunction(() => (window as DepartureWindow).oldDraftCount === 0);
   await editor.evaluate((host: import("../../src/element.js").PixelEditorElement) => host.newDocument(24, 24));
   await expect(page).toHaveTitle("Untitled · Pixiful");
-  await editor.locator(".doc-btn").click();
-  await editor.getByRole("menuitem", { name: "Recover work…" }).click();
+  await page.waitForFunction(() => !!(window as DepartureWindow).finishDeparture);
+  const recoverMenu = editor.getByRole("menuitem", { name: "Recover work…" });
+  try {
+    await page.evaluate(() => (window as DepartureWindow).finishOldRefresh!());
+    await editor.locator(".doc-btn").click();
+    await expect(recoverMenu).toBeVisible();
+    await recoverMenu.click();
+    await expect(editor.getByRole("radio", { name: /Animated draft/ })).toBeVisible();
+    await expect(editor.getByRole("button", { name: "Recover", exact: true })).toHaveAttribute("aria-disabled", "true");
+    await expect(editor.getByRole("button", { name: "Discard…" })).toHaveAttribute("aria-disabled", "true");
+    await page.evaluate(() => (window as DepartureWindow).finishDeparture!());
+    await page.waitForFunction(() => !!(window as DepartureWindow).finishLockRelease);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForFunction(() => {
+      const state = window as DepartureWindow;
+      return state.sawHeldLock && state.sawReleasedAuthority;
+    });
+    const available = await editor.evaluate((host) => {
+      const workspace = (host as unknown as { ws: { opts: { recovery: import("../../src/types.js").RecoveryProvider } } }).ws;
+      return workspace.opts.recovery.list().some((entry) => entry.title === "Animated draft" && !entry.unavailable);
+    });
+    expect(available).toBe(false);
+  } finally {
+    await page.evaluate(() => {
+      const state = window as DepartureWindow;
+      state.finishDeparture?.();
+      state.finishLockRelease?.();
+    });
+  }
   await editor.getByRole("button", { name: "Recover", exact: true }).click();
   await expect(page).toHaveTitle("• Animated draft · Pixiful");
   expect(comparableProject(await snapshot())).toEqual(comparableProject(expected));
+  await editor.locator(".doc-btn").click();
+  await expect(recoverMenu).toHaveCount(0);
 });
 
 test("a copied clean update pointer can explicitly recover while the first tab holds its backup", async ({ page, context }) => {

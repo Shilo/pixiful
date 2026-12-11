@@ -149,10 +149,13 @@ async function start(): Promise<void> {
   let refreshGeneration = 0;
   const seen = new Map<string, string>();
   const unreadable = new Set<string>();
+  const departures = new Map<string, "leaving" | "left">();
   const entryId = (info: Draft) => info.docId + ":" + info.writeId;
-  const find = (id: string) => drafts.find((info) => entryId(info) === id);
+  const visibleDraft = (info: Draft) => info.docId !== session.authority.docId && info.docId !== mountedCleanBackup;
+  const find = (id: string) => drafts.find((info) => visibleDraft(info) && entryId(info) === id);
   const refresh = async () => {
     const generation = ++refreshGeneration;
+    const completed = [...departures].filter(([, state]) => state === "left");
     try {
       const [records, locks] = await Promise.all([listDrafts(), heldDrafts()]);
       if (generation !== refreshGeneration) return;
@@ -162,9 +165,11 @@ async function start(): Promise<void> {
           void retireBackup(info).catch(warn);
           return false;
         }
-        return info.docId !== session.authority.docId && info.docId !== mountedCleanBackup;
+        return visibleDraft(info);
       });
       held = locks;
+      // Enable actions once a refresh started after release has installed fresh metadata and lock state.
+      for (const [id] of completed) departures.delete(id);
       const liveIds = new Set(drafts.map((draft) => draft.docId));
       for (const id of seen.keys()) if (!liveIds.has(id)) seen.delete(id);
       standaloneWorkspace.get(el)?.refreshRecovery();
@@ -330,12 +335,13 @@ async function start(): Promise<void> {
   });
 
   const copyNeeded = (info: Draft) => info.kind === "backup" || info.copyOnly || !held || held.has(info.docId);
-  const discardBlocked = (info: Draft) => info.copyOnly || !held || held.has(info.docId)
+  const discardBlocked = (info: Draft) => departures.has(info.docId) || info.copyOnly || !held || held.has(info.docId)
     || (info.reservedUntil ?? 0) > Date.now() ? t("recovery.discardBlocked") : undefined;
   const recover = async (id: string) => {
     if (updating || recovering || transitioning || session.saving) throw busy();
     const info = find(id);
     if (!info) throw stale();
+    if (departures.has(info.docId)) throw busy();
     standaloneRecovery.get(el)?.supersedeLaunch();
     const copy = copyNeeded(info);
     let incoming: RecoverySession | undefined;
@@ -384,7 +390,7 @@ async function start(): Promise<void> {
   const discard = async (id: string) => {
     const info = find(id);
     if (!info || info.docId === session.authority.docId) throw stale();
-    if (updating || recovering || transitioning || session.saving) throw busy();
+    if (updating || recovering || transitioning || session.saving || departures.has(info.docId)) throw busy();
     const lease = await holdDraft(info.docId);
     if (!lease) throw new Error(t("recovery.discardBlocked"));
     try {
@@ -393,15 +399,16 @@ async function start(): Promise<void> {
     } finally { lease(); changed(); }
   };
   const provider: RecoveryProvider = {
-    list: () => drafts.map((info) => {
+    list: () => drafts.filter(visibleDraft).map((info) => {
       const id = entryId(info);
+      const departing = departures.has(info.docId);
       const details = [
         info.kind === "backup" ? t("recovery.backup") : undefined,
-        info.copyOnly || !held ? t("recovery.copyOnly") : held.has(info.docId) ? t("recovery.openElsewhere") : undefined,
+        !departing && (info.copyOnly || !held ? t("recovery.copyOnly") : held.has(info.docId) ? t("recovery.openElsewhere") : undefined),
         info.width && info.height ? info.width + " × " + info.height : undefined,
       ].filter(Boolean).join(" · ");
       return { id, title: info.title, savedAt: info.savedAt, details, attention: seen.get(info.docId) !== id,
-        unavailable: unreadable.has(id) ? t("recovery.unreadable") : undefined };
+        unavailable: departing ? t("recovery.busy") : unreadable.has(id) ? t("recovery.unreadable") : undefined };
     }),
     acknowledge: (ids) => {
       for (const id of ids) {
@@ -433,7 +440,7 @@ async function start(): Promise<void> {
     discard,
   };
   standaloneRecoveryChooser.set(provider, {
-    copyLabel: (id) => { const info = find(id); return info && copyNeeded(info) ? t("recovery.openCopy") : undefined; },
+    copyLabel: (id) => { const info = find(id); return info && !departures.has(info.docId) && copyNeeded(info) ? t("recovery.openCopy") : undefined; },
     discardBlocked: (id) => { const info = find(id); return info ? discardBlocked(info) : undefined; },
     refresh: (opening) => { void refresh(); if (opening) scheduleLegacy(true); },
   });
@@ -522,7 +529,17 @@ async function start(): Promise<void> {
     const outgoing = session;
     session = new RecoverySession();
     pointer();
-    void outgoing.leave().catch(warn).finally(changed);
+    const { docId } = outgoing.authority;
+    if (outgoing.draft) {
+      // The checkpoint already committed. Make it available to the next menu before asynchronous release.
+      refreshGeneration++;
+      drafts = [outgoing.draft, ...drafts.filter((draft) => draft.docId !== docId)].sort((a, b) => b.savedAt - a.savedAt);
+      departures.set(docId, "leaving");
+    }
+    void outgoing.leave().catch(warn).finally(() => {
+      if (departures.has(docId)) departures.set(docId, "left");
+      changed();
+    });
     schedule();
   });
   i18n.subscribe(() => { if (boot) boot.textContent = t("boot"); });

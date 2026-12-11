@@ -37,7 +37,7 @@ export class RecoverySession {
       try {
         await registerAuthority(this.authority, !this.release);
       } catch (error) {
-        this.release?.();
+        await this.release?.();
         this.release = undefined;
         this.registration = undefined;
         throw error;
@@ -53,7 +53,7 @@ export class RecoverySession {
         await releaseAuthority(this.authority);
       }
     } finally {
-      this.release?.();
+      await this.release?.();
       this.release = undefined;
     }
   }

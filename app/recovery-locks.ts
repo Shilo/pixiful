@@ -1,6 +1,6 @@
 import type { Revision } from "./recovery-store.js";
 
-export type Release = () => void;
+export type Release = () => Promise<void>;
 const prefix = "pixiful-recovery:";
 const name = (docId: string) => prefix + docId;
 
@@ -9,10 +9,15 @@ export function holdDraft(docId: string): Promise<Release | undefined> {
   return new Promise((resolve) => {
     try {
       if (!navigator.locks) return resolve(undefined);
-      void navigator.locks.request(name(docId), { ifAvailable: true }, (lock) => {
+      const request = navigator.locks.request(name(docId), { ifAvailable: true }, (lock) => {
         if (!lock) { resolve(undefined); return; }
-        return new Promise<void>((release) => resolve(release));
-      }).catch(() => resolve(undefined));
+        return new Promise<void>((release) => resolve(() => {
+          release();
+          return released;
+        }));
+      });
+      // The callback promise merely starts the release. The request settles after the manager releases the lock.
+      const released = request.catch(() => resolve(undefined));
     } catch {
       resolve(undefined);
     }
