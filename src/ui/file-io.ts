@@ -57,7 +57,8 @@ export async function openFile(
       const asks = ws.editor.dirty;
       if (!(await Dialogs.confirmDiscard(ws, () => standalone.nativeConfirmation(ws.shownName)))) return false;
       try {
-        return await replacePrepared(ws, asks ? current : latest, doc, titleFromFileName(file.name), () => native?.onOpened(file));
+        return await replacePrepared(ws, asks ? current : latest, doc, titleFromFileName(file.name),
+          () => native?.onOpened(file), undefined, asks ? undefined : native?.latest);
       } catch (error) {
         if (!ws.destroyed) ws.notify(ws.say(error), "error");
         return false;
@@ -109,10 +110,14 @@ export async function recoverDrawing(
 function replacePrepared(
   ws: Workspace, current: () => boolean, doc: PixelDocument, title: string,
   onOpened?: () => void, prepareMount?: () => Promise<void>,
+  latest?: () => boolean,
 ): Promise<boolean> {
   return standaloneRecovery.get(ws.root.host)!.replace({
     current,
-    settle: () => settleStandalone(ws, current),
+    settle: () => {
+      const settled = settleStandalone(ws, current);
+      return settled && (() => settled() && (!latest || latest()));
+    },
     prepareMount,
     mount: () => {
       ws.openGeneration++;

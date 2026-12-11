@@ -254,7 +254,7 @@ test("an old-update reload announces the imported draft instead of silently repl
 });
 
 interface LaunchFixture {
-  request(name: string, hold?: boolean): void;
+  request(name: string, hold?: boolean, broken?: boolean): void;
   release(name: string): void;
   done(name: string): Promise<void>;
   mounted: string[];
@@ -269,8 +269,8 @@ async function mockLaunches(page: import("@playwright/test").Page) {
     const completions = new Map<string, Promise<void> | void>();
     Object.assign(window, { lifecycleLaunches: state });
     Object.defineProperty(window, "launchQueue", { value: { setConsumer(consume: (params: unknown) => Promise<void> | void) {
-      state.request = (name, hold) => {
-        const file = new File([project], name + ".pixiful");
+      state.request = (name, hold, broken) => {
+        const file = new File([broken ? "not a project" : project], name + ".pixiful");
         const read = hold ? new Promise<File>((resolve) => { reads.set(name, () => resolve(file)); }) : Promise.resolve(file);
         completions.set(name, consume({ files: [{ name: file.name, getFile: () => read,
           createWritable: () => Promise.resolve({ write: () => { state.writes.push(name); }, close: () => Promise.resolve() }),
@@ -350,4 +350,33 @@ test("confirming a guarded Open takes precedence over a native file queued durin
   await dialog.getByRole("button", { name: "Open file" }).click();
   await expect(page).toHaveTitle("Arrived · Pixiful");
   expect((await native.seen()).mounted).toEqual(["Chosen", "Arrived"]);
+});
+
+test("a newer request during a clean checkpoint fences an unconfirmed native Open", async ({ page }) => {
+  const native = await mockLaunches(page);
+  await click(page, 4, 4);
+  await expect.poll(async () => (await recoveryDrafts(page)).length).toBe(1);
+  await page.evaluate(() => {
+    const schedule = window.setTimeout;
+    window.setTimeout = ((fn: TimerHandler, delay?: number, ...args: unknown[]) =>
+      delay === 250 ? 0 : schedule(fn, delay, ...args)) as typeof schedule;
+  });
+  await shadow(page).getByRole("application").focus();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(page).toHaveTitle("Untitled · Pixiful");
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === "heads" && !value.draft && value.cleanThrough >= 1) {
+        IDBObjectStore.prototype.put = put;
+        (window as unknown as { lifecycleLaunches: LaunchFixture }).lifecycleLaunches.request("Broken", false, true);
+      }
+      return put.call(this, value, key);
+    };
+  });
+  await native.request("Earlier");
+  await native.done("Earlier");
+  expect((await native.seen()).mounted).toEqual([]);
+  await expect(page).toHaveTitle("Untitled · Pixiful");
+  expect(await pixelAt(page, 4, 4)).toEqual([0, 0, 0, 0]);
 });

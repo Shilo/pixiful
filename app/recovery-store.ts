@@ -18,6 +18,7 @@ export interface Draft {
   copyOnly?: boolean;
   source?: Revision;
   reservedUntil?: number;
+  resumed?: boolean;
   legacy?: boolean;
   kind: "drawing" | "backup";
 }
@@ -223,6 +224,19 @@ export function discardDraft(revision: Revision): Promise<boolean> {
 /** The update holder may retire its own exact backup before its reservation expires. */
 export function retireBackup(revision: Revision): Promise<boolean> {
   return removeDraft(revision, true);
+}
+
+/** Let a future page clean up a successfully restored clean backup after its copy window. */
+export function acknowledgeCleanBackup(revision: Revision): Promise<void> {
+  return transaction<void>([HEADS], "readwrite", (tx) => {
+    const heads = tx.objectStore(HEADS);
+    read<Head>(heads, revision.docId, (head) => {
+      const draft = head?.draft;
+      if (draft?.writeId === revision.writeId && draft.kind === "backup" && !draft.needsFileSave && draft.reservedUntil) {
+        heads.put({ ...head, draft: { ...draft, resumed: true } }, revision.docId);
+      }
+    });
+  });
 }
 
 function removeDraft(revision: Revision, backupHolder: boolean): Promise<boolean> {

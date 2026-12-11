@@ -7,7 +7,7 @@ import { standaloneToastLanes, Toast, TOAST_STYLES } from "../src/ui/toast.js";
 import { standaloneFileOpen, standaloneRecovery, standaloneWorkspace } from "../src/ui/standalone-file-open.js";
 import { standaloneRecoveryChooser } from "../src/ui/standalone-recovery-chooser.js";
 import { LEGACY_PROJECT_EXTENSIONS, PROJECT_EXTENSION, PROJECT_FILE_NAME, PROJECT_FILE_TYPE } from "../src/core/project-file.js";
-import { clearThrough, discardDraft, hasDraft, listDrafts, readDraft, recoveryId, RecoveryConflict, retireBackup, writeBackup, type Draft, type DraftRecord } from "./recovery-store.js";
+import { acknowledgeCleanBackup, clearThrough, discardDraft, hasDraft, listDrafts, readDraft, recoveryId, RecoveryConflict, retireBackup, writeBackup, type Draft, type DraftRecord } from "./recovery-store.js";
 import { heldDrafts, holdDraft, type Release } from "./recovery-locks.js";
 import { adoptDraft, DRAWING_POINTER, readStartup, RecoverySession, setPointer, type SaveFileHandle, UPDATE_POINTER } from "./recovery-session.js";
 import { importLegacy, storeRecovery } from "./recovery-writer.js";
@@ -106,6 +106,7 @@ async function start(): Promise<void> {
   el.setAttribute("safe-area", "");
   const startup = await readStartup();
   let legacyHandoff = !startup.record && !startup.missed && recentUpdateReload();
+  let mountedCleanBackup: string | undefined;
   let session = startup.session ?? new RecoverySession();
   let timer = 0;
   let queued = false;
@@ -156,7 +157,14 @@ async function start(): Promise<void> {
     try {
       const [records, locks] = await Promise.all([listDrafts(), heldDrafts()]);
       if (generation !== refreshGeneration) return;
-      drafts = records.filter((info) => info.docId !== session.authority.docId);
+      drafts = records.filter((info) => {
+        if (info.resumed && (info.reservedUntil ?? Infinity) <= Date.now()) {
+          // A prior page may have closed before its clean-backup timer fired.
+          void retireBackup(info).catch(warn);
+          return false;
+        }
+        return info.docId !== session.authority.docId && info.docId !== mountedCleanBackup;
+      });
       held = locks;
       const liveIds = new Set(drafts.map((draft) => draft.docId));
       for (const id of seen.keys()) if (!liveIds.has(id)) seen.delete(id);
@@ -177,10 +185,12 @@ async function start(): Promise<void> {
     if (scanningLegacy || !opening && performance.now() - lastLegacyScan < 30_000) return;
     scanningLegacy = true;
     const scan = () => {
-      const announceLegacy = legacyHandoff;
-      legacyHandoff = false;
+      const announceLegacy = legacyHandoff && recentUpdateReload();
       void importLegacy().then(async () => {
-        if (announceLegacy && (await listDrafts()).some((draft) => draft.legacy)) showMessage(t("recovery.resumeFailed"));
+        legacyHandoff = false;
+        if (announceLegacy && (await listDrafts()).some((draft) => draft.legacy && Date.now() - draft.savedAt < 120_000)) {
+          showMessage(t("recovery.resumeFailed"));
+        }
         changed();
       }).catch(() => {
         // Migration errors leave the legacy database available for a later scan.
@@ -348,7 +358,7 @@ async function start(): Promise<void> {
         const record = source!;
         await persist(incoming, { ...record, kind: "drawing", needsFileSave: true, seq: incoming.seq,
           docId: incoming.authority.docId, writeId: recoveryId(), savedAt: Date.now(),
-          source: undefined, copyOnly: undefined, reservedUntil: undefined, legacy: undefined }, "strict");
+          source: undefined, copyOnly: undefined, reservedUntil: undefined, legacy: undefined, resumed: undefined }, "strict");
       } : undefined, () => {
         unreadable.add(id);
         return new Error(t("recovery.unreadable"));
@@ -481,7 +491,11 @@ async function start(): Promise<void> {
     // Dirty restoration already has the exact ordinary draft. Keep the clean backup during the
     // handoff so a tab with a duplicated pointer can still explicitly open a copy.
     else if (restored.needsFileSave) await retire();
-    else setTimeout(() => void retire(), Math.max(0, (record.reservedUntil ?? 0) - Date.now()));
+    else {
+      mountedCleanBackup = revision.docId;
+      await acknowledgeCleanBackup(revision).catch(warn);
+      setTimeout(() => void retire(), Math.max(0, (record.reservedUntil ?? 0) - Date.now()));
+    }
   }
   if (!restored && startup.session) {
     void startup.session.leave().catch(warn);
