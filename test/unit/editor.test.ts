@@ -261,7 +261,7 @@ describe("Editor tools", () => {
     const { ed, cel } = setup(6, 2);
     const original = new Uint32Array([red, red, red, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     cel().data.set(original);
-    const selection = Selection.rect(6, 2, { x: 0, y: 0, w: 3, h: 1 });
+    const selection = Selection.rect(6, 2, { x: 0, y: 0, w: 3, h: 1 })!;
     ed.setSelection(selection);
     ed.setTool("move");
     ed.pointerDown(P(0, 0));
