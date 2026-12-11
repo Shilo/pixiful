@@ -450,8 +450,18 @@
 		},
 		"pastePress": "Tekan {shortcut} untuk menempel.",
 		"pasteEmpty": "Papan klip tidak berisi gambar untuk ditempel.",
-		"pasteTrims": "Gambar {width} × {height} ini melewati tepi kanvas. Menempatkannya akan memangkas tepinya.",
-		"pasteFailed": "Tidak dapat menempel."
+		"pasteFailed": "Tidak dapat menempel.",
+		"importImage": "Impor gambar",
+		"importChoose": "Pilih file",
+		"importOne": "Impor satu file setiap kali.",
+		"importContinue": "Lanjutkan",
+		"importReplace": "Membuka gambar baru akan menutup gambar ini.",
+		"importDiscard": "Membuka gambar baru akan membuang perubahan yang belum disimpan pada “{title}”.",
+		"importTooBig": "Gambar berukuran {width} × {height} lebih besar dari kanvas ini.",
+		"importPaste": "Tempatkan di gambar",
+		"importOpen": "Buka sebagai gambar baru",
+		"dropLinkFailed": "Gambar tidak dapat diunduh. Simpan gambar ke perangkat, lalu seret file ke sini.",
+		"dropDrawingChanged": "Gambar yang sedang diedit berubah saat pengunduhan. Seret kembali gambar ke sini."
 	},
 	"frames": {
 		"list": "Frame",

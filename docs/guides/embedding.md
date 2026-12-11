@@ -325,6 +325,7 @@ default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: da
 - **GIF worker:** GIF encoding runs in an inline worker created from a `blob:` URL. Allow `worker-src blob:` for off-main-thread encoding; without it the encoder falls back to the main thread (still cancellable).
 
 - **AI providers:** if you enable AI, add each provider origin you list to `connect-src`, for example `connect-src 'self' https://api.pixellab.ai https://api.openai.com https://generativelanguage.googleapis.com`, plus your own endpoint if a host-run provider calls one. The lazy AI styles are constructable stylesheets too, so they need no `unsafe-inline`.
+- To enable Discord image links dropped onto the editor, allow `https://cdn.discordapp.com` and `https://media.discordapp.net` in `connect-src`. Image files and clipboard pixels require no remote connection. A paste or drop claimed by the editor stays inside its element, so an enclosing page handler does not import it again.
 
 The e2e suite loads the element under exactly this policy and fails on any violation.
 

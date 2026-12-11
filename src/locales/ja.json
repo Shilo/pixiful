@@ -450,8 +450,18 @@
 		},
 		"pastePress": "{shortcut}を押して貼り付けます。",
 		"pasteEmpty": "クリップボードに貼り付けられる画像がありません。",
-		"pasteTrims": "{width} × {height}の画像はキャンバスからはみ出します。配置すると端が切り取られます。",
-		"pasteFailed": "貼り付けできませんでした。"
+		"pasteFailed": "貼り付けできませんでした。",
+		"importImage": "画像を読み込む",
+		"importChoose": "ファイルを選択",
+		"importOne": "一度に読み込めるファイルは1つです。",
+		"importContinue": "続ける",
+		"importReplace": "新しい作品を開くと、この作品は閉じます。",
+		"importDiscard": "新しい作品を開くと、「{title}」の保存していない変更が失われます。",
+		"importTooBig": "{width} × {height} の画像はこのキャンバスより大きいです。",
+		"importPaste": "この作品に配置",
+		"importOpen": "新しい作品として開く",
+		"dropLinkFailed": "画像をダウンロードできませんでした。端末に保存して、ファイルをここにドロップしてください。",
+		"dropDrawingChanged": "ダウンロード中に作品が変わりました。画像をもう一度ドロップしてください。"
 	},
 	"frames": {
 		"list": "フレーム",

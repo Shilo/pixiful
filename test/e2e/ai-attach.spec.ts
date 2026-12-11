@@ -99,6 +99,22 @@ test.describe("Generate: attached pictures", () => {
     await expect.poll(() => shown(page, 2, 2)).toEqual([0x30, 0xc0, 0x60, 255]);
   });
 
+  test("a Discord link dropped on Generate stays out of the canvas", async ({ page }) => {
+    await start(page);
+    const accepted = await ed(page).locator(".ai-bar").evaluate((bar) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.setData("text/uri-list", "https://cdn.discordapp.com/attachments/1/2/attachment.png");
+      const over = new DragEvent("dragover", { dataTransfer, bubbles: true, cancelable: true });
+      bar.dispatchEvent(over);
+      const drop = new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true });
+      bar.dispatchEvent(drop);
+      return { over: over.defaultPrevented, drop: drop.defaultPrevented };
+    });
+    expect(accepted).toEqual({ over: true, drop: true });
+    await expect(tokens(page)).toHaveCount(0);
+    await expect(ed(page).getByRole("dialog")).toHaveCount(0);
+  });
+
   test("one picture stays on the middle tier, sent as its look", async ({ page }) => {
     const seen = await start(page);
     await pickTier(page, BETTER);

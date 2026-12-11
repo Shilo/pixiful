@@ -27,9 +27,9 @@ describe("standalone app CSP", () => {
     expect(policy(page)).toBe(csp);
   });
 
-  it("lets requests reach this origin and the built-in providers only", () => {
+  it("limits connections to this origin, built-in AI providers, and Discord media", () => {
     const origins = [pixelLab(), openAi(), gemini()].map((d) => `https://${d.origin}`);
-    expect(directive("connect-src")).toEqual(["'self'", ...origins]);
+    expect(directive("connect-src")).toEqual(["'self'", ...origins, "https://cdn.discordapp.com", "https://media.discordapp.net"]);
     expect(directive("default-src")).toEqual(["'self'"]);
     expect(directive("object-src")).toEqual(["'none'"]);
   });

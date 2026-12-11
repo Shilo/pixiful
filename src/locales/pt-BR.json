@@ -465,8 +465,18 @@
 		},
 		"pastePress": "Pressione {shortcut} para colar.",
 		"pasteEmpty": "A área de transferência não tem imagem para colar.",
-		"pasteTrims": "A imagem de {width} × {height} ultrapassa a tela. Ao posicionar, as bordas são cortadas.",
-		"pasteFailed": "Não foi possível colar."
+		"pasteFailed": "Não foi possível colar.",
+		"importImage": "Importar imagem",
+		"importChoose": "Escolha um arquivo",
+		"importOne": "Você pode importar um arquivo por vez.",
+		"importContinue": "Continuar",
+		"importReplace": "Ao abrir um novo desenho, você fecha este.",
+		"importDiscard": "Ao abrir um novo desenho, você perde as alterações não salvas em “{title}”.",
+		"importTooBig": "A imagem de {width} × {height} é maior que esta tela.",
+		"importPaste": "Colocar no desenho",
+		"importOpen": "Abrir como novo desenho",
+		"dropLinkFailed": "Não foi possível baixar a imagem. Salve-a no seu dispositivo e solte o arquivo aqui.",
+		"dropDrawingChanged": "O desenho mudou durante o download. Solte a imagem novamente."
 	},
 	"frames": {
 		"list": "Quadros",

@@ -465,8 +465,18 @@
 		},
 		"pastePress": "Press {shortcut} to paste.",
 		"pasteEmpty": "The clipboard has no image to paste.",
-		"pasteTrims": "The {width} × {height} image extends past the canvas. Placing it trims the edges.",
-		"pasteFailed": "Could not paste."
+		"pasteFailed": "Could not paste.",
+		"importImage": "Import image",
+		"importChoose": "Choose a file",
+		"importOne": "You can import one file at a time.",
+		"importContinue": "Continue",
+		"importReplace": "Opening a new drawing closes this one.",
+		"importDiscard": "Opening a new drawing discards unsaved changes to “{title}”.",
+		"importTooBig": "The {width} × {height} image is larger than this canvas.",
+		"importPaste": "Place in drawing",
+		"importOpen": "Open as new drawing",
+		"dropLinkFailed": "Could not download the image. Save it to your device and drop the file here.",
+		"dropDrawingChanged": "The drawing changed during the download. Drop the image again."
 	},
 	"frames": {
 		"list": "Frames",

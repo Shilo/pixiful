@@ -450,8 +450,18 @@
 		},
 		"pastePress": "按 {shortcut} 粘贴。",
 		"pasteEmpty": "剪贴板中没有可粘贴的图片。",
-		"pasteTrims": "{width} × {height} 的图片超出了画布。放置后边缘会被裁掉。",
-		"pasteFailed": "无法粘贴。"
+		"pasteFailed": "无法粘贴。",
+		"importImage": "导入图片",
+		"importChoose": "选择文件",
+		"importOne": "一次只能导入一个文件。",
+		"importContinue": "继续",
+		"importReplace": "打开新作品会关闭当前作品。",
+		"importDiscard": "打开新作品会丢弃对“{title}”所做的未保存更改。",
+		"importTooBig": "这张 {width} × {height} 的图片比当前画布大。",
+		"importPaste": "放到当前作品中",
+		"importOpen": "作为新作品打开",
+		"dropLinkFailed": "无法下载图片。请先保存到设备，再将文件拖到这里。",
+		"dropDrawingChanged": "下载期间作品发生了变化。请重新拖入图片。"
 	},
 	"frames": {
 		"list": "帧",

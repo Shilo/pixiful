@@ -450,8 +450,18 @@
 		},
 		"pastePress": "붙여넣으려면 {shortcut} 키를 누르세요.",
 		"pasteEmpty": "클립보드에 붙여넣을 이미지가 없어요.",
-		"pasteTrims": "{width} × {height} 이미지가 캔버스를 벗어나요. 배치하면 가장자리가 잘려요.",
-		"pasteFailed": "붙여넣지 못했어요."
+		"pasteFailed": "붙여넣지 못했어요.",
+		"importImage": "이미지 가져오기",
+		"importChoose": "파일 선택",
+		"importOne": "한 번에 파일 하나를 가져올 수 있어요.",
+		"importContinue": "계속",
+		"importReplace": "새 그림을 열면 현재 그림이 닫혀요.",
+		"importDiscard": "새 그림을 열면 ‘{title}’의 저장하지 않은 변경 사항이 사라져요.",
+		"importTooBig": "{width} × {height} 이미지는 현재 캔버스보다 커요.",
+		"importPaste": "그림에 배치",
+		"importOpen": "새 그림으로 열기",
+		"dropLinkFailed": "이미지를 다운로드할 수 없어요. 기기에 저장한 다음 여기에 파일을 끌어다 놓으세요.",
+		"dropDrawingChanged": "다운로드 중에 그림이 바뀌었어요. 이미지를 다시 끌어다 놓으세요."
 	},
 	"frames": {
 		"list": "프레임",

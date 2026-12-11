@@ -1,0 +1,194 @@
+import { expect, test, type Page } from "@playwright/test";
+import { click, openApp, pixelAt, shadow } from "./helpers.js";
+import { encodePng } from "../live/node-codec.js";
+import { PixelDocument, projectToBlob } from "../../src/core/index.js";
+
+// WebKit routes requests that bypass the app's service worker. These tests control
+// Discord responses at the network boundary and use IndexedDB independently of the PWA.
+test.use({ serviceWorkers: "block" });
+
+function png(width: number, height: number, color = [241, 23, 97, 255]): Blob {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < data.length; i += 4) data.set(color, i);
+  return encodePng({ width, height, data });
+}
+
+async function transfer(page: Page, kind: "drop" | "paste", options: {
+  files?: Array<{ name: string; bytes: Blob; type?: string }>;
+  data?: Record<string, string>;
+  target?: string;
+}): Promise<boolean> {
+  const { files = [], data = {}, target = ".stage canvas" } = options;
+  const payloads = await Promise.all(files.map(async ({ name, bytes, type }) =>
+    ({ name, base64: Buffer.from(await bytes.arrayBuffer()).toString("base64"), type })));
+  return page.evaluate(({ kind, files, data, target }) => {
+    const node = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(target)!;
+    const payload = new DataTransfer();
+    for (const file of files) payload.items.add(new File([Uint8Array.from(atob(file.base64), (char) => char.charCodeAt(0))], file.name, { type: file.type }));
+    for (const [type, value] of Object.entries(data)) payload.setData(type, value);
+    const event = kind === "drop"
+      ? new DragEvent("drop", { dataTransfer: payload, bubbles: true, cancelable: true, composed: true })
+      : new ClipboardEvent("paste", { clipboardData: payload, bubbles: true, cancelable: true, composed: true });
+    // Firefox strips file entries from a script-constructed ClipboardEvent's transfer.
+    if (event instanceof ClipboardEvent && !event.clipboardData?.files.length) {
+      Object.defineProperty(event, "clipboardData", { value: payload });
+    }
+    node.dispatchEvent(event);
+    return event.defaultPrevented;
+  }, { kind, target, data, files: payloads });
+}
+
+const canvas = (page: Page) => shadow(page).locator(".stage canvas");
+const dialog = (page: Page) => shadow(page).getByRole("dialog");
+
+test("clipboard pixels fill the starter drawing at their exact size and restore after reload", async ({ page }) => {
+  await openApp(page);
+  expect(await transfer(page, "paste", { files: [{ name: "image.png", type: "image/png", bytes: png(47, 12) }] })).toBe(true);
+  await expect(canvas(page)).toHaveAttribute("aria-label", /47.*12/);
+  expect(await pixelAt(page, 46, 11)).toEqual([241, 23, 97, 255]);
+  await expect(page).toHaveTitle(/•/);
+  await expect.poll(() => page.evaluate(() => new Promise<boolean>((resolve) => {
+    const request = indexedDB.open("pixel-editor");
+    request.onsuccess = () => {
+      const db = request.result;
+      const transaction = db.transaction("autosave");
+      const record = transaction.objectStore("autosave").get("current");
+      transaction.oncomplete = () => { db.close(); resolve(!!record.result); };
+    };
+  }))).toBe(true);
+  await page.reload();
+  await expect(canvas(page)).toHaveAttribute("aria-label", /47.*12/);
+  expect(await pixelAt(page, 46, 11)).toEqual([241, 23, 97, 255]);
+});
+
+test("an untyped image file pastes as movable pixels on existing work", async ({ page }) => {
+  await openApp(page);
+  await click(page, 1, 1);
+  const original = await pixelAt(page, 1, 1);
+  expect(await transfer(page, "paste", { files: [{ name: "sprite.png", bytes: png(4, 4) }] })).toBe(true);
+  await expect(shadow(page).locator("button[data-tool=move]")).toHaveAttribute("aria-pressed", "true");
+  await canvas(page).focus();
+  await page.keyboard.press("Escape");
+  expect(await pixelAt(page, 14, 14)).toEqual([0, 0, 0, 0]);
+  await shadow(page).locator("button[data-tool=pencil]").click();
+  await transfer(page, "paste", { files: [{ name: "sprite.png", bytes: png(4, 4) }] });
+  await expect(shadow(page).locator("button[data-tool=move]")).toHaveAttribute("aria-pressed", "true");
+  await canvas(page).focus();
+  await page.keyboard.press("Enter");
+  expect(await pixelAt(page, 14, 14)).toEqual([241, 23, 97, 255]);
+  expect(await pixelAt(page, 1, 1)).toEqual(original);
+});
+
+test("oversized paste on a deliberate canvas requires a new drawing or cancellation", async ({ page }) => {
+  await openApp(page);
+  await click(page, 1, 1);
+  const original = await pixelAt(page, 1, 1);
+  const files = [{ name: "large.png", type: "image/png", bytes: png(65, 37) }];
+  await transfer(page, "paste", { files });
+  await expect(dialog(page)).toContainText(/larger than this canvas/);
+  await expect(dialog(page)).toContainText(/discards unsaved changes/);
+  await expect(dialog(page).getByRole("button", { name: "Place in drawing" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  expect(await pixelAt(page, 1, 1)).toEqual(original);
+  await transfer(page, "paste", { files });
+  await dialog(page).getByRole("button", { name: "Open as new drawing" }).click();
+  await expect(canvas(page)).toHaveAttribute("aria-label", /65.*37/);
+  await expect(page).toHaveTitle(/• large/);
+  expect(await pixelAt(page, 64, 36)).toEqual([241, 23, 97, 255]);
+});
+
+test("a multi-file drop on editor chrome lets the user choose and place one image", async ({ page }) => {
+  await openApp(page);
+  await click(page, 1, 1);
+  const original = await pixelAt(page, 1, 1);
+  expect(await transfer(page, "drop", { target: ".doc-btn", files: [
+    { name: "first.png", bytes: png(4, 4, [21, 98, 180, 255]) },
+    { name: "second.png", bytes: png(4, 4) },
+  ] })).toBe(true);
+  await dialog(page).getByRole("combobox").selectOption({ label: "second.png" });
+  await dialog(page).getByRole("button", { name: "Continue" }).click();
+  await dialog(page).getByRole("button", { name: "Place in drawing" }).click();
+  await expect(canvas(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  expect(await pixelAt(page, 14, 14)).toEqual([241, 23, 97, 255]);
+  expect(await pixelAt(page, 1, 1)).toEqual(original);
+});
+
+test("a copied project file uses the normal open confirmation", async ({ page }) => {
+  await openApp(page);
+  await click(page, 1, 1);
+  const doc = new PixelDocument({ width: 17, height: 9 });
+  doc.addLayer("Imported layer");
+  const files = [{ name: "sprite.pixiful", bytes: await projectToBlob(doc) }];
+  await transfer(page, "paste", { files });
+  await expect(dialog(page)).toContainText("Discard unsaved changes?");
+  await dialog(page).getByRole("button", { name: "Keep editing" }).click();
+  await expect(canvas(page)).toHaveAttribute("aria-label", /32.*32/);
+  await transfer(page, "paste", { files });
+  await dialog(page).getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(canvas(page)).toHaveAttribute("aria-label", /17.*9/);
+  await expect(page).toHaveTitle("sprite · Pixiful");
+  const project = await page.evaluate(async () => {
+    const editor = document.querySelector("pixiful-editor") as import("../../src/element.js").PixelEditorElement;
+    return (await editor.getProject()).text();
+  });
+  expect(project).toContain("Imported layer");
+});
+
+test("a Discord HTML image uses its signed source and keeps the existing drawing when the request goes stale", async ({ page }) => {
+  await openApp(page);
+  const url = "https://cdn.discordapp.com/attachments/123/456/sprite.png?ex=1&is=2&hm=signature";
+  const input = (original: string) => ({ data: {
+    "text/html": `<a href="${original.replaceAll("&", "&amp;")}"><img src="https://media.discordapp.net/attachments/123/456/sprite.png?width=100&amp;format=webp"></a>`,
+    "text/uri-list": "https://discord.com/channels/123/456",
+  } });
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("https://cdn.discordapp.com/attachments/123/456/sprite.png?*", async (route) => {
+    if (route.request().url() === url) await hold;
+    await route.fulfill({ headers: { "content-type": "image/png", "access-control-allow-origin": "*" }, body: Buffer.from(await png(47, 12).arrayBuffer()) });
+  });
+  const requested = page.waitForRequest(url);
+  await transfer(page, "drop", input(url));
+  const request = await requested;
+  expect(await request.headerValue("referer")).toBeNull();
+  await click(page, 1, 1);
+  release();
+  await expect(shadow(page).getByRole("status").filter({ hasText: /drawing changed during the download/ })).toBeVisible();
+  await expect(canvas(page)).toHaveAttribute("aria-label", /32.*32/);
+  await expect(dialog(page)).toHaveCount(0);
+  // A new drop on the same drawing can still be applied.
+  await transfer(page, "drop", input(url.replace("hm=signature", "hm=second")));
+  await dialog(page).getByRole("button", { name: "Open as new drawing" }).click();
+  await expect(canvas(page)).toHaveAttribute("aria-label", /47.*12/);
+  expect(await pixelAt(page, 46, 11)).toEqual([241, 23, 97, 255]);
+});
+
+test("a fixed host accepts image drops into its cel and keeps its session", async ({ page }) => {
+  await openApp(page);
+  const id = await page.evaluate(async () => {
+    const editor = document.querySelector("pixiful-editor") as import("../../src/element.js").PixelEditorElement;
+    return (await editor.getController()).load({
+      width: 8, height: 8, layers: [{ key: "art" }], frames: [{ key: "frame" }], policy: { preset: "fixed-structure" },
+    }).sessionId;
+  });
+  await transfer(page, "drop", { files: [{ name: "sprite.png", bytes: png(4, 4) }] });
+  await expect(shadow(page).locator("button[data-tool=move]")).toHaveAttribute("aria-pressed", "true");
+  await canvas(page).focus();
+  await page.keyboard.press("Enter");
+  expect(await pixelAt(page, 2, 2)).toEqual([241, 23, 97, 255]);
+  expect(await page.evaluate(async () => {
+    const editor = document.querySelector("pixiful-editor") as import("../../src/element.js").PixelEditorElement;
+    return (await editor.getController()).getState().sessionId;
+  })).toBe(id);
+});
+
+test("an expired Discord attachment leaves the canvas intact and offers a file fallback", async ({ page }) => {
+  await openApp(page);
+  const url = "https://media.discordapp.net/attachments/123/456/expired.png?ex=1&is=2&hm=expired";
+  await page.route(url, (route) => route.fulfill({ status: 403, headers: { "access-control-allow-origin": "*" } }));
+  await transfer(page, "drop", { data: { DownloadURL: `image/png:expired.png:${url}` } });
+  await expect(shadow(page).getByRole("status").filter({ hasText: /Save it to your device and drop the file here/ })).toBeVisible();
+  await expect(canvas(page)).toHaveAttribute("aria-label", /32.*32/);
+  await expect(dialog(page)).toHaveCount(0);
+});

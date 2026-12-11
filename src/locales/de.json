@@ -465,8 +465,18 @@
 		},
 		"pastePress": "Drücke {shortcut} zum Einfügen.",
 		"pasteEmpty": "Die Zwischenablage enthält kein Bild zum Einfügen.",
-		"pasteTrims": "Das Bild ({width} × {height}) ragt über die Leinwand hinaus. Beim Platzieren werden die Ränder abgeschnitten.",
-		"pasteFailed": "Einfügen fehlgeschlagen."
+		"pasteFailed": "Einfügen fehlgeschlagen.",
+		"importImage": "Bild importieren",
+		"importChoose": "Datei auswählen",
+		"importOne": "Du kannst jeweils eine Datei importieren.",
+		"importContinue": "Weiter",
+		"importReplace": "Wenn du eine neue Zeichnung öffnest, wird diese geschlossen.",
+		"importDiscard": "Wenn du eine neue Zeichnung öffnest, gehen ungespeicherte Änderungen an „{title}“ verloren.",
+		"importTooBig": "Das Bild ({width} × {height}) ist größer als diese Leinwand.",
+		"importPaste": "In Zeichnung platzieren",
+		"importOpen": "Als neue Zeichnung öffnen",
+		"dropLinkFailed": "Das Bild konnte nicht heruntergeladen werden. Speichere es auf deinem Gerät und ziehe die Datei hierher.",
+		"dropDrawingChanged": "Die Zeichnung wurde während des Downloads geändert. Ziehe das Bild erneut hierher."
 	},
 	"frames": {
 		"list": "Frames",

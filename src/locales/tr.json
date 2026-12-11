@@ -465,8 +465,18 @@
 		},
 		"pastePress": "Yapıştırmak için {shortcut} tuşlarına basın.",
 		"pasteEmpty": "Panoda yapıştırılacak görsel yok.",
-		"pasteTrims": "{width} × {height} boyutundaki görsel tuvalin dışına taşıyor. Yerleştirince kenarları kırpılır.",
-		"pasteFailed": "Yapıştırılamadı."
+		"pasteFailed": "Yapıştırılamadı.",
+		"importImage": "Görsel içe aktar",
+		"importChoose": "Dosya seç",
+		"importOne": "Tek seferde bir dosya içe aktarabilirsiniz.",
+		"importContinue": "Devam et",
+		"importReplace": "Yeni bir çizim açıldığında bu çizim kapanır.",
+		"importDiscard": "Yeni bir çizim açıldığında “{title}” çizimindeki kaydedilmemiş değişiklikler silinir.",
+		"importTooBig": "{width} × {height} boyutundaki görsel bu tuvalden daha büyük.",
+		"importPaste": "Çizime yerleştir",
+		"importOpen": "Yeni çizim olarak aç",
+		"dropLinkFailed": "Görsel indirilemedi. Cihazınıza kaydedin ve dosyayı buraya bırakın.",
+		"dropDrawingChanged": "İndirme sırasında çizim değişti. Görseli yeniden bırakın."
 	},
 	"frames": {
 		"list": "Kareler",

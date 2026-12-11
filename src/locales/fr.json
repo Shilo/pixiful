@@ -465,8 +465,18 @@
 		},
 		"pastePress": "Appuyez sur {shortcut} pour coller.",
 		"pasteEmpty": "Le presse-papiers ne contient aucune image à coller.",
-		"pasteTrims": "L’image de {width} × {height} dépasse du canevas. La placer rogne les bords.",
-		"pasteFailed": "Collage impossible."
+		"pasteFailed": "Collage impossible.",
+		"importImage": "Importer une image",
+		"importChoose": "Choisir un fichier",
+		"importOne": "Vous pouvez importer un seul fichier à la fois.",
+		"importContinue": "Continuer",
+		"importReplace": "L’ouverture d’un nouveau dessin ferme celui-ci.",
+		"importDiscard": "L’ouverture d’un nouveau dessin efface les modifications non enregistrées de « {title} ».",
+		"importTooBig": "L’image de {width} × {height} dépasse les dimensions de ce canevas.",
+		"importPaste": "Placer dans le dessin",
+		"importOpen": "Ouvrir comme nouveau dessin",
+		"dropLinkFailed": "Impossible de télécharger l’image. Enregistrez-la sur votre appareil et déposez le fichier ici.",
+		"dropDrawingChanged": "Le dessin a changé pendant le téléchargement. Déposez à nouveau l’image."
 	},
 	"frames": {
 		"list": "Images",

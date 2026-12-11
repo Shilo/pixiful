@@ -31,6 +31,7 @@ import * as RecoveryAttention from "./recovery-attention.js";
 import * as Popovers from "./popovers.js";
 import * as MainMenu from "./main-menu.js";
 import * as FileIO from "./file-io.js";
+import { mayDropImage } from "../io/image-transfer.js";
 import * as Keyboard from "./keyboard.js";
 import * as Tooltips from "./tooltips.js";
 import * as Status from "./status.js";
@@ -138,6 +139,11 @@ export class Workspace {
   readonly recoveryToast = new Toast(h("div", { class: "recovery-notice" }), () => Layout.layoutFeedback(this));
   readonly hostToast = new Toast(h("div", { class: "host-status", "aria-hidden": "true" }), () => Layout.layoutFeedback(this));
   readonly standaloneFeedback: HTMLElement | undefined;
+  private starterCanvas = true;
+  get isStarterCanvas(): boolean {
+    return !!this.standaloneFeedback && this.starterCanvas
+      && !this.hasArt && !this.editor.dirty && this.title === "Untitled";
+  }
   popover: HTMLElement | null = null;
   /** The control the open popover belongs to. */
   popoverAnchor: HTMLElement | null = null;
@@ -577,6 +583,8 @@ export class Workspace {
     sub(ed.events.on("document", (doc) => this.els.canvas.setAttribute("aria-label", canvasLabel(this.t, doc.width, doc.height))));
     e.canvas.setAttribute("aria-label", canvasLabel(this.t, ed.doc.width, ed.doc.height));
     sub(ed.events.on("document", () => {
+      this.starterCanvas = false;
+      this.dropDownload?.abort();
       this.drawerTouched = false;
       this.aiTool.quietLayers.clear();
       this.lastLayersKey = "";
@@ -699,19 +707,34 @@ export class Workspace {
       host.removeEventListener("paste", paste as EventListener);
     });
 
-    // drag & drop files onto the stage
+    // Catch external drops throughout this editor, including its toolbars and panels.
+    // A nested consumer (Generate, for example) gets the event first.
     const st = e.stage;
-    st.addEventListener("dragover", (ev) => {
-      if (![...(ev.dataTransfer?.types ?? [])].includes("Files")) return;
+    const dropOnGenerate = (ev: DragEvent) => (ev.composedPath()[0] as HTMLElement | undefined)?.closest(".ai-bar");
+    const acceptsDrop = (ev: DragEvent) => {
+      const target = ev.composedPath()[0] as HTMLElement | undefined;
+      return !ev.defaultPrevented && mayDropImage(ev.dataTransfer)
+        && (!target?.matches("input, textarea, select") && !target?.isContentEditable || ev.dataTransfer?.types.includes("Files"));
+    };
+    this.app.addEventListener("dragover", (ev) => {
+      if (!acceptsDrop(ev)) {
+        st.classList.remove("dragging");
+        return;
+      }
       ev.preventDefault();
-      if (this.editor.doc.can("replaceDocument")) st.classList.add("dragging");
+      const ready = this.transientDialogs.size === 0 && !dropOnGenerate(ev);
+      if (ev.dataTransfer) ev.dataTransfer.dropEffect = ready ? "copy" : "none";
+      st.classList.toggle("dragging", ready);
     });
-    st.addEventListener("dragleave", () => st.classList.remove("dragging"));
-    st.addEventListener("drop", (ev) => {
-      ev.preventDefault();
+    this.app.addEventListener("dragleave", (ev) => {
+      if (!(ev.relatedTarget instanceof Node) || !this.app.contains(ev.relatedTarget)) st.classList.remove("dragging");
+    });
+    this.app.addEventListener("drop", (ev) => {
       st.classList.remove("dragging");
-      const file = ev.dataTransfer?.files?.[0];
-      if (file && this.editor.doc.can("replaceDocument")) void FileIO.openFile(this, file);
+      if (!ev.dataTransfer || !acceptsDrop(ev)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (!dropOnGenerate(ev)) void FileIO.onDrop(this, ev.dataTransfer);
     });
     this.els.canvas.addEventListener("pointermove", () => (this.kbdCursor = false));
     const scheme = matchMedia("(prefers-color-scheme: dark)");
@@ -741,6 +764,7 @@ export class Workspace {
 
   /** Renames the document (the bar, its accessible name and exports follow). */
   setTitle(title: string): void {
+    if (title !== this.title) this.starterCanvas = false;
     this.title = title;
     this.queueRender();
   }
@@ -1137,6 +1161,8 @@ export class Workspace {
 
   /** Opens an image or project; replaces the current document. */
   openGeneration = 0;
+  transferGeneration = 0;
+  dropDownload: AbortController | null = null;
 
   get historyOptions() {
     return { maxBytes: (this.opts.historyLimitMB ?? 128) * 1024 * 1024 };
@@ -1516,6 +1542,7 @@ export class Workspace {
 
   destroy(): void {
     this.destroyed = true;
+    this.dropDownload?.abort();
     Zen.disposeZen(this);
     cancelAnimationFrame(this.layerRevealFrame);
     this.hostController?.dispose();

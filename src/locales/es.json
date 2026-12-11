@@ -465,8 +465,18 @@
 		},
 		"pastePress": "Pulsa {shortcut} para pegar.",
 		"pasteEmpty": "El portapapeles no tiene ninguna imagen que pegar.",
-		"pasteTrims": "La imagen de {width} × {height} se sale del lienzo. Al colocarla se recortan los bordes.",
-		"pasteFailed": "No se pudo pegar."
+		"pasteFailed": "No se pudo pegar.",
+		"importImage": "Importar imagen",
+		"importChoose": "Elige un archivo",
+		"importOne": "Puedes importar un archivo a la vez.",
+		"importContinue": "Continuar",
+		"importReplace": "Al abrir un dibujo nuevo se cierra el actual.",
+		"importDiscard": "Al abrir un dibujo nuevo se pierden los cambios sin guardar en «{title}».",
+		"importTooBig": "La imagen de {width} × {height} es más grande que este lienzo.",
+		"importPaste": "Colocar en el dibujo",
+		"importOpen": "Abrir como dibujo nuevo",
+		"dropLinkFailed": "No se pudo descargar la imagen. Guárdala en tu dispositivo y arrastra el archivo hasta aquí.",
+		"dropDrawingChanged": "El dibujo cambió durante la descarga. Vuelve a arrastrar la imagen."
 	},
 	"frames": {
 		"list": "Fotogramas",

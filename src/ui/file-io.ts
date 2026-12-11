@@ -2,16 +2,17 @@
  * File operations: new, open, adopt, export, save, project download and the clipboard.
  */
 import type { ExportOptions, ImageSource, SaveResult } from "../types.js";
-import { PixelDocument, deserializeProject, parsePaletteText, projectToBlob, spritesheet, flattenFrame, PROJECT_EXTENSION, PROJECT_FILE_NAME, PROJECT_FILE_TYPE, PROJECT_MIME, LEGACY_PROJECT_EXTENSIONS, titleFromFileName, type Color } from "../core/index.js";
+import { PixelDocument, deserializeProject, parsePaletteText, projectToBlob, spritesheet, flattenFrame, PROJECT_EXTENSION, PROJECT_FILE_NAME, PROJECT_FILE_TYPE, PROJECT_MIME, LEGACY_PROJECT_EXTENSIONS, titleFromFileName, type Color, type PixelBuffer } from "../core/index.js";
 import { ownedSnapshot } from "../core/project-owned.js";
-import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename } from "../io/browser.js";
+import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, pickFile, sanitizeFilename, MAX_IMPORT_BYTES } from "../io/browser.js";
+import { transferFiles, transferLinks } from "../io/image-transfer.js";
 import { ASEPRITE_ACCEPT, asepriteBytes, isAsepriteBlob, isAsepriteName, isAsepriteUrl, openAseprite, saveAseprite } from "../io/formats.js";
 import { ANIMATE_PANEL } from "./panels.js";
 import { maxExportScale } from "./workspace-shared.js";
 import * as Dialogs from "./dialogs.js";
 import type { Workspace } from "./workspace.js";
 import * as HostTools from "./host-tools.js";
-import { mod } from "./dom.js";
+import { h, mod } from "./dom.js";
 import { keyed } from "../index.js";
 
 export function newDocument(ws: Workspace, width: number, height: number, background?: Color): void {
@@ -31,21 +32,18 @@ export async function openFromPicker(ws: Workspace): Promise<void> {
 }
 
 export async function openFile(ws: Workspace, file: File): Promise<void> {
-  if (!ws.editor.doc.can("replaceDocument")) {
-    try {
-      ws.editor.doc.requireCapability("replaceDocument");
-    } catch {
-      /* shown as a notice through the refusal event */
-    }
-    return;
-  }
-  if (!(await Dialogs.confirmDiscard(ws))) return;
+  if (!ws.allowed("replaceDocument")) return;
+  const current = importTarget(ws);
   try {
-    await open(ws, file);
-    ws.title = titleFromFileName(file.name);
-    ws.queueRender();
+    const doc = await readDocument(ws, file, current);
+    if (!doc || !current() || ws.transientDialogs.size || !(await Dialogs.confirmDiscard(ws))) return;
+    if (current() && ws.allowed("replaceDocument")) {
+      ws.openGeneration++;
+      ws.setTitle(titleFromFileName(file.name));
+      setDoc(ws, doc);
+    }
   } catch (e) {
-    ws.notify(e instanceof Error ? ws.say(e) : ws.t("file.openFailed"), "error");
+    if (current()) ws.notify(e instanceof Error ? ws.say(e) : ws.t("file.openFailed"), "error");
   }
 }
 
@@ -56,20 +54,24 @@ export async function openFile(ws: Workspace, file: File): Promise<void> {
 export async function open(ws: Workspace, source: ImageSource | { project: unknown }): Promise<void> {
   ws.editor.doc.requireCapability("replaceDocument");
   const gen = ++ws.openGeneration;
-  const apply = (doc: PixelDocument) => {
-    if (gen !== ws.openGeneration) return; // superseded by a newer open or a host load
+  const current = () => !ws.destroyed && gen === ws.openGeneration;
+  const doc = await readDocument(ws, source, current);
+  if (doc && current()) {
     ws.editor.doc.requireCapability("replaceDocument"); // the policy may have changed while loading
     setDoc(ws, doc);
-  };
+  }
+}
+
+const isProjectFile = (file: File) => file.type === PROJECT_FILE_TYPE || PROJECT_FILE_NAME.test(file.name) || /\.json$/i.test(file.name);
+
+async function readDocument(ws: Workspace, source: ImageSource | { project: unknown }, current: () => boolean): Promise<PixelDocument | undefined> {
   const history = ws.historyOptions;
   if (source && typeof source === "object" && "project" in source) {
     const p = source.project;
-    apply(await deserializeProject(typeof p === "string" ? p : p instanceof Blob ? await p.text() : (p as never), { history }));
-    return;
+    return deserializeProject(typeof p === "string" ? p : p instanceof Blob ? await p.text() : (p as never), { history });
   }
-  if (source instanceof Blob && (source.type === PROJECT_MIME || source.type === PROJECT_FILE_TYPE || (source instanceof File && (PROJECT_FILE_NAME.test(source.name) || /\.json$/i.test(source.name))))) {
-    apply(await deserializeProject(await source.text(), { history }));
-    return;
+  if (source instanceof Blob && (source.type === PROJECT_MIME || source.type === PROJECT_FILE_TYPE || (source instanceof File && isProjectFile(source)))) {
+    return deserializeProject(await source.text(), { history });
   }
   // A blob: or data: URL names no file type: its bytes tell.
   if ((typeof source === "string" || source instanceof URL) && /^(blob|data):/i.test(String(source))) {
@@ -79,16 +81,19 @@ export async function open(ws: Workspace, source: ImageSource | { project: unkno
   // Aseprite sprites keep their layers, frames and timing; the codec loads only for them.
   if ((source instanceof File && isAsepriteName(source.name)) || (source instanceof Blob && await isAsepriteBlob(source)) || ((typeof source === "string" || source instanceof URL) && isAsepriteUrl(source))) {
     const bytes = await asepriteBytes(source as Blob | string | URL);
-    if (gen !== ws.openGeneration) return;
-    apply(await openAseprite(bytes, { history }));
-    return;
+    if (current()) return openAseprite(bytes, { history });
+    return undefined;
   }
   const buf = await decodeImage(source as ImageSource);
-  if (gen !== ws.openGeneration) return;
-  const doc = new PixelDocument({ width: buf.width, height: buf.height, palette: ws.editor.doc.palette, history });
+  if (current()) return imageDocument(ws, buf);
+  return undefined;
+}
+
+function imageDocument(ws: Workspace, buf: PixelBuffer): PixelDocument {
+  const doc = new PixelDocument({ width: buf.width, height: buf.height, palette: ws.editor.doc.palette, history: ws.historyOptions });
   doc.layers[0]!.name = "Image";
   doc.cel(doc.layers[0]!.id, doc.frames[0]!.id).data.set(buf.data);
-  apply(doc);
+  return doc;
 }
 
 /** Re-attaches a document kept across an element disconnect. */
@@ -270,9 +275,13 @@ export async function cut(ws: Workspace): Promise<void> {
 
 export async function onPaste(ws: Workspace, ev: ClipboardEvent): Promise<void> {
   const t = ev.composedPath()[0] as HTMLElement | undefined;
-  if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+  if (ev.defaultPrevented || ws.transientDialogs.size || t?.matches("input, textarea, select") || t?.isContentEditable) return;
+  const files = transferFiles(ev.clipboardData);
+  if (!files.length && !ws.editor.hasClipboard) return;
   ev.preventDefault();
-  await pasteImage(ws, imageFromClipboardEvent(ev));
+  ev.stopPropagation();
+  if (files.length) await importFiles(ws, files, false);
+  else ws.editor.paste();
 }
 
 /**
@@ -280,7 +289,8 @@ export async function onPaste(ws: Workspace, ev: ClipboardEvent): Promise<void> 
  * the editor's own clipboard (what ⌘/Ctrl+V does when the clipboard holds no image).
  */
 export async function pasteFromClipboard(ws: Workspace): Promise<void> {
-  let image: Blob | null = null;
+  const current = importTarget(ws);
+  let image: Blob | undefined;
   let denied = false;
   try {
     for (const item of await navigator.clipboard.read()) {
@@ -293,25 +303,145 @@ export async function pasteFromClipboard(ws: Workspace): Promise<void> {
   } catch {
     denied = true;
   }
+  if (!current() || ws.transientDialogs.size) return;
   if (!image && !ws.editor.hasClipboard) {
     ws.notify(denied ? ws.t("file.pastePress", { shortcut: `${mod}V` }) : ws.t("file.pasteEmpty"));
     return;
   }
-  await pasteImage(ws, image);
+  if (image) await importImage(ws, image, "", false, current);
+  else ws.editor.paste();
 }
 
-async function pasteImage(ws: Workspace, file: Blob | null): Promise<void> {
+export async function onDrop(ws: Workspace, transfer: DataTransfer): Promise<void> {
+  if (ws.transientDialogs.size) return;
+  const files = transferFiles(transfer);
+  if (files.length) return importFiles(ws, files, true);
+  const data = transferLinks(transfer);
+  const current = importTarget(ws);
+  const generation = ws.transferGeneration;
   try {
-    if (file) {
-      const buf = await decodeImage(file);
-      ws.editor.paste(buf, ws.editor.doc.host ? undefined : { x: 0, y: 0 });
-      if (buf.width > ws.editor.doc.width || buf.height > ws.editor.doc.height) {
-        ws.notify(ws.t("file.pasteTrims", { width: buf.width, height: buf.height }));
-      }
-    } else {
-      ws.editor.paste();
+    const { droppedImageUrls, hasDroppedImageLink, droppedImageName, fetchDroppedImage } = await import("../io/discord-drop.js");
+    if (!current()) return;
+    const urls = droppedImageUrls(data);
+    if (!urls.length) {
+      if (hasDroppedImageLink(data)) ws.notify(ws.t("file.dropLinkFailed"), "error");
+      return;
+    }
+    const url = urls.length === 1 ? urls[0] : await chooseImport(ws, urls, droppedImageName);
+    if (!url || !current()) return;
+    const abort = new AbortController();
+    ws.dropDownload = abort;
+    const timeout = setTimeout(() => abort.abort(), 30_000);
+    const file = await fetchDroppedImage(url, abort.signal, MAX_IMPORT_BYTES).finally(() => {
+      clearTimeout(timeout);
+      if (ws.dropDownload === abort) ws.dropDownload = null;
+    });
+    if (current()) await importImage(ws, file, droppedImageName(url), true, current);
+    else if (generation === ws.transferGeneration && !ws.destroyed && !abort.signal.aborted) {
+      ws.notify(ws.t("file.dropDrawingChanged"));
     }
   } catch (e) {
-    ws.notify(e instanceof Error ? ws.say(e) : ws.t("file.pasteFailed"), "error");
+    if (current()) ws.notify(e && typeof e === "object" && "key" in e ? ws.say(e) : ws.t("file.dropLinkFailed"), "error");
+  }
+}
+
+function importTarget(ws: Workspace): () => boolean {
+  ws.dropDownload?.abort();
+  const ed = ws.editor;
+  const generation = ++ws.transferGeneration;
+  const openGeneration = ws.openGeneration;
+  const { doc, activeLayerId, activeFrameId, floating } = ed;
+  const { revision } = doc.history;
+  const title = ws.title;
+  const x = floating?.x;
+  const y = floating?.y;
+  // Never apply a slow clipboard read, download or decode to a different edit target.
+  return () => !ws.destroyed && generation === ws.transferGeneration && openGeneration === ws.openGeneration && doc === ed.doc
+    && revision === doc.history.revision && floating === ed.floating && x === floating?.x && y === floating?.y && title === ws.title
+    && activeLayerId === ed.activeLayerId && activeFrameId === ed.activeFrameId && !ed.stroking;
+}
+
+const isNativeFile = (file: File) => isProjectFile(file) || isAsepriteName(file.name);
+const isImageFile = (file: File) => file.type.startsWith("image/") || /\.(png|gif|jpe?g|webp|avif|bmp|ico)$/i.test(file.name);
+
+async function importFiles(ws: Workspace, files: File[], dropped: boolean): Promise<void> {
+  const supported = files.filter((file) => isImageFile(file) || isNativeFile(file));
+  if (!supported.length) {
+    ws.notify(ws.t("error.image.unreadable"), "error");
+    return;
+  }
+  const current = importTarget(ws);
+  const file = files.length === 1 ? supported[0] : await chooseImport(ws, supported, (file) => file.name);
+  if (!file || !current()) return;
+  if (isNativeFile(file)) await openFile(ws, file);
+  else await importImage(ws, file, !dropped && /^image\.png$/i.test(file.name) ? "" : file.name, dropped, current);
+}
+
+function chooseImport<T>(ws: Workspace, items: T[], name: (item: T) => string): Promise<T | undefined> {
+  return new Promise((resolve) => {
+    let choice: T | undefined;
+    const select = h("select", { "aria-label": ws.l("file.importChoose") },
+      ...items.map((item, index) => h("option", { value: index }, name(item) || ws.l("file.importImage"))));
+    Dialogs.dialog(ws, ws.l("file.importChoose"), h("div", {}, h("p", {}, ws.l("file.importOne")), select), [
+      { label: ws.l("dialog.cancel"), run: () => {} },
+      { label: ws.l("file.importContinue"), primary: true, run: () => { choice = items[select.selectedIndex]; } },
+    ], { focus: () => select, onClose: () => resolve(choice) });
+  });
+}
+
+async function importImage(ws: Workspace, file: Blob, name: string, dropped: boolean, current: () => boolean): Promise<void> {
+  try {
+    const buf = await decodeImage(file);
+    if (!current() || ws.transientDialogs.size) return;
+    const ed = ws.editor;
+    // While a host tool or playback owns the canvas, use the editor's paste refusal.
+    if (ed.hostTool !== null) return;
+    if (ed.playing && !dropped) return ed.paste(buf);
+    const canOpen = !ed.doc.host && ed.doc.can("replaceDocument");
+    const canPaste = ed.doc.can("paste");
+    const oversized = buf.width > ed.doc.width || buf.height > ed.doc.height;
+    const openImage = () => {
+      if (!current() || !ws.allowed("replaceDocument")) return;
+      const doc = imageDocument(ws, buf);
+      if (ws.standaloneFeedback) doc.history.markUnsaved();
+      ws.openGeneration++;
+      ws.setTitle(name ? titleFromFileName(name) : "Untitled");
+      setDoc(ws, doc);
+    };
+    const paste = () => {
+      if (current()) ed.paste(buf);
+    };
+    // A browser clipboard can represent copied pixels and a copied file the same way.
+    // Paste fits into an existing drawing. Only the untouched starter canvas opens immediately.
+    if (canOpen && ws.isStarterCanvas) return openImage();
+    if (canOpen && (oversized || dropped || !canPaste)) {
+      let placing = false;
+      const replace = ed.dirty
+        ? ws.l("file.importDiscard", { title: ws.shownName })
+        : ws.l("file.importReplace");
+      const size = oversized ? h("p", {}, ws.l("file.importTooBig", { width: buf.width, height: buf.height })) : null;
+      Dialogs.dialog(ws, ws.l("file.importImage"), h("div", {}, size, h("p", {}, replace)), [
+        { label: ws.l("dialog.cancel"), run: () => {} },
+        ...(!oversized && canPaste ? [{ label: ws.l("file.importPaste"), primary: true, run: () => {
+          const previous = ed.floating;
+          paste();
+          placing = !!ed.floating && ed.floating !== previous;
+        } }] : []),
+        { label: ws.l("file.importOpen"), danger: ed.dirty, run: openImage },
+      ], {
+        focus: (dialog) => dialog.querySelector(".primary") ?? dialog.querySelector("button"),
+        onClose: () => {
+          if (placing) queueMicrotask(() => ws.els.canvas.focus({ preventScroll: true }));
+        },
+      });
+      return;
+    }
+    if (oversized && !ed.doc.host && canPaste) {
+      ws.notify(ws.t("file.importTooBig", { width: buf.width, height: buf.height }), "error");
+      return;
+    }
+    paste(); // Host sessions retain their own write boundaries and clipping rules.
+  } catch (e) {
+    if (current()) ws.notify(e instanceof Error ? ws.say(e) : ws.t(dropped ? "file.openFailed" : "file.pasteFailed"), "error");
   }
 }

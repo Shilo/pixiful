@@ -146,14 +146,6 @@ export async function copyImageToClipboard(buf: PixelBuffer): Promise<boolean> {
   }
 }
 
-/** Finds an image in a paste event's clipboard data. */
-export function imageFromClipboardEvent(e: ClipboardEvent): File | null {
-  const items = e.clipboardData?.items;
-  if (!items) return null;
-  for (const item of items) if (item.kind === "file" && item.type.startsWith("image/")) return item.getAsFile();
-  return null;
-}
-
 /** Opens a file chooser and resolves with the chosen file (or null). */
 export function pickFile(accept: string): Promise<File | null> {
   return new Promise((resolve) => {
