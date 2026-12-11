@@ -1395,3 +1395,7 @@ The Firefox 4K GIF regression is gone. WebKit's median is unchanged and only its
 ## Follow-up from the frozen 497c8e8 build
 
 11 December 2026. The final build reduced the eight-layer HD masked Move median from 167.2 to 143.1 ms cold and from 98.2 to 69.4 ms warm on a USB Pixel 8 Pro. Cold p95 fell from 179.1 to 155.3 ms. Warm p95 was inconclusive. An earlier build slowed checkerboard frame pacing by 7.4% at the median. The scalar outline fallback retained the HD benefit, and that regression did not recur in two final-build comparisons. The recovery trace found time in both serialization and IndexedDB and reproduced two baseline ordering bugs. See the [audit report](22-performance-audit.md) for the stage measurements, controls, and remaining verification gaps.
+
+## Desktop follow-up from `01a143f7`
+
+On the Windows development workstation, 32 px brush dispatch fell from 3.99 to 1.44 ms median. Pointer-down on a new 4K cel fell from 22.91 to 0.677 ms in the 16-round repeat. Native host cel reads, long-clip sequence construction, sparse Wand selection, and fitting block-scaled AI attachments also improved. The desktop report gives workload boundaries, p95, interleaved controls, discarded prototypes, and verification. [Desktop performance review](23-desktop-performance.md)
