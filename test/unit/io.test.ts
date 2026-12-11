@@ -167,6 +167,49 @@ describe("selection and transforms", () => {
     expect(s.contains(1, 0)).toBe(true);
     expect(s.contains(2, 0)).toBe(false);
   });
+  it("magic wand finds separated same-color pixels in global mode without selecting sentinel pixels", () => {
+    const b = new PixelBuffer(3, 4, Uint32Array.from([
+      1, 7, 1,
+      2, 1, 3,
+      3, 2, 1,
+      1, 7, 1,
+    ]));
+    const contiguous = Selection.wand(b, 1, 0)!;
+    const global = Selection.wand(b, 1, 0, true)!;
+    expect(contiguous.bounds).toEqual({ x: 1, y: 0, w: 1, h: 1 });
+    expect([...contiguous.mask]).toEqual([0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(global.bounds).toEqual({ x: 1, y: 0, w: 1, h: 4 });
+    expect([...global.mask]).toEqual([0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0]);
+  });
+  it("magic wand scans the full mask when a buffer slice can replace pixels", () => {
+    class ReplacingSlice extends Uint32Array<ArrayBuffer> {
+      override slice() { return Uint32Array.from([7, 0, 1]); }
+    }
+    const data = new ReplacingSlice(new ArrayBuffer(12));
+    data.set([7, 0, 7]);
+    const b = new PixelBuffer(1, 3, data);
+    expect([...Selection.wand(b, 0, 0)!.mask]).toEqual([1, 0, 1]);
+  });
+  it("magic wand leaves a caller's slice getter to the clone operation", () => {
+    const data = Uint32Array.from([7, 0, 7]);
+    let reads = 0;
+    Object.defineProperty(data, "slice", {
+      get: () => ++reads === 1 ? () => Uint32Array.from([7, 0, 1]) : Uint32Array.prototype.slice,
+    });
+    expect([...Selection.wand(new PixelBuffer(1, 3, data), 0, 0)!.mask]).toEqual([1, 0, 1]);
+    expect(reads).toBe(1);
+  });
+  it("magic wand keeps overridden clone bytes even when the slice getter removes itself", () => {
+    const data = Uint32Array.from([7, 0, 7]);
+    Object.defineProperty(data, "slice", {
+      configurable: true,
+      get() {
+        Reflect.deleteProperty(data, "slice");
+        return () => Uint32Array.from([7, 0, 1]);
+      },
+    });
+    expect([...Selection.wand(new PixelBuffer(1, 3, data), 0, 0)!.mask]).toEqual([1, 0, 1]);
+  });
   it("flips and rotates", () => {
     const b = new PixelBuffer(2, 1, new Uint32Array([red, green]));
     expect([...flipHorizontal(b).data]).toEqual([green, red]);

@@ -1,6 +1,14 @@
 import { alignedMaskWords, PixelBuffer, clipRect, type Rect } from "./buffer.js";
 import { floodFill } from "./raster.js";
 
+const clonePixels = PixelBuffer.prototype.clone;
+const wordArray = Uint32Array.prototype;
+const typedArray = Object.getPrototypeOf(wordArray);
+const slicePixels = Object.getOwnPropertyDescriptor(typedArray, "slice")?.value;
+const pixelStorage = Object.getOwnPropertyDescriptor(typedArray, "buffer")?.get;
+const typedArrayConstructor = Object.getPrototypeOf(Uint32Array);
+const sliceSpecies = Object.getOwnPropertyDescriptor(typedArrayConstructor, Symbol.species)?.get;
+
 /** A selection is a rectangle or a per-pixel mask plus its bounding box. */
 export class Selection {
   declare readonly mask: Uint8Array;
@@ -53,13 +61,24 @@ export class Selection {
   static wand(buf: PixelBuffer, x: number, y: number, global = false): Selection | null {
     if (!buf.inBounds(x, y)) return null;
     // Flood a scratch copy with a sentinel color and read back where it landed.
-    const scratch = buf.clone();
+    const clone = buf.clone;
+    const bounded = clone === clonePixels && Number.isInteger(x) && Number.isInteger(y) &&
+      nativePixelSlice(Object.getOwnPropertyDescriptor(buf, "data")?.value);
+    const scratch: PixelBuffer = Reflect.apply(clone, buf, []);
     const target = scratch.get(x, y);
     const sentinel = target === 1 ? 2 : 1;
     const rect = floodFill(scratch, x, y, sentinel, { global });
     if (!rect) return null;
     const mask = new Uint8Array(buf.width * buf.height);
-    for (let i = 0; i < mask.length; i++) if (scratch.data[i] === sentinel && buf.data[i] === target) mask[i] = 1;
+    // A native clone differs only where fill reached it. Restrict the scan to
+    // those rows while still returning a full-size, mutable public mask.
+    if (bounded && rect.h < buf.height / 2) {
+      const first = Math.max(0, rect.y) * buf.width;
+      const end = Math.min(buf.height, rect.y + rect.h) * buf.width;
+      for (let i = first; i < end; i++) if (scratch.data[i] === sentinel && buf.data[i] === target) mask[i] = 1;
+    } else {
+      for (let i = 0; i < mask.length; i++) if (scratch.data[i] === sentinel && buf.data[i] === target) mask[i] = 1;
+    }
     return new Selection(buf.width, buf.height, mask, rect);
   }
 
@@ -191,6 +210,17 @@ export class Selection {
     }
     return segs;
   }
+}
+
+/** Check the slice path without evaluating a caller's accessor. */
+function nativePixelSlice(data: Uint32Array | undefined): boolean {
+  return ArrayBuffer.isView(data) && Object.getPrototypeOf(data) === wordArray && Object.getPrototypeOf(wordArray) === typedArray &&
+    !Object.hasOwn(data, "slice") && !Object.hasOwn(data, "constructor") && !Object.hasOwn(wordArray, "slice") &&
+    typeof slicePixels === "function" && Object.getOwnPropertyDescriptor(typedArray, "slice")?.value === slicePixels &&
+    Object.getOwnPropertyDescriptor(wordArray, "constructor")?.value === Uint32Array &&
+    !Object.hasOwn(Uint32Array, Symbol.species) && Object.getPrototypeOf(Uint32Array) === typedArrayConstructor &&
+    typeof sliceSpecies === "function" && Object.getOwnPropertyDescriptor(typedArrayConstructor, Symbol.species)?.get === sliceSpecies &&
+    pixelStorage?.call(data) instanceof ArrayBuffer;
 }
 
 export function flipHorizontal(src: PixelBuffer): PixelBuffer {
