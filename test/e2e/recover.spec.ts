@@ -1,6 +1,8 @@
 /** Independent standalone drafts and the embedded recovery chooser contract. */
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { rgba } from "../../src/core/color.js";
+import { deserializeProject } from "../../src/core/project.js";
 import { click, openApp, pixelAt, recoveryDrafts, shadow } from "./helpers.js";
 import { encodePng } from "../live/node-codec.js";
 
@@ -112,7 +114,10 @@ for (const lockless of [false, true]) {
     await expect(dialog.getByRole("button", { name: "Discard…" })).toHaveAttribute("aria-disabled", "true");
     await dialog.getByRole("button", { name: "Open a copy" }).click();
     await expect(peer).toHaveTitle(/• Live/);
-    expect(await pixelAt(peer, 0, 0)).toEqual([138, 37, 83, 255]);
+    const project = await shadow(peer).evaluate(async (host: import("../../src/element.js").PixelEditorElement) =>
+      (await host.getProject()).text());
+    const drawing = await deserializeProject(project);
+    expect(drawing.composite(drawing.frames[0]!.id).get(0, 0)).toBe(rgba(138, 37, 83));
     expect((await recoveryDrafts(peer)).map(({ docId }) => docId)).toContain(original.docId);
     expect(await recoveryDrafts(peer)).toHaveLength(2);
     if (lockless) {

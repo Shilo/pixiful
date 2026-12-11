@@ -119,7 +119,10 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
     if (reason.textContent !== message) reason.textContent = message;
     reason.hidden = confirming && !discardBlocked;
     recoverButton.hidden = confirming;
-    if (standalone) recoverButton.textContent = (record && standalone.copyLabel(record.id)) || text("recover");
+    if (standalone) {
+      const label = (record && standalone.copyLabel(record.id)) || text("recover");
+      if (recoverButton.textContent !== label) recoverButton.textContent = label;
+    }
     recoverButton.setAttribute("aria-disabled", String(!record || !!unavailable));
     recoverButton.setAttribute("aria-describedby", record?.unavailable ? `${reasonId}-${index}` : reasonId);
     if (discardButton) {
