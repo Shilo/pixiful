@@ -8,9 +8,10 @@ import type { Editor } from "../../src/editor/editor.js";
 // Discord responses at the network boundary and use IndexedDB independently of the PWA.
 test.use({ serviceWorkers: "block" });
 
-function png(width: number, height: number, color = [241, 23, 97, 255]): Blob {
+function png(width: number, height: number, color = [241, 23, 97, 255], landmark?: number[]): Blob {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let i = 0; i < data.length; i += 4) data.set(color, i);
+  if (landmark) for (let y = 14; y < 22; y++) for (let x = 14; x < 22; x++) data.set(landmark, (y * width + x) * 4);
   return encodePng({ width, height, data });
 }
 
@@ -65,7 +66,8 @@ test("clipboard pixels fill the starter drawing at their exact size and restore 
 test("a coalesced drag on a large imported image previews the latest position once and undoes cleanly", async ({ page }) => {
   const { errors } = await openApp(page);
   const color: [number, number, number, number] = [241, 23, 97, 255];
-  expect(await transfer(page, "paste", { files: [{ name: "wide.png", type: "image/png", bytes: png(2000, 477, color) }] })).toBe(true);
+  const landmark = [19, 204, 80, 255];
+  expect(await transfer(page, "paste", { files: [{ name: "wide.png", type: "image/png", bytes: png(2000, 477, color, landmark) }] })).toBe(true);
   await expect(canvas(page)).toHaveAttribute("aria-label", /2000.*477/);
   const renderer = process.env.PE_RENDERER;
   if (renderer === "webgl2" || renderer === "webgpu") {
@@ -116,7 +118,7 @@ test("a coalesced drag on a large imported image previews the latest position on
       ed.pointerMove = previous;
     }
   }, { from, to });
-  expect(result).toMatchObject({ count: 1, x: 72, y: 24, presented: color });
+  expect(result).toMatchObject({ count: 1, x: 72, y: 24, presented: landmark });
   expect(result.exposed).not.toEqual(color);
   await canvas(page).focus();
   await page.keyboard.press("Enter");

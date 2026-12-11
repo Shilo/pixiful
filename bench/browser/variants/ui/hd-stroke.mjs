@@ -3,7 +3,7 @@
 // metrics: rAF intervals, per-frame main-thread work, DOM writes. gap=<ms>: untimed idle before each
 // stroke (render caches released after a pause, such as the below-active composite, rebuild during it).
 import { setupHd, rafDrag } from "./_hd.mjs";
-import { coalescedMove, nextTask, workspace } from "./_editor.mjs";
+import { coalescedMove, nextTask, untilPresented, workspace } from "./_editor.mjs";
 
 export const meta = { description: "HD pencil stroke, rAF-paced moves" };
 export async function setup(params, ctx) {
@@ -18,11 +18,15 @@ export async function setup(params, ctx) {
 }
 export async function run(n, ctx) {
   const s = ctx.state;
+  const ed = workspace(s.el).editor;
+  const readInterior = () => ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId).get(Math.floor(s.w / 2), Math.floor(s.h / 2));
   const out = { samples: [], metrics: { events: 0, interval: [], work: [], writes: [], down: [], up: [] } };
   for (let k = 0; k < n; k++) {
     s.el.setColor(k % 2 ? "#ff0044" : "#00cc66");
     if (s.gap) await new Promise((r) => setTimeout(r, s.gap));
     await nextTask();
+    const original = s.shape ? readInterior() : 0;
+    const edits = ed.doc.history.size;
     // A sweep across the middle of the artwork with a wave, 1/160 of the width per move.
     const r = await rafDrag(s, s.shape ? {
       moves: 12,
@@ -40,8 +44,14 @@ export async function run(n, ctx) {
     out.metrics.up.push(r.metrics.up);
     out.metrics.renderer = r.metrics.renderer;
     if (r.metrics.profile) (out.metrics.profile ??= []).push(r.metrics.profile);
+    if (s.shape) {
+      if (ed.doc.history.size !== edits + 1 || readInterior() === original) throw new Error("Shape did not change the cel");
+      ed.undo();
+      await untilPresented(s.el);
+      if (ed.doc.history.size !== edits || readInterior() !== original) throw new Error("Shape reset did not restore the cel");
+    }
   }
-  if (!s.el.dirty) throw new Error("HD stroke did not change the document");
+  if (!s.shape && !s.el.dirty) throw new Error("HD stroke did not change the document");
   return out;
 }
 export async function teardown(ctx) {

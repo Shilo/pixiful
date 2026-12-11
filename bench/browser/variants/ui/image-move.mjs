@@ -41,6 +41,10 @@ export async function run(n, ctx) {
     if (s.selection) ed.setSelection(s.selection);
     const offsetX = s.block ? s.width - s.block - 1 : 12 * s.samples;
     const offsetY = s.block ? s.height - s.block - 1 : 12;
+    const corner = s.block - 1;
+    const cel = ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId);
+    const sentinel = s.block ? cel.get(corner, corner) : 0;
+    const destination = cel.get(offsetX, offsetY);
     const drag = await rafDrag(s, {
       moves: 12,
       path: (step) => s.block
@@ -51,9 +55,13 @@ export async function run(n, ctx) {
     const start = performance.now();
     if (!ed.placeFloating()) throw new Error("Move preview did not place");
     out.metrics.commit.push(performance.now() - start);
-    const cel = ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId);
     if (cel.get(0, 0) !== 0 || cel.get(offsetX, offsetY) !== 0xff000000) throw new Error("Move placed the wrong pixels");
+    if (s.block && (cel.get(corner, corner) || cel.get(offsetX + corner, offsetY + corner) !== sentinel)) {
+      throw new Error("Move clipped the small selection");
+    }
     ed.undo();
+    if (cel.get(0, 0) !== 0xff000000 || cel.get(offsetX, offsetY) !== destination ||
+        (s.block && cel.get(corner, corner) !== sentinel)) throw new Error("Move undo did not restore the cel");
     ed.deselect();
     await untilPresented(s.el);
     if (s.metric === "commit") out.samples.push(out.metrics.commit.at(-1));
