@@ -33,6 +33,15 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
   const previewAbort = new AbortController();
   const previewCache = new Map<string, Promise<{ url: string; width?: number; height?: number } | undefined>>();
   const previewUrls = new Set<string>();
+  let selectedPreview: AbortController | undefined;
+  let nextPreview = Promise.resolve();
+  const forgetPreview = (id: string) => {
+    const pending = previewCache.get(id);
+    previewCache.delete(id);
+    void pending?.then((preview) => {
+      if (preview && previewUrls.delete(preview.url)) URL.revokeObjectURL(preview.url);
+    });
+  };
   const picture = (id: string, large = false) => {
     const image = h("img", { class: "artwork-checker", alt: large ? live("preview") : "", decoding: "async", hidden: true });
     const frame = h("span", { class: "recovery-artwork", "aria-hidden": large ? undefined : "true" }, image);
@@ -40,14 +49,18 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
     if (large) frame.append(fallback);
     let pending = previewCache.get(id);
     if (!pending && provider.preview) {
-      pending = Promise.resolve().then(() => provider.preview!(id, previewAbort.signal)).then((preview) => {
-        if (!preview || previewAbort.signal.aborted) return;
+      const signal = selectedPreview?.signal ?? previewAbort.signal;
+      pending = (standalone ? nextPreview : Promise.resolve()).then(() => {
+        if (!signal.aborted) return provider.preview!(id, signal);
+      }).then((preview) => {
+        if (!preview || signal.aborted || previewAbort.signal.aborted) return;
         const blob = preview instanceof Blob ? { png: preview } : preview;
         const url = URL.createObjectURL(blob.png);
         previewUrls.add(url);
         return { ...blob, url };
       }).catch(() => undefined);
       previewCache.set(id, pending);
+      if (standalone) nextPreview = pending.then(() => {});
     }
     const showFallback = () => { image.hidden = true; fallback.hidden = false; };
     image.addEventListener("error", showFallback);
@@ -91,6 +104,11 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
     const previewId = provider.preview && record?.hasPreview !== false ? record?.id : undefined;
     hero.hidden = !previewId;
     if (previewed !== previewId) {
+      if (standalone) {
+        selectedPreview?.abort();
+        selectedPreview = new AbortController();
+        if (previewed) forgetPreview(previewed);
+      }
       previewed = previewId;
       hero.replaceChildren(...(previewId ? [picture(previewId, true)] : []));
     }
@@ -122,12 +140,9 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
     times = recoveryTimes(records, provider.locale?.() || ws.locale, now);
     const thumbnails = !standalone && provider.preview && records.length > 1 && records.some(({ hasPreview }) => hasPreview !== false);
     body.classList.toggle("recovery-multiple", !!thumbnails);
-    for (const [id, pending] of previewCache) {
+    for (const id of previewCache.keys()) {
       if (records.some((record) => record.id === id)) continue;
-      previewCache.delete(id);
-      void pending.then((preview) => {
-        if (preview && previewUrls.delete(preview.url)) URL.revokeObjectURL(preview.url);
-      });
+      forgetPreview(id);
     }
     selected = records.find((entry) => entry.id === selected)?.id
       ?? (preselect ? records.find((entry) => !entry.unavailable)?.id ?? records[0]?.id : undefined);
@@ -248,6 +263,7 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
     onClose: () => {
       open = false;
       clearInterval(refresh);
+      selectedPreview?.abort();
       previewAbort.abort();
       for (const url of previewUrls) URL.revokeObjectURL(url);
     },
@@ -268,9 +284,15 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
     refreshRecoveryAttention(ws);
   };
   acknowledge(rendered);
+  standalone?.refresh(true);
+  let lastRefresh = performance.now();
   // A host operation can finish even while this editor-local dialog is open.
   refresh = window.setInterval(() => {
     if (busy) return;
+    if (standalone && performance.now() - lastRefresh >= 1000) {
+      lastRefresh = performance.now();
+      standalone.refresh();
+    }
     if (confirming) { update(); return; }
     const records = provider.list();
     if (new Date().toDateString() !== calendarDay || records.length !== rendered.length || records.some((entry, i) => {

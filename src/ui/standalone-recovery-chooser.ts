@@ -4,4 +4,5 @@ import type { RecoveryProvider } from "../types.js";
 export const standaloneRecoveryChooser = new WeakMap<RecoveryProvider, {
   copyLabel(id: string): string | undefined;
   discardBlocked(id: string): string | undefined;
+  refresh(opening?: boolean): void;
 }>();

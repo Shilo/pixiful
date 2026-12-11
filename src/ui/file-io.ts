@@ -50,7 +50,12 @@ export async function openFile(
     const standalone = standaloneRecovery.get(ws.root.host);
     if (standalone) {
       if (!(await Dialogs.confirmDiscard(ws, () => standalone.nativeConfirmation(ws.shownName)))) return false;
-      return await replacePrepared(ws, current, doc, titleFromFileName(file.name), () => onOpened?.(file));
+      try {
+        return await replacePrepared(ws, current, doc, titleFromFileName(file.name), () => onOpened?.(file));
+      } catch (error) {
+        if (!ws.destroyed) ws.notify(ws.say(error), "error");
+        return false;
+      }
     }
     if (!(await Dialogs.confirmDiscard(ws))) return false;
     if (!current()) return;
@@ -124,8 +129,14 @@ export function settleStandalone(ws: Workspace, current = importTarget(ws)): (()
  * Opens an image or project; replaces the current document. When opens
  * overlap, only the most recent request is applied.
  */
-export async function open(ws: Workspace, source: ImageSource | { project: unknown }): Promise<void> {
+export async function open(ws: Workspace, source: ImageSource | { project: unknown }, protect = false): Promise<void> {
   ws.editor.doc.requireCapability("replaceDocument");
+  if (protect && standaloneRecovery.has(ws.root.host)) {
+    const current = importTarget(ws);
+    const doc = await readDocument(ws, source, current);
+    if (doc && current()) await replacePrepared(ws, current, doc, ws.title);
+    return;
+  }
   const gen = ++ws.openGeneration;
   const current = () => !ws.destroyed && gen === ws.openGeneration;
   const doc = await readDocument(ws, source, current);

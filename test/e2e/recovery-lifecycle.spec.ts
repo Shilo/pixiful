@@ -1,0 +1,175 @@
+import { expect, test } from "@playwright/test";
+import { click, openApp, pixelAt, recoveryDrafts, shadow } from "./helpers.js";
+
+test("pending Save keeps an Undo-to-clean drawing mounted until the saved revision is acknowledged", async ({ page }) => {
+  type SaveGate = { finish?: () => void; written?: string };
+  await page.addInitScript(() => {
+    const gate: SaveGate = {};
+    Object.assign(window, { saveGate: gate, showSaveFilePicker: async () => ({
+      name: "first.pixiful",
+      createWritable: async () => ({
+        write: async (project: Blob) => { gate.written = await project.text(); },
+        close: () => new Promise<void>((resolve) => { gate.finish = resolve; }),
+      }),
+    }) });
+  });
+  await openApp(page);
+  await click(page, 4, 4);
+  await shadow(page).getByRole("button", { name: "Save project" }).click();
+  const gate = () => page.evaluate(() => {
+    const saved = (window as unknown as { saveGate: SaveGate }).saveGate;
+    return { pending: !!saved.finish, written: saved.written };
+  });
+  await expect.poll(async () => (await gate()).pending).toBe(true);
+  await shadow(page).getByRole("application").focus();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(page).toHaveTitle("Untitled · Pixiful");
+  expect(await pixelAt(page, 4, 4)).toEqual([0, 0, 0, 0]);
+
+  const editor = shadow(page);
+  await editor.locator(".doc-btn").click();
+  await editor.getByRole("menuitem", { name: "New…" }).click();
+  const dialog = editor.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(dialog).toContainText("Wait for the current operation to finish.");
+  await page.evaluate(() => (window as unknown as { saveGate: SaveGate }).saveGate.finish!());
+  await expect(page).toHaveTitle("• Untitled · Pixiful");
+  expect(JSON.parse((await gate()).written!).cels).toHaveLength(1);
+
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveTitle("Untitled · Pixiful");
+  await expect.poll(async () => (await recoveryDrafts(page)).length).toBe(1);
+  await editor.locator(".doc-btn").click();
+  await editor.getByRole("menuitem", { name: "Recover work…" }).click();
+  await editor.getByRole("button", { name: "Recover", exact: true }).click();
+  await expect(page).toHaveTitle("• Untitled · Pixiful");
+  expect(await pixelAt(page, 4, 4)).toEqual([0, 0, 0, 0]);
+});
+
+test("leaving for a clean new drawing clears the outgoing tab pointer", async ({ page }) => {
+  await openApp(page);
+  await click(page, 4, 4);
+  await expect.poll(async () => (await recoveryDrafts(page)).length).toBe(1);
+  const editor = shadow(page);
+  await editor.locator(".doc-btn").click();
+  await editor.getByRole("menuitem", { name: "New…" }).click();
+  await editor.getByRole("button", { name: "Create" }).click();
+  await expect(page).toHaveTitle("Untitled · Pixiful");
+  await page.reload();
+  await expect(page).toHaveTitle("Untitled · Pixiful");
+  expect(await pixelAt(page, 4, 4)).toEqual([0, 0, 0, 0]);
+  expect(await recoveryDrafts(page)).toHaveLength(1);
+});
+
+test("a native launch queued during New survives the checkpoint dialog closing", async ({ page }) => {
+  type LaunchGate = {
+    launch?: (project: string) => void;
+    release?: () => void;
+    checkpoint: boolean;
+  };
+  await page.addInitScript(() => {
+    const gate: LaunchGate = { checkpoint: false };
+    Object.assign(window, { launchGate: gate });
+    Object.defineProperty(window, "launchQueue", { value: { setConsumer: (consume: (launch: unknown) => void) => {
+      gate.launch = (project) => consume({ files: [{ name: "Arrived.pixiful", getFile: () => new File([project], "Arrived.pixiful") }] });
+    } } });
+  });
+  await openApp(page);
+  const blank = await shadow(page).evaluate(async (editor: import("../../src/element.js").PixelEditorElement) =>
+    (await editor.getProject()).text());
+  await click(page, 4, 4);
+  await expect.poll(async () => (await recoveryDrafts(page)).length).toBe(1);
+  await page.evaluate(() => {
+    const gate = (window as unknown as { launchGate: LaunchGate }).launchGate;
+    const editor = document.querySelector("pixiful-editor") as import("../../src/element.js").PixelEditorElement;
+    const project = editor.getProject.bind(editor);
+    const native = window.setTimeout;
+    window.setTimeout = ((fn: TimerHandler, delay?: number, ...args: unknown[]) =>
+      delay === 250 ? 0 : native(fn, delay, ...args)) as typeof native;
+    editor.getProject = async () => {
+      gate.checkpoint = true;
+      await new Promise<void>((resolve) => { gate.release = resolve; });
+      return project();
+    };
+  });
+  await click(page, 5, 5);
+  const editor = shadow(page);
+  await editor.locator(".doc-btn").click();
+  await editor.getByRole("menuitem", { name: "New…" }).click();
+  await editor.getByRole("button", { name: "Create" }).click();
+  await page.waitForFunction(() => (window as unknown as { launchGate: LaunchGate }).launchGate.checkpoint);
+  await page.evaluate((project) => {
+    const gate = (window as unknown as { launchGate: LaunchGate }).launchGate;
+    gate.launch!(project);
+    gate.release!();
+  }, blank);
+  await expect(page).toHaveTitle("Arrived · Pixiful");
+  expect(await recoveryDrafts(page)).toHaveLength(1);
+});
+
+test("an expired update pointer leaves its exact backup in the chooser", async ({ page }) => {
+  await openApp(page);
+  await click(page, 4, 4);
+  await expect.poll(async () => (await recoveryDrafts(page)).length).toBe(1);
+  await page.evaluate(async () => {
+    const editor = document.querySelector("pixiful-editor") as import("../../src/element.js").PixelEditorElement;
+    const project = await (await editor.getProject()).text();
+    const backup = { docId: "expired-update", writeId: "expired-revision", title: "Older update", kind: "backup", seq: 1,
+      needsFileSave: false, savedAt: Date.now() - 2000, reservedUntil: Date.now() - 1000 };
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open("pixiful-recovery", 1);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction(["heads", "projects"], "readwrite");
+        tx.objectStore("heads").add({ draft: backup, owner: null, cleanThrough: -1 }, backup.docId);
+        tx.objectStore("projects").add(project, backup.docId);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+      open.onerror = () => reject(open.error);
+    });
+    sessionStorage.setItem("pixiful:recovery-update", JSON.stringify(backup));
+  });
+  await page.reload();
+  await expect(page).toHaveTitle("Untitled · Pixiful");
+  expect(await pixelAt(page, 4, 4)).toEqual([0, 0, 0, 0]);
+  expect((await recoveryDrafts(page)).map((d) => d.docId)).toContain("expired-update");
+});
+
+test("a rejected checkpoint in guarded Open explains the failure and keeps the drawing", async ({ page }) => {
+  await page.addInitScript(() => {
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        if (options?.name === "pixiful-recovery") throw new DOMException("Worker refused", "SecurityError");
+        super(url, options);
+      }
+    };
+  });
+  await openApp(page);
+  const project = await shadow(page).evaluate(async (editor: import("../../src/element.js").PixelEditorElement) =>
+    (await editor.getProject()).text());
+  await page.evaluate(() => {
+    const set = window.setTimeout;
+    window.setTimeout = ((fn: TimerHandler, delay?: number, ...args: unknown[]) =>
+      delay === 250 ? 0 : set(fn, delay, ...args)) as typeof set;
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === "projects") throw new DOMException("Quota exceeded", "QuotaExceededError");
+      return put.call(this, value, key);
+    };
+  });
+  await click(page, 4, 4);
+  const ink = await pixelAt(page, 4, 4);
+  await shadow(page).locator(".stage canvas").evaluate((canvas, project) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([project], "Incoming.pixiful"));
+    canvas.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, composed: true, cancelable: true }));
+  }, project);
+  await shadow(page).getByRole("dialog", { name: "Open another drawing?" })
+    .getByRole("button", { name: "Open file" }).click();
+  await expect(page.getByText(/Couldn’t keep a draft of this drawing/)).toBeVisible();
+  await expect(page).toHaveTitle("• Untitled · Pixiful");
+  expect(await pixelAt(page, 4, 4)).toEqual(ink);
+});

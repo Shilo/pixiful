@@ -6,9 +6,11 @@ import { follow, h, setText, type Text } from "./dom.js";
 import type { Workspace } from "./workspace.js";
 import * as Popovers from "./popovers.js";
 import { dismissOnOutsidePress } from "./outside-press.js";
+import { standaloneRecovery } from "./standalone-file-open.js";
 
 export function dialog(ws: Workspace, title: Text, body: HTMLElement, actions: Array<{ label: Text; primary?: boolean; danger?: boolean; run: (event: MouseEvent) => boolean | void | Promise<boolean | void> }>,
   options?: { focus?: (dialog: HTMLDialogElement) => HTMLElement | null | undefined; busy?: () => boolean;
+    submit?: boolean;
     pendingFocus?: () => HTMLElement; onEscape?: () => boolean; onClose?: () => void;
     /** A press outside the dialog closes it by default; pass false for a dialog that must be answered. */
     outside?: boolean }): HTMLDialogElement {
@@ -16,7 +18,8 @@ export function dialog(ws: Workspace, title: Text, body: HTMLElement, actions: A
   const titleId = `pe-dlg-${++ws.dialogCount}`;
   const d = h("dialog", { "aria-labelledby": titleId, "aria-modal": "true", tabindex: -1 });
   const form = h("form", { method: "dialog" });
-  if (options) form.addEventListener("submit", (event) => event.preventDefault());
+  const submits = !options || options.submit;
+  if (!submits) form.addEventListener("submit", (event) => event.preventDefault());
   // Host-local modal: the scrim and dialog live inside the editor, so an
   // embedded editor never covers or freezes the host page. Everything else
   // in the editor becomes inert while it is open.
@@ -46,7 +49,7 @@ export function dialog(ws: Workspace, title: Text, body: HTMLElement, actions: A
       ...actions.map((a) =>
         h("button", {
           // Recovery sets its own focus. An implicit Enter submit would bypass the action button.
-          type: a.primary && !options ? "submit" : "button",
+          type: a.primary && submits ? "submit" : "button",
           class: a.primary ? "primary" : a.danger ? "danger" : "btn",
           autofocus: a.primary && !options ? true : undefined,
           onclick: async (ev: Event) => {
@@ -119,6 +122,7 @@ export function dialog(ws: Workspace, title: Text, body: HTMLElement, actions: A
     // Return focus to whatever opened the dialog (or the canvas).
     const back = invoker && invoker.isConnected && !invoker.closest("[inert]") ? invoker : ws.els.canvas;
     back.focus({ preventScroll: true });
+    if (!ws.transientDialogs.size) standaloneRecovery.get(ws.root.host)?.dialogsClosed();
   };
   // The close event arrives a task later. Settling at once means a key typed straight after
   // Escape reaches the editor instead of the dialog that just closed.

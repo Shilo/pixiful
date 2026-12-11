@@ -16,7 +16,7 @@ import { i18n, pickLanguage, startLanguage, t } from "./i18n.js";
 
 type SavePicker = (opts: unknown) => Promise<SaveFileHandle>;
 type InstallPrompt = Event & { prompt(): Promise<void> };
-type LaunchQueue = { setConsumer(consumer: (params: { files: ReadonlyArray<FileSystemFileHandle> }) => void): void };
+type LaunchQueue = { setConsumer(consumer: (params: { files: ReadonlyArray<FileSystemFileHandle> }) => void | Promise<void>): void };
 declare global {
   interface Window {
     /** The browser's install offer, kept by the inline script in index.html. */
@@ -79,11 +79,11 @@ function rememberTheme(el: HTMLElement): void {
 
 async function start(): Promise<void> {
   let queuedLaunch: FileSystemFileHandle | undefined;
-  let deliver: ((handle: FileSystemFileHandle) => void) | undefined;
+  let deliver: ((handle: FileSystemFileHandle) => Promise<void>) | undefined;
   window.launchQueue?.setConsumer(({ files }) => {
     if (!files[0]) return;
-    if (deliver) deliver(files[0]);
-    else queuedLaunch = files[0];
+    if (deliver) return deliver(files[0]);
+    queuedLaunch = files[0];
   });
   const canStartQuietly = () => !queuedLaunch && !matchMedia("(display-mode: standalone)").matches;
   if (await applyUpdateBeforeStart(canStartQuietly)) return;
@@ -155,7 +155,8 @@ async function start(): Promise<void> {
       if (generation !== refreshGeneration) return;
       drafts = records.filter((info) => info.docId !== session.authority.docId);
       held = locks;
-      for (const id of seen.keys()) if (!drafts.some((draft) => draft.docId === id)) seen.delete(id);
+      const liveIds = new Set(drafts.map((draft) => draft.docId));
+      for (const id of seen.keys()) if (!liveIds.has(id)) seen.delete(id);
       standaloneWorkspace.get(el)?.refreshRecovery();
     } catch (error) { warn(error); }
   };
@@ -265,7 +266,7 @@ async function start(): Promise<void> {
         await active.writing;
         if (!current() || active !== session) throw stale();
         if (el.dirty && active.draft?.seq !== active.seq) {
-          const record = await capture(active, current);
+          const record = await capture(active, current).catch(() => { throw new Error(t("recovery.checkpointFailed")); });
           if (!record) throw stale();
           try { await persist(active, record, "strict"); }
           catch { throw new Error(t("recovery.checkpointFailed")); }
@@ -291,6 +292,7 @@ async function start(): Promise<void> {
       schedule();
       deliverQueued();
     },
+    dialogsClosed: () => deliverQueued(),
     nativeConfirmation: (title) => ({
       heading: t("recovery.openTitle"), body: t("recovery.openBody", { title }), accept: t("recovery.openConfirm"),
     }),
@@ -400,6 +402,7 @@ async function start(): Promise<void> {
   standaloneRecoveryChooser.set(provider, {
     copyLabel: (id) => { const info = find(id); return info && copyNeeded(info) ? t("recovery.openCopy") : undefined; },
     discardBlocked: (id) => { const info = find(id); return info ? discardBlocked(info) : undefined; },
+    refresh: (opening) => { void refresh(); if (opening) scheduleLegacy(); },
   });
 
   el.options = {
@@ -510,12 +513,12 @@ async function start(): Promise<void> {
       if (request === launchRequest && result === undefined) showMessage(t("openFailed", { name: handle.name }));
     } finally { openingFiles--; deliverQueued(); }
   };
-  deliver = (handle) => void openLaunch(handle);
+  deliver = openLaunch;
   function deliverQueued(): void {
-    if (updating || transitioning || recovering || session.saving || openingFiles) return;
+    if (updating || transitioning || recovering || session.saving || openingFiles || standaloneWorkspace.get(el)?.dialogsOpen()) return;
     const handle = queuedLaunch;
     queuedLaunch = undefined;
-    if (handle) deliver?.(handle);
+    if (handle) void deliver?.(handle);
   }
   deliverQueued();
 
@@ -524,6 +527,7 @@ async function start(): Promise<void> {
     untouched: () => !touched && canStartQuietly(),
     backup: async () => {
       if (openingFiles || queuedLaunch || transitioning || recovering || session.saving) return { ok: false, reason: t("recovery.busy") };
+      updating = true;
       if (!attempt) {
         const current = standaloneWorkspace.get(el)?.settleForUpdate();
         if (!current) return { ok: false, reason: t("recovery.finishEdit") };
@@ -531,7 +535,6 @@ async function start(): Promise<void> {
       }
       const state = attempt;
       el.inert = true;
-      updating = true;
       clearTimeout(timer);
       const current = () => state.current() && state.target === session && state.seq === session.seq && !queuedLaunch;
       try {

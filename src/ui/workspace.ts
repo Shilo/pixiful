@@ -31,7 +31,7 @@ import * as RecoveryAttention from "./recovery-attention.js";
 import * as Popovers from "./popovers.js";
 import * as MainMenu from "./main-menu.js";
 import * as FileIO from "./file-io.js";
-import { standaloneFileOpen, standaloneWorkspace } from "./standalone-file-open.js";
+import { standaloneFileOpen, standaloneRecovery, standaloneWorkspace } from "./standalone-file-open.js";
 import { mayDropImage } from "../io/image-transfer.js";
 import * as Keyboard from "./keyboard.js";
 import * as Tooltips from "./tooltips.js";
@@ -678,6 +678,7 @@ export class Workspace {
       standaloneWorkspace.set(host, {
         recover: (read, onOpened, prepareMount, unreadable) => FileIO.recoverDrawing(this, read, onOpened, prepareMount, unreadable),
         settleForUpdate: () => this.transientDialogs.size ? undefined : FileIO.settleStandalone(this),
+        dialogsOpen: () => !!this.transientDialogs.size,
         refreshRecovery: () => this.refreshRecoveryAttention(),
       });
       this.disposers.push(() => { standaloneFileOpen.delete(host); standaloneWorkspace.delete(host); });
@@ -1157,8 +1158,9 @@ export class Workspace {
 
   // ================================================================== file operations
 
-  newDocument(width: number, height: number, background?: Color): void {
-    return FileIO.newDocument(this, width, height, background);
+  async newDocument(width: number, height: number, background?: Color): Promise<void> {
+    if (standaloneRecovery.has(this.root.host)) await FileIO.createDrawing(this, width, height, background);
+    else FileIO.newDocument(this, width, height, background);
   }
 
   async openFromPicker(): Promise<void> {
@@ -1178,8 +1180,8 @@ export class Workspace {
    * Opens an image or project; replaces the current document. When opens
    * overlap, only the most recent request is applied.
    */
-  async open(source: ImageSource | { project: unknown }): Promise<void> {
-    return FileIO.open(this, source);
+  async open(source: ImageSource | { project: unknown }, protect = false): Promise<void> {
+    return FileIO.open(this, source, protect);
   }
 
   /** Re-attaches a document kept across an element disconnect. */

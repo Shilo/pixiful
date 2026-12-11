@@ -190,7 +190,8 @@ test("two new tabs import distinct legacy bytes with identical metadata once", a
   await expect(dialog.getByRole("radio", { name: /Legacy/ })).toHaveCount(2);
   await dialog.getByRole("radio", { name: /Legacy/ }).first().check();
   await dialog.getByRole("button", { name: "Discard…" }).click();
-  await dialog.getByRole("button", { name: "Discard", exact: true }).press("Enter");
+  await shadow(peers[0]!).getByRole("dialog", { name: "Discard draft?" })
+    .getByRole("button", { name: "Discard draft", exact: true }).press("Enter");
   await expect.poll(async () => (await imports()).length).toBe(1);
   await seedLegacy(page, [{ ...info, project: blank }, { ...info, title: "New legacy revision", project: ink }]);
   await openApp(peers[1]!, { keepStorage: true });
@@ -210,7 +211,8 @@ test("a corrupt legacy draft cannot replace the canvas and can still be discarde
   await expect(dialog).toContainText("This recovery copy could not be read.");
   expect(await pixelAt(page, 4, 4)).toEqual(original);
   await dialog.getByRole("button", { name: "Discard…" }).click();
-  await dialog.getByRole("button", { name: "Discard", exact: true }).press("Enter");
+  await shadow(page).getByRole("dialog", { name: "Discard draft?" })
+    .getByRole("button", { name: "Discard draft", exact: true }).press("Enter");
   await expect.poll(async () => (await recoveryDrafts(page)).some((draft) => draft.title === "Corrupt")).toBe(false);
 });
 

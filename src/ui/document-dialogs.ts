@@ -60,7 +60,7 @@ export function openNewDialog(ws: Workspace): void {
         finally { creating = false; }
       } },
     ],
-    { busy: () => creating, focus: (d) => d.querySelector(".primary") },
+    { busy: () => creating, focus: (d) => d.querySelector(".primary"), submit: true },
   );
 }
 

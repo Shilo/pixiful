@@ -547,7 +547,7 @@ test("installed-app file launches guard dirty work and bind Save to the winning 
   await click(page, 4, 4);
   await expect(page).toHaveTitle("• Winner · Pixiful");
   await launch("Confirmed");
-  await dialog.getByRole("button", { name: "Discard", exact: true }).click();
+  await dialog.getByRole("button", { name: "Open file", exact: true }).click();
   await finished("Confirmed");
   await expect(page).toHaveTitle("Confirmed · Pixiful");
   await click(page, 1, 1);

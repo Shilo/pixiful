@@ -16,6 +16,7 @@ export const standaloneRecovery = new WeakMap<Element, {
   replace(transition: Replacement): Promise<boolean>;
   saveBlocked(): string | undefined;
   saveFinished(): void;
+  dialogsClosed(): void;
   nativeConfirmation(title: string): { heading: string; body: string; accept: string };
 }>();
 
@@ -27,5 +28,6 @@ export const standaloneWorkspace = new WeakMap<HTMLElement, {
     unreadable?: () => Error,
   ): Promise<boolean>;
   settleForUpdate(): (() => boolean) | undefined;
+  dialogsOpen(): boolean;
   refreshRecovery(): void;
 }>();

@@ -98,7 +98,7 @@ export async function readStartup(): Promise<Startup> {
       backupLease = await holdDraft(pointer.docId);
       if (!backupLease) return { missed: true };
       record = await readDraft(pointer);
-      if (record?.kind !== "backup") return { missed: true };
+      if (record?.kind !== "backup" || (record.reservedUntil ?? 0) <= Date.now()) return { missed: true };
     }
 
     const drawing = update ? record?.source : pointer;

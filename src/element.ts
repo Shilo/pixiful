@@ -236,17 +236,17 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
 
   /** Opens an image (Blob, File, URL, ImageData, <img>, canvas…) as a new document. */
   async open(source: ImageSource): Promise<void> {
-    await (await this.workspace()).open(source);
+    await (await this.workspace()).open(source, true);
   }
 
   /** Opens a project saved by `getProject()` or the editor's Save. */
   async loadProject(project: Blob | string | object): Promise<void> {
-    await (await this.workspace()).open({ project });
+    await (await this.workspace()).open({ project }, true);
   }
 
   /** Starts a blank document. */
   async newDocument(width = 32, height = 32): Promise<void> {
-    (await this.workspace()).newDocument(width, height);
+    await (await this.workspace()).newDocument(width, height);
   }
 
   /** Renders the artwork to an image Blob (PNG, animated GIF or sprite sheet). */
