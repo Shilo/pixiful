@@ -1,6 +1,6 @@
 # Multiple sessions: decision proposal
 
-Status: reviewed 11 December 2026 against the shipped image import flow and blank-drawing follow-up. The installed-file safeguard is independent of the storage proposal. Per-drawing recovery is the next recommended project.
+**Status** — Research complete against the shipped image import flow and blank-drawing follow-up. The installed-file safeguard landed on `main` in `0ae5c0b`. Per-drawing recovery is deferred and tracked in [Recover unsaved drawings independently](https://github.com/users/Shilo/projects/9/views/3?pane=issue&itemId=337676116). No session UI or storage changes were implemented.
 
 ## 1. Decision
 
@@ -33,7 +33,9 @@ Checkpointing into the existing two slots would protect the latest stroke during
 
 **Bug 2: the outgoing drawing is kept stale.** In Chromium on the blank-drawing follow-up, the first image was autosaved, then another stroke was drawn with the 250 ms recovery timer held. An oversized drop was confirmed as a new drawing. The outgoing record moved to `previous` with the exact older project bytes and omitted the last stroke. The `documentchange` listener can move only the snapshot already in the store.
 
-**Bug 3: late writes can resurrect.** The worker fallback re-runs a request on the page while the stopped worker's transaction may still commit. A write that finds no record (because a save cleared it, or it was discarded) stores itself anyway, so a late write can bring back a record the person just saved or discarded.
+**Risk 3: a delayed write may resurrect a draft.** Source review found that the worker fallback re-runs a request on the page and that the store accepts a write against an absent record. Test whether a delayed write can recreate a draft after Save or Discard removes it. This ordering was not reproduced in the browser spike.
+
+**Update contention.** Tabs also share the two slots used by the PWA update backup. Another tab's writes can displace a checked backup before startup reads it. The capacity limit was reproduced above. A full multi-tab update and reload with this ordering still needs a test.
 
 **Compatibility.** Older builds open `pixel-editor` at version 2 and take no locks. Bumping the version breaks an open older tab's writes, so new storage goes in a **new database** (§6.5), and nothing may assume an older tab announces itself.
 
@@ -169,7 +171,7 @@ Deterministic first: the store and ownership logic take injected locks, clock an
   - one tab opening 1, 2 and 3 in turn with edits: all three listed;
   - shipped import destinations keep the same fast paths. A fitting paste stays cancelable. A failed decode, canceled dialog, or stale Discord download does no recovery work. Destination replacement keeps the outgoing checkpoint while mounting the full-size import;
   - edit, then New within 250 ms and confirm: the listed record has the last edit (fails today: bug 2); if checkpoint or target preparation fails, Keep editing preserves the outgoing drawing;
-  - a stalled worker whose write commits after the page fallback, and after a save: one record, no resurrection (bug 3, using the existing stalled-worker hook);
+  - a stalled worker whose write commits after the page fallback, and after a save: one record, no resurrection (risk 3, using the existing stalled-worker hook);
   - a drawing open in tab A is listed unavailable in tab B and becomes recoverable when A closes;
   - two tabs recovering the same record: one owns it, the other is told it is open elsewhere and can open a copy;
   - during update, one tab with an inherited pointer may claim the exact backup and the other can open a copy. A third fresh tab without the pointer starts blank. A contended clean backup and a no-lock reload expose a recovery action;
@@ -191,10 +193,17 @@ Deterministic first: the store and ownership logic take injected locks, clock an
 | Locks do not prove liveness | Accepted: held records are listed as unavailable, never hidden or deleted (§6.3). |
 | Fallback to a fresh-ID copy | Accepted for contended records and contexts without Web Locks (§6.3). |
 | No preset 8-drawing or 256 MB budgets; explicit Undo and AI behavior | Accepted, in the deferred switcher rules (§3.2). |
-| Installed-file launch guard | Independent safety fix. Check the originating drawing and the winning file handle, and defer launch handling during an update backup. |
+| Installed-file launch guard | Shipped independently. Check the originating drawing and the winning file handle, and defer launch handling during an update backup. |
 | Fresh tab vs. cold return | A fresh tab alongside an active editor starts blank. A cold return can reopen a free draft. The exact reload pointer takes priority (§4.2). |
 | Defer batch and switcher | Retain the one-file chooser. Revisit an in-app switcher only for demonstrated cross-drawing or single-window needs (§3.2, §5). |
 | Deterministic tests | Accepted: injected locks, clock and IDs (§8). |
 | One-use reservation | A pinned backup and visible fallback cover the reload gap. A Web Lock controls same-ID ownership (§6.4). |
 
 Also dropped from the first draft to keep phase 1 small: stored thumbnails, stored file handles, and `navigator.storage.persist()` (which prompts in Firefox).
+
+## 10. Spike and validation record
+
+- The two Chromium spikes in §2.2 used disposable browser state and built copies of the app. To reproduce the capacity limit, drop a differently named image into each of three fresh tabs on the same origin. Wait for each committed draft before the next drop. Inspect `pixel-editor` → `autosave`, close all three tabs, then check the drawing restored on return and the Recover work list. To reproduce the stale draft, pause the 250 ms debounce after the first autosave, draw another stroke, confirm replacement via an oversized drop, then compare `previous` with the earlier committed project bytes.
+- The installed-file safeguard was exercised with a simulated launch queue. Browser coverage included Cancel preserving the outgoing drawing, out-of-order reads selecting the latest request, Save writing through the selected native handle, and a launch waiting for an update backup. The combined browser run passed 174 tests across Chromium, Firefox and WebKit, with 60 configured skips.
+- Native Windows file association and cold-start update redelivery remain unverified. The disposable Chromium session did not expose the installation command needed for the native launch check. Before changing recovery startup or update semantics, test a real installed app opening a file with an update waiting, then reload and verify the exact drawing, dirty state, and Save destination.
+- The first implementation milestone is three independently recoverable dirty drawings and a replacement that preserves the exact outgoing revision. Also verify old-build coexistence, failed checkpoints, worker retries after Save or Discard, and the update fallback in §8. The spike added no permanent runtime code. A switcher would require separate measurements of retained document and Undo memory, remount cost, and AI result lifetime under §3.2.
