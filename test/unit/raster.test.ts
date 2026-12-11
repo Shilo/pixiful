@@ -112,7 +112,44 @@ describe("floodFill", () => {
     floodFill(b, 0, 0, blue, { mask: new Uint8Array([1, 1, 0, 1]) });
     expect([...b.data]).toEqual([blue, blue, 0, 0]);
   });
+  it.each([false, true])("matches the clipped mask reference in a rectangle (global: %s)", (global) => {
+    const b = new PixelBuffer(6, 4);
+    b.set(2, 1, red);
+    b.set(2, 2, red);
+    const reference = b.clone();
+    const mask = new Uint8Array(b.data.length);
+    for (let y = 1; y <= 2; y++) mask.fill(1, y * b.width, y * b.width + 4);
+    mask[2 * b.width] = 0;
+    const bounds = { x: -2, y: 1, w: 6, h: 2 };
+    const restriction = new Uint8Array(b.data.length).fill(1);
+    restriction[2 * b.width] = 0;
+    expect(floodFill(b, 1, 1, blue, { bounds, mask: restriction, global }))
+      .toEqual(floodFill(reference, 1, 1, blue, { mask, global }));
+    expect(b.data).toEqual(reference.data);
+  });
   it("returns null when color already matches", () => {
     expect(floodFill(new PixelBuffer(2, 2), 0, 0, 0)).toBeNull();
+  });
+});
+
+describe("PixelBuffer content bounds", () => {
+  it("matches a full scan across seeded sparse, dense and empty buffers", () => {
+    let seed = 42;
+    const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
+    for (let trial = 0; trial < 512; trial++) {
+      const w = 1 + next() % 31, h = 1 + next() % 41;
+      const buffer = new PixelBuffer(w, h);
+      const density = trial % 65;
+      let x0 = w, y0 = h, x1 = -1, y1 = -1;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if ((next() >>> 24) % 64 >= density) continue;
+          buffer.set(x, y, next() | 1);
+          x0 = Math.min(x, x0); x1 = Math.max(x, x1);
+          y0 = Math.min(y, y0); y1 = Math.max(y, y1);
+        }
+      }
+      expect(buffer.contentBounds()).toEqual(x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 });
+    }
   });
 });

@@ -71,6 +71,13 @@ export class Selection {
   }
 
   invert(): Selection | null {
+    if (this.rectangular) {
+      const { width, height, bounds: b } = this;
+      if (b.w === width && b.h === height) return null;
+      const mask = new Uint8Array(width * height).fill(1);
+      for (let y = b.y; y < b.y + b.h; y++) mask.fill(0, y * width + b.x, y * width + b.x + b.w);
+      return Selection.fromMask(width, height, mask);
+    }
     const original = this.mask;
     const mask = new Uint8Array(original.length);
     for (let i = 0; i < mask.length; i++) mask[i] = original[i] ? 0 : 1;

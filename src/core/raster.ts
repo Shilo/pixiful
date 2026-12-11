@@ -2,7 +2,7 @@
  * Integer rasterisation primitives. Every function emits whole pixels only:
  * nothing here is anti-aliased, by design.
  */
-import { PixelBuffer, type Rect } from "./buffer.js";
+import { PixelBuffer, clipRect, type Rect } from "./buffer.js";
 import type { Color } from "./color.js";
 
 export type Plot = (x: number, y: number) => void;
@@ -174,6 +174,8 @@ export interface FillOptions {
   global?: boolean;
   /** Optional mask restricting which pixels may change (1 = editable). */
   mask?: Uint8Array | null;
+  /** Optional rectangular limit, intersected with the mask if supplied. */
+  bounds?: Rect;
 }
 
 /**
@@ -183,6 +185,12 @@ export interface FillOptions {
 export function floodFill(buf: PixelBuffer, sx: number, sy: number, color: Color, opts: FillOptions = {}): Rect | null {
   const { width: w, height: h, data } = buf;
   if (!buf.inBounds(sx, sy)) return null;
+  const bounds = opts.bounds && clipRect(opts.bounds, w, h);
+  const left = bounds?.x ?? 0;
+  const top = bounds?.y ?? 0;
+  const right = bounds ? bounds.x + bounds.w : w;
+  const bottom = bounds ? bounds.y + bounds.h : h;
+  if (sx < left || sx >= right || sy < top || sy >= bottom) return null;
   const mask = opts.mask ?? null;
   const target = data[sy * w + sx]!;
   if (target === color) return null;
@@ -201,10 +209,11 @@ export function floodFill(buf: PixelBuffer, sx: number, sy: number, color: Color
   const ok = (i: number) => data[i] === target && (!mask || mask[i] === 1);
 
   if (opts.global) {
-    for (let i = 0; i < data.length; i++) {
-      if (ok(i)) {
+    for (let y = top; y < bottom; y++) {
+      for (let x = left, i = y * w + x; x < right; x++, i++) {
+        if (!ok(i)) continue;
         data[i] = color;
-        touch(i % w, (i / w) | 0);
+        touch(x, y);
       }
     }
   } else {
@@ -213,23 +222,23 @@ export function floodFill(buf: PixelBuffer, sx: number, sy: number, color: Color
       const y = stack.pop()!;
       let x = stack.pop()!;
       let i = y * w + x;
-      while (x > 0 && ok(i - 1)) {
+      while (x > left && ok(i - 1)) {
         x--;
         i--;
       }
       let spanUp = false;
       let spanDown = false;
       const startX = x;
-      while (x < w && ok(i)) {
+      while (x < right && ok(i)) {
         data[i] = color;
-        if (y > 0) {
+        if (y > top) {
           const up = ok(i - w);
           if (up && !spanUp) {
             stack.push(x, y - 1);
             spanUp = true;
           } else if (!up) spanUp = false;
         }
-        if (y < h - 1) {
+        if (y < bottom - 1) {
           const down = ok(i + w);
           if (down && !spanDown) {
             stack.push(x, y + 1);

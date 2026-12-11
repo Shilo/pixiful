@@ -938,7 +938,7 @@ export class Editor {
     }
     // Shapes commit exactly what the release position and modifiers describe.
     if (this.tool === "shape" && p) this.previewShape(p);
-    if (p && this.tool === "move" && (this.dragOffset || this.celMove) &&
+    if (p && (this.tool === "move" || this.tool === "select") && (this.dragOffset || this.celMove) &&
         (this.rasterPixelX(Math.floor(p.x)) !== this.last?.x || Math.floor(p.y) !== this.last?.y)) {
       this.pointerMove(p);
     }
@@ -1002,10 +1002,14 @@ export class Editor {
   }
 
   private fill(edit: CelEdit, x: number, y: number, p: PointerInput): void {
+    const selection = this.selection;
+    const bounds = selection?.rectangular ? selection.bounds : undefined;
+    const mask = bounds ? null : selection?.mask;
     for (const [fx, fy] of this.mirrored(x, y)) {
       const rect = floodFill(edit.buffer, fx, fy, this.strokeColor, {
         global: this.settings.fillGlobal || p.shift,
-        mask: this.selection?.mask ?? null,
+        bounds,
+        mask,
       });
       if (!rect) continue;
       // Transparency lock: transparent pixels stay transparent.
@@ -1556,8 +1560,14 @@ export class Editor {
     if (!this.selection || !this.canPaint()) return;
     const e = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, "Delete");
     const s = this.selection;
-    const mask = s.mask;
-    for (let i = 0; i < mask.length; i++) if (mask[i]) e.buffer.data[i] = 0;
+    const { width, data } = e.buffer;
+    if (s.rectangular) {
+      const b = s.bounds;
+      for (let y = b.y; y < b.y + b.h; y++) data.fill(0, y * width + b.x, y * width + b.x + b.w);
+    } else {
+      const mask = s.mask;
+      for (let i = 0; i < mask.length; i++) if (mask[i]) data[i] = 0;
+    }
     e.touch(s.bounds);
     e.commit();
   }

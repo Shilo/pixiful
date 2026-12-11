@@ -271,6 +271,36 @@ describe("Editor tools", () => {
     expect(cel().data.slice(0, 7)).toEqual(new Uint32Array([red, blue, 0, 0, 0, 0, 0]));
   });
 
+  it("moves a floating paste to the Select release position", () => {
+    const { ed, cel } = setup(8, 2);
+    ed.paste(new PixelBuffer(1, 1, new Uint32Array([red])), { x: 0, y: 0 });
+    ed.setTool("select");
+    ed.pointerDown(P(0, 0));
+    ed.pointerMove(P(2, 0));
+    ed.pointerUp(P(5, 0));
+    expect(ed.floating?.x).toBe(5);
+    expect(ed.placeFloating()).toBe(true);
+    expect(cel().get(5, 0)).toBe(red);
+  });
+
+  it("fills, deletes and inverts a rectangle without materializing its original mask", () => {
+    const { ed, cel } = setup(4, 4);
+    const selection = Selection.rect(4, 4, { x: 1, y: 1, w: 2, h: 2 })!;
+    ed.setSelection(selection);
+    ed.setTool("fill");
+    ed.pointerDown(P(1, 1));
+    ed.pointerUp();
+    expect(cel().get(2, 2)).toBe(red);
+    expect(cel().get(2, 3)).toBe(0);
+    ed.deleteSelection();
+    expect(cel().data.every((color) => color === 0)).toBe(true);
+    ed.undo();
+    expect(cel().get(2, 2)).toBe(red);
+    expect(selection.invert()?.contains(1, 1)).toBe(false);
+    expect(selection.invert()?.contains(0, 0)).toBe(true);
+    expect(selection.rectangular).toBe(true);
+  });
+
   it("copies and pastes pixels in display order across a reflected view", () => {
     const { ed, cel } = setup(8, 8);
     const blue = rgba(0, 0, 255);
