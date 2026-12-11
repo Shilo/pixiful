@@ -11,7 +11,7 @@ import { clearThrough, discardDraft, hasDraft, listDrafts, readDraft, recoveryId
 import { heldDrafts, holdDraft, type Release } from "./recovery-locks.js";
 import { adoptDraft, DRAWING_POINTER, readStartup, RecoverySession, setPointer, type SaveFileHandle, UPDATE_POINTER } from "./recovery-session.js";
 import { importLegacy, storeRecovery } from "./recovery-writer.js";
-import { applyUpdateBeforeStart, startOfflineApp } from "./pwa.js";
+import { applyUpdateBeforeStart, recentUpdateReload, startOfflineApp } from "./pwa.js";
 import { i18n, pickLanguage, startLanguage, t } from "./i18n.js";
 
 type SavePicker = (opts: unknown) => Promise<SaveFileHandle>;
@@ -103,10 +103,12 @@ async function start(): Promise<void> {
   rememberTheme(el);
   el.setAttribute("safe-area", "");
   const startup = await readStartup();
+  let legacyHandoff = !startup.record && !startup.missed && recentUpdateReload();
   let session = startup.session ?? new RecoverySession();
   let timer = 0;
   let queued = false;
   let transitioning = false;
+  let transitionDone: Promise<void> | undefined;
   let recovering = false;
   let updating = false;
   let releasing = false;
@@ -157,6 +159,10 @@ async function start(): Promise<void> {
       held = locks;
       const liveIds = new Set(drafts.map((draft) => draft.docId));
       for (const id of seen.keys()) if (!liveIds.has(id)) seen.delete(id);
+      if (legacyHandoff && drafts.some((draft) => draft.legacy)) {
+        legacyHandoff = false;
+        showMessage(t("recovery.resumeFailed"));
+      }
       standaloneWorkspace.get(el)?.refreshRecovery();
     } catch (error) { warn(error); }
   };
@@ -170,8 +176,8 @@ async function start(): Promise<void> {
   // Old builds cannot notify us. Scan after first paint and after a later return to the app.
   let lastLegacyScan = -Infinity;
   let scanningLegacy = false;
-  const scheduleLegacy = () => {
-    if (scanningLegacy || performance.now() - lastLegacyScan < 5000) return;
+  const scheduleLegacy = (opening = false) => {
+    if (scanningLegacy || !opening && performance.now() - lastLegacyScan < 30_000) return;
     scanningLegacy = true;
     const scan = () => {
       void importLegacy().then(changed, () => {
@@ -253,9 +259,12 @@ async function start(): Promise<void> {
   const stale = () => new Error(t("recovery.changed"));
   standaloneRecovery.set(el, {
     replace: async (transition) => {
-      if (updating || transitioning || session.saving) throw busy();
+      while (transitionDone) await transitionDone;
+      if (updating || session.saving) throw busy();
       if (!transition.current()) throw stale();
       transitioning = true;
+      let finish!: () => void;
+      transitionDone = new Promise<void>((resolve) => { finish = resolve; });
       const active = session;
       const inert = el.inert;
       clearTimeout(timer);
@@ -281,6 +290,8 @@ async function start(): Promise<void> {
       } finally {
         el.inert = inert;
         transitioning = false;
+        transitionDone = undefined;
+        finish();
         schedule();
         deliverQueued();
       }
@@ -331,7 +342,7 @@ async function start(): Promise<void> {
         const record = source!;
         await persist(incoming, { ...record, kind: "drawing", needsFileSave: true, seq: incoming.seq,
           docId: incoming.authority.docId, writeId: recoveryId(), savedAt: Date.now(),
-          source: undefined, copyOnly: undefined, reservedUntil: undefined }, "strict");
+          source: undefined, copyOnly: undefined, reservedUntil: undefined, legacy: undefined }, "strict");
       } : undefined, () => {
         unreadable.add(id);
         return new Error(t("recovery.unreadable"));
@@ -402,7 +413,7 @@ async function start(): Promise<void> {
   standaloneRecoveryChooser.set(provider, {
     copyLabel: (id) => { const info = find(id); return info && copyNeeded(info) ? t("recovery.openCopy") : undefined; },
     discardBlocked: (id) => { const info = find(id); return info ? discardBlocked(info) : undefined; },
-    refresh: (opening) => { void refresh(); if (opening) scheduleLegacy(); },
+    refresh: (opening) => { void refresh(); if (opening) scheduleLegacy(true); },
   });
 
   el.options = {
@@ -500,7 +511,10 @@ async function start(): Promise<void> {
 
   const openLaunch = async (handle: FileSystemFileHandle) => {
     touched = true;
-    if (updating || transitioning || recovering || session.saving) { queuedLaunch = handle; return; }
+    if (updating || transitioning || recovering || session.saving || standaloneWorkspace.get(el)?.dialogsOpen()) {
+      queuedLaunch = handle;
+      return;
+    }
     const request = ++launchRequest;
     openingFiles++;
     try {
@@ -543,6 +557,7 @@ async function start(): Promise<void> {
           const record = await capture(state.target, current);
           if (!record) return { ok: false, reason: queuedLaunch ? t("recovery.busy") : t("update.changedDuringBackup") };
           if (record.needsFileSave && state.target.draft?.seq !== state.seq) await persist(state.target, record, "strict");
+          if (!record.needsFileSave && state.target.draft) await clear(state.target, state.seq);
           const source = record.needsFileSave ? state.target.draft : undefined;
           if (record.needsFileSave && !source) return { ok: false, reason: t("update.backupUnconfirmed") };
           const docId = recoveryId();

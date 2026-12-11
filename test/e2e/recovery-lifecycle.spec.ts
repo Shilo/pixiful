@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { click, openApp, pixelAt, recoveryDrafts, shadow } from "./helpers.js";
+import { PixelDocument, projectToBlob } from "../../src/core/index.js";
 
 test("pending Save keeps an Undo-to-clean drawing mounted until the saved revision is acknowledged", async ({ page }) => {
   type SaveGate = { finish?: () => void; written?: string };
@@ -169,7 +170,85 @@ test("a rejected checkpoint in guarded Open explains the failure and keeps the d
   }, project);
   await shadow(page).getByRole("dialog", { name: "Open another drawing?" })
     .getByRole("button", { name: "Open file" }).click();
-  await expect(page.getByText(/Couldn’t keep a draft of this drawing/)).toBeVisible();
+  await expect(shadow(page).locator(".notice").filter({ hasText: /Couldn’t keep a draft of this drawing/ })).toBeVisible();
   await expect(page).toHaveTitle("• Untitled · Pixiful");
   expect(await pixelAt(page, 4, 4)).toEqual(ink);
+});
+
+test("the latest standalone programmatic open survives busy checkpoint ordering", async ({ page }) => {
+  type OpenGate = { entered: boolean; release?: () => void; first?: Promise<void>; second?: Promise<void> };
+  const firstProject = await (await projectToBlob(new PixelDocument({ width: 29, height: 32 }))).text();
+  const secondProject = await (await projectToBlob(new PixelDocument({ width: 31, height: 32 }))).text();
+  await openApp(page);
+  await click(page, 4, 4);
+  await expect.poll(async () => (await recoveryDrafts(page)).length).toBe(1);
+  await page.evaluate(() => {
+    const editor = document.querySelector("pixiful-editor") as import("../../src/element.js").PixelEditorElement;
+    const gate = { entered: false } as OpenGate;
+    Object.assign(window, { openGate: gate });
+    const native = window.setTimeout;
+    window.setTimeout = ((fn: TimerHandler, delay?: number, ...args: unknown[]) =>
+      delay === 250 ? 0 : native(fn, delay, ...args)) as typeof native;
+    const capture = editor.getProject.bind(editor);
+    editor.getProject = async () => {
+      if (!gate.entered) {
+        gate.entered = true;
+        await new Promise<void>((resolve) => { gate.release = resolve; });
+      }
+      return capture();
+    };
+  });
+  await click(page, 5, 5);
+  await page.evaluate((project) => {
+    const editor = document.querySelector("pixiful-editor") as import("../../src/element.js").PixelEditorElement;
+    const gate = (window as unknown as { openGate: OpenGate }).openGate;
+    gate.first = editor.loadProject(project).catch(() => {});
+  }, firstProject);
+  await page.waitForFunction(() => (window as unknown as { openGate: OpenGate }).openGate.entered);
+  await page.evaluate(async (project) => {
+    const editor = document.querySelector("pixiful-editor") as import("../../src/element.js").PixelEditorElement;
+    const gate = (window as unknown as { openGate: OpenGate }).openGate;
+    gate.second = editor.loadProject(project);
+    await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    gate.release!();
+    await Promise.all([gate.first, gate.second]);
+  }, secondProject);
+  await expect(shadow(page).getByRole("application")).toHaveAttribute("aria-label", /31 by 32 pixels/);
+  expect((await recoveryDrafts(page)).length).toBe(1);
+});
+
+test("an old-update reload announces the imported draft instead of silently replacing a peer drawing", async ({ page }) => {
+  await openApp(page);
+  await click(page, 4, 4);
+  const project = await shadow(page).evaluate(async (editor: import("../../src/element.js").PixelEditorElement) =>
+    (await editor.getProject()).text());
+  await page.evaluate(async (project) => {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open("pixel-editor", 2);
+      request.onupgradeneeded = () => request.result.createObjectStore("autosave");
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction("autosave", "readwrite");
+        tx.objectStore("autosave").put({ docId: "legacy-update", title: "Before update", project, seq: 1,
+          savedAt: Date.now(), needsFileSave: true }, "current");
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+      request.onerror = () => reject(request.error);
+    });
+    sessionStorage.setItem("pixiful:update-reload", String(Date.now()));
+  }, project);
+  const returned = await page.context().newPage();
+  await returned.goto("/healthz");
+  await returned.evaluate(() => sessionStorage.setItem("pixiful:update-reload", String(Date.now())));
+  await openApp(returned, { keepStorage: true });
+  await expect(returned).toHaveTitle("Untitled · Pixiful");
+  await expect(returned.getByRole("alert").filter({ hasText: "couldn’t reopen this tab’s drawing" })).toBeVisible();
+  const editor = shadow(returned);
+  await editor.locator(".doc-btn").click();
+  await editor.getByRole("menuitem", { name: "Recover work…" }).click();
+  await editor.getByRole("radio", { name: /Before update/ }).check();
+  await editor.getByRole("button", { name: "Recover", exact: true }).click();
+  await expect(returned).toHaveTitle("• Before update · Pixiful");
+  expect((await pixelAt(returned, 4, 4))[3]).toBe(255);
 });

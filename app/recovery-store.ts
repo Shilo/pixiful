@@ -18,6 +18,7 @@ export interface Draft {
   copyOnly?: boolean;
   source?: Revision;
   reservedUntil?: number;
+  legacy?: boolean;
   kind: "drawing" | "backup";
 }
 
@@ -230,7 +231,8 @@ function removeDraft(revision: Revision, backupHolder: boolean): Promise<boolean
     read<Head>(heads, revision.docId, (head) => {
       if (!head?.draft || head.lockless || head.draft.writeId !== revision.writeId) return result(false);
       if (backupHolder ? head.draft.kind !== "backup" : (head.draft.reservedUntil ?? 0) > Date.now()) return result(false);
-      heads.put({ owner: null, cleanThrough: Math.max(head.draft.seq, head.cleanThrough) }, revision.docId);
+      // A write requires an existing registered authority. An absent head can never be recreated by a retry.
+      heads.delete(revision.docId);
       tx.objectStore(PROJECTS).delete(revision.docId);
       result(true);
     });

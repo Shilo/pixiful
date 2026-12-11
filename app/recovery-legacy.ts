@@ -56,6 +56,7 @@ export async function scanLegacy(): Promise<void> {
     await importLegacyDraft(fingerprint, {
       docId: recoveryId(), writeId: recoveryId(), seq, title, savedAt, project, needsFileSave,
       kind: needsFileSave ? "drawing" : "backup",
+      legacy: true,
     });
   }
 }

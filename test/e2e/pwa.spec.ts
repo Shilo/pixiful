@@ -12,6 +12,9 @@ async function waitForControl(page: Page, url: string) {
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await page.reload();
   await page.waitForFunction(() => document.body.classList.contains("ready") && !!navigator.serviceWorker.controller);
+  await page.evaluate(() => {
+    (window as unknown as { testInitialController: ServiceWorker | null }).testInitialController = navigator.serviceWorker.controller;
+  });
 }
 
 const ready = (page: Page) => page.waitForFunction(() => document.body.classList.contains("ready"));
@@ -20,13 +23,29 @@ const buildOf = (page: Page) => page.locator("body").getAttribute("data-build");
 /** Asks the browser to look for a new build; resolves with what became of the download. */
 const findUpdate = (page: Page) => page.evaluate(async () => {
   const reg = await navigator.serviceWorker.ready;
+  const state = window as unknown as { testInitialController?: ServiceWorker };
+  if (state.testInitialController && reg.active !== state.testInitialController && reg.active?.state === "activated") {
+    state.testInitialController = reg.active;
+    return "activated";
+  }
   const outcome = new Promise<ServiceWorkerState>((resolve) => {
-    reg.addEventListener("updatefound", () => {
-      const worker = reg.installing!;
-      worker.addEventListener("statechange", () => {
-        if (worker.state === "activated" || worker.state === "redundant") resolve(worker.state);
-      });
-    }, { once: true });
+    const watched = new Set<ServiceWorker>();
+    const observe = (worker: ServiceWorker | null) => {
+      if (!worker || watched.has(worker)) return;
+      watched.add(worker);
+      const check = () => {
+        if (worker.state === "activated" || worker.state === "redundant") {
+          reg.removeEventListener("updatefound", watch);
+          if (worker.state === "activated") state.testInitialController = worker;
+          resolve(worker.state);
+        }
+      };
+      worker.addEventListener("statechange", check);
+      check();
+    };
+    const watch = () => observe(reg.installing);
+    reg.addEventListener("updatefound", watch);
+    observe(reg.installing ?? reg.waiting);
   });
   await reg.update().catch(() => {});
   return outcome;
@@ -274,7 +293,8 @@ test("a busy app asks; a failed backup never reloads; Update now keeps the drawi
     await page.evaluate(() => (window as unknown as { restorePut: () => void }).restorePut());
 
     const dialogs: string[] = [];
-    page.on("dialog", (dialog) => { dialogs.push(dialog.type()); void dialog.dismiss(); });
+    const watchDialog = (dialog: import("@playwright/test").Dialog) => { dialogs.push(dialog.type()); void dialog.dismiss(); };
+    page.on("dialog", watchDialog);
     await page.getByRole("button", { name: "Update now" }).click();
     await expect(page.locator("body")).toHaveAttribute("data-build", "b");
     await ready(page);
@@ -282,6 +302,13 @@ test("a busy app asks; a failed backup never reloads; Update now keeps the drawi
     expect(await pixelAt(page, 4, 4)).toEqual(ink);
     expect((await pixelAt(page, 6, 6))[3]).toBe(255);
     await expect(page.locator("#update-notice")).toBeHidden();
+    // Recovery remains durable if the newly mounted editor leaves before any new edit.
+    page.off("dialog", watchDialog);
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.reload();
+    await ready(page);
+    expect(await pixelAt(page, 4, 4)).toEqual(ink);
+    expect((await pixelAt(page, 6, 6))[3]).toBe(255);
   } finally {
     release.close();
   }

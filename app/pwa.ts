@@ -39,6 +39,16 @@ export interface UpdateHooks {
 export const QUIET_UPDATE_MS = 10_000;
 const RELOAD_MARK = "pixiful:update-reload";
 
+/** A legacy updater leaves this marker, but it cannot identify the drawing that was backed up. */
+export function recentUpdateReload(): boolean {
+  try {
+    const started = Number(sessionStorage.getItem(RELOAD_MARK));
+    return started > 0 && Date.now() - started >= 0 && Date.now() - started < 60_000;
+  } catch {
+    return false;
+  }
+}
+
 // A same-origin iframe can be controlled by the host's worker. Only a top-level Pixiful page owns this updater.
 const enabled = () => window.top === window && import.meta.env.PROD && window.isSecureContext && !!navigator.serviceWorker;
 const base = () => new URL(import.meta.env.BASE_URL, document.baseURI);
