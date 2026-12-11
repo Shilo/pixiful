@@ -9,9 +9,11 @@ import { keyed } from "../index.js";
 import { artworkCheckerSize } from "./transparency.js";
 import { dialog } from "./dialogs.js";
 import { refreshRecoveryAttention } from "./recovery-attention.js";
+import { standaloneRecoveryChooser } from "./standalone-recovery-chooser.js";
 import type { Workspace } from "./workspace.js";
 
 export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
+  const standalone = standaloneRecoveryChooser.get(provider);
   // The host's labels are shown as given; the editor's own follow its language.
   type Label = "recover" | "cancel" | "discard" | "discardTitle" | "confirmDiscard" | "discardWarning" | "empty" | "changed" | "preview" | "previewUnavailable";
   const text = (name: Label): string => provider.labels?.[name] ?? ws.t(`recovery.${name}`);
@@ -79,8 +81,10 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
 
   const selectedEntry = () => provider.list().find((entry) => entry.id === selected);
   const blocked = () => provider.blocked?.()
-    ?? (ws.editor.floating ? ws.t("recovery.blocked.floating") : undefined)
+    ?? (!standalone && ws.editor.floating ? ws.t("recovery.blocked.floating") : undefined)
     ?? (ws.hostSaveStatus === "saving" ? ws.t("recovery.blocked.saving") : undefined);
+  const discardUnavailable = (entry?: RecoveryEntry) => provider.discardBlocked?.()
+    ?? (entry ? standalone?.discardBlocked(entry.id) : undefined);
   const update = (records = provider.list()) => {
     const index = records.findIndex(({ id }) => id === selected);
     const record = records[index];
@@ -91,12 +95,13 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
       hero.replaceChildren(...(previewId ? [picture(previewId, true)] : []));
     }
     const unavailable = record?.unavailable ?? blocked();
-    const discardBlocked = provider.discardBlocked?.();
+    const discardBlocked = discardUnavailable(record);
     const message = !record ? text(records.length ? "changed" : "empty")
       : (record.unavailable ? undefined : unavailable) ?? discardBlocked ?? "";
     if (reason.textContent !== message) reason.textContent = message;
     reason.hidden = confirming && !discardBlocked;
     recoverButton.hidden = confirming;
+    if (standalone) recoverButton.textContent = (record && standalone.copyLabel(record.id)) || text("recover");
     recoverButton.setAttribute("aria-disabled", String(!record || !!unavailable));
     recoverButton.setAttribute("aria-describedby", record?.unavailable ? `${reasonId}-${index}` : reasonId);
     if (discardButton) {
@@ -115,7 +120,7 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
     const now = new Date();
     calendarDay = now.toDateString();
     times = recoveryTimes(records, provider.locale?.() || ws.locale, now);
-    const thumbnails = provider.preview && records.length > 1 && records.some(({ hasPreview }) => hasPreview !== false);
+    const thumbnails = !standalone && provider.preview && records.length > 1 && records.some(({ hasPreview }) => hasPreview !== false);
     body.classList.toggle("recovery-multiple", !!thumbnails);
     for (const [id, pending] of previewCache) {
       if (records.some((record) => record.id === id)) continue;
@@ -191,9 +196,9 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
   render();
   const d = dialog(ws, dialogTitle, body, [
     ...(provider.discard ? [{ label: live("discard"), danger: true, run: (event: MouseEvent) => {
-      if (provider.discardBlocked?.()) return false;
       const record = selectedEntry();
       if (!record) throw changed();
+      if (discardUnavailable(record)) return false;
       discardOpener = event;
       confirmation.replaceChildren(h("strong", {}, () => record.title || times[rendered.findIndex(({ id }) => record.id === id)] || ws.t("recovery.untitled")),
         ...(record.details ? [h("span", { class: "recovery-entry-details" }, record.details)] : []),
@@ -219,13 +224,13 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
       // A second click from the opening gesture must not commit the discard.
       if (event.detail > 1 || (event.detail > 0 && discardOpener && event.timeStamp - discardOpener.timeStamp < 500 &&
           Math.hypot(event.clientX - discardOpener.clientX, event.clientY - discardOpener.clientY) < 12)) return false;
-      if (provider.discardBlocked?.()) return false;
       const record = selectedEntry();
       if (!record) {
         render(provider.list(), false);
         confirm(false);
         throw changed();
       }
+      if (discardUnavailable(record)) return false;
       await act(provider.discard!, record.id);
       render();
       confirm(false);

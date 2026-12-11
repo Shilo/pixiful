@@ -3,3 +3,29 @@ export const standaloneFileOpen = new WeakMap<HTMLElement, (
   read: () => Promise<File>,
   onOpened: (file: File) => void,
 ) => Promise<boolean | undefined>>();
+
+export interface Replacement {
+  current(): boolean;
+  settle(): (() => boolean) | undefined;
+  prepareMount?(): Promise<void>;
+  mount(): void;
+}
+
+/** Private standalone integration. Hosts keep their existing document and save APIs. */
+export const standaloneRecovery = new WeakMap<Element, {
+  replace(transition: Replacement): Promise<boolean>;
+  saveBlocked(): string | undefined;
+  saveFinished(): void;
+  nativeConfirmation(title: string): { heading: string; body: string; accept: string };
+}>();
+
+export const standaloneWorkspace = new WeakMap<HTMLElement, {
+  recover(
+    read: () => Promise<{ project: Blob | string; title: string; dirty: boolean }>,
+    onOpened: () => void,
+    prepareMount?: () => Promise<void>,
+    unreadable?: () => Error,
+  ): Promise<boolean>;
+  settleForUpdate(): (() => boolean) | undefined;
+  refreshRecovery(): void;
+}>();

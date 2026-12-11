@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { writeOfflineWorker } from "../../app/pwa-build.js";
 import { LEGACY_PROJECT_EXTENSIONS, PROJECT_EXTENSION, PROJECT_FILE_TYPE } from "../../src/core/project-file.js";
-import { APP, click, pixelAt, shadow } from "./helpers.js";
+import { APP, click, pixelAt, recoveryDrafts, shadow } from "./helpers.js";
 
 async function waitForControl(page: Page, url: string) {
   await page.goto(url);
@@ -33,16 +33,7 @@ const findUpdate = (page: Page) => page.evaluate(async () => {
 });
 
 /** True once the drawing's recovery record holds edits (the app writes it 250 ms after an edit). */
-const recovered = (page: Page) => page.evaluate(() => new Promise<boolean>((resolve) => {
-  const request = indexedDB.open("pixel-editor", 2);
-  request.onerror = () => resolve(false);
-  request.onsuccess = () => {
-    const db = request.result;
-    const read = db.transaction("autosave").objectStore("autosave").get("current");
-    read.onsuccess = () => { db.close(); resolve(!!read.result?.seq); };
-    read.onerror = () => { db.close(); resolve(false); };
-  };
-}));
+const recovered = async (page: Page) => (await recoveryDrafts(page)).some((draft) => draft.needsFileSave);
 
 /** The build caches the worker currently keeps. */
 const buildCaches = (page: Page) => page.evaluate(async () => (await caches.keys()).filter((name) => name.startsWith("pixiful:")).length);
@@ -266,8 +257,13 @@ test("a busy app asks; a failed backup never reloads; Update now keeps the drawi
     // A backup that cannot be written stops the update: no reload, and editing resumes.
     await page.evaluate(() => {
       const put = IDBObjectStore.prototype.put;
-      (window as unknown as { restorePut: () => void }).restorePut = () => { IDBObjectStore.prototype.put = put; };
+      const add = IDBObjectStore.prototype.add;
+      (window as unknown as { restorePut: () => void }).restorePut = () => {
+        IDBObjectStore.prototype.put = put;
+        IDBObjectStore.prototype.add = add;
+      };
       IDBObjectStore.prototype.put = () => { throw new DOMException("Quota exceeded", "QuotaExceededError"); };
+      IDBObjectStore.prototype.add = () => { throw new DOMException("Quota exceeded", "QuotaExceededError"); };
     });
     await page.getByRole("button", { name: "Update now" }).click();
     await expect(page.getByText("Couldn’t back up your drawing. Save your work (Ctrl+S), then update.")).toBeVisible();
@@ -518,7 +514,7 @@ test("installed-app file launches guard dirty work and bind Save to the winning 
     (window as unknown as Launches).launch(name, hold), { name, hold });
   const finished = (name: string) => page.evaluate((name) => (window as unknown as Launches).finished(name), name);
   const saveTargets = () => page.evaluate(() => (window as unknown as Launches).writes);
-  const dialog = shadow(page).getByRole("dialog", { name: "Discard unsaved changes?" });
+  const dialog = shadow(page).getByRole("dialog", { name: "Open another drawing?" });
 
   await launch("First");
   await finished("First");
@@ -605,8 +601,8 @@ test("an installed-app launch received during an update backup waits for the cur
     await page.evaluate(() => (window as unknown as PendingLaunch).launch());
     await expect(page).toHaveTitle("• Untitled · Pixiful");
     await page.evaluate(() => (window as unknown as PendingLaunch).finishBackup());
-    const dialog = shadow(page).getByRole("dialog", { name: "Discard unsaved changes?" });
-    await dialog.getByRole("button", { name: "Discard", exact: true }).click();
+    const dialog = shadow(page).getByRole("dialog", { name: "Open another drawing?" });
+    await dialog.getByRole("button", { name: "Open file", exact: true }).click();
     await expect(page).toHaveTitle("arrived · Pixiful");
     expect(await buildOf(page)).toBe("a");
   } finally {

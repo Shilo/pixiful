@@ -43,6 +43,7 @@ export function openNewDialog(ws: Workspace): void {
   f.hi.addEventListener("input", syncPresets);
   queueMicrotask(syncPresets);
   const bgSel = h("select", { "aria-label": ws.l("document.new.background") }, h("option", { value: "transparent" }, ws.l("document.new.transparent")), h("option", { value: "white" }, ws.l("document.new.white")), h("option", { value: "secondary" }, ws.l("document.new.secondary")));
+  let creating = false;
   dialog(ws,
     ws.l("document.new.title"),
     h("div", { style: "display:grid;gap:10px" },
@@ -53,11 +54,13 @@ export function openNewDialog(ws: Workspace): void {
       { label: ws.l("dialog.cancel"), run: () => {} },
       { label: ws.l("document.new.create"), primary: true, run: async () => {
         const [W, H] = f.read();
-        if (!(await confirmDiscard(ws))) return false;
         const bg = bgSel.value === "white" ? 0xffffffff : bgSel.value === "secondary" ? ws.editor.secondary : undefined;
-        FileIO.newDocument(ws, W, H, bg);
+        creating = true;
+        try { return await FileIO.createDrawing(ws, W, H, bg); }
+        finally { creating = false; }
       } },
     ],
+    { busy: () => creating, focus: (d) => d.querySelector(".primary") },
   );
 }
 
@@ -71,7 +74,9 @@ export function openRenameDialog(ws: Workspace): void {
     { label: ws.l("document.rename.confirm"), primary: true, run: () => {
       const v = input.value.trim();
       if (!v) throw keyed(new Error("Give your drawing a name."), "document.rename.empty");
+      const changed = v !== ws.title;
       ws.title = v;
+      if (changed && ws.standaloneFeedback) ws.editor.markUnsaved();
       ws.queueRender();
       ws.opts.onChange?.();
     } },

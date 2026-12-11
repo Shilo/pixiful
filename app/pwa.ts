@@ -25,6 +25,8 @@ export interface UpdateHooks {
    * Editing stays stopped after success, so nothing can change before the reload.
    */
   backup(): Promise<Backup>;
+  /** Final synchronous handoff, after confirming the backup and before starting navigation. */
+  readyToReload?(): Backup;
   /** Lets the user edit again when the update stops before reloading. */
   unlock(): void;
   /** Lets the coming reload skip the unsaved-work prompt. */
@@ -121,13 +123,14 @@ async function versionOf(worker: ServiceWorker | null | undefined): Promise<stri
  * Nothing is open yet, so nothing can be lost. Resolves true when the page is reloading (the caller
  * stops starting). Never delays startup by more than a moment.
  */
-export async function applyUpdateBeforeStart(): Promise<boolean> {
-  if (!enabled()) return false;
+export async function applyUpdateBeforeStart(canReload = () => true): Promise<boolean> {
+  if (!enabled() || !canReload()) return false;
   try {
     const registration = await within(navigator.serviceWorker.getRegistration(base().href), 1000);
     const waiting = waitingUpdate(registration);
-    if (!waiting || !markReload()) return false;
+    if (!waiting || !canReload() || !markReload()) return false;
     if (!(await activate(waiting, 3000))) return false;
+    if (!canReload()) return false;
     location.reload();
     return true;
   } catch {
@@ -228,6 +231,8 @@ export async function startOfflineApp(hooks: UpdateHooks): Promise<void> {
     say(t("update.backingUp"));
     const second = await hooks.backup();
     if (!second.ok) return settle(t("update.notReloaded", { reason: second.reason }));
+    const handoff = hooks.readyToReload?.();
+    if (handoff && !handoff.ok) return settle(t("update.notReloaded", { reason: handoff.reason }));
     if (!automatic) markReload();
     reloading = true;
     hooks.release();

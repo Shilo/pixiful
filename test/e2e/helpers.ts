@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 
 export const APP = "pixiful/";
 
-/** Opens the standalone app with a clean autosave slot and waits until ready. */
+/** Opens the standalone app with isolated recovery storage and waits until ready. */
 export async function openApp(page: Page, opts: { keepStorage?: boolean } = {}) {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
@@ -12,14 +12,33 @@ export async function openApp(page: Page, opts: { keepStorage?: boolean } = {}) 
   if (!opts.keepStorage) {
     // Clear recovery before booting the app or starting its service worker.
     await page.goto("/healthz");
-    await page.evaluate(() => new Promise<void>((r) => {
-      const req = indexedDB.deleteDatabase("pixel-editor");
-      req.onsuccess = req.onerror = req.onblocked = () => r();
-    }));
+    await page.evaluate(async () => {
+      sessionStorage.removeItem("pixiful:recovery-drawing");
+      sessionStorage.removeItem("pixiful:recovery-update");
+      await Promise.all(["pixel-editor", "pixiful-recovery"].map((name) => new Promise<void>((resolve) => {
+        const request = indexedDB.deleteDatabase(name);
+        request.onsuccess = request.onerror = request.onblocked = () => resolve();
+      })));
+    });
   }
   await page.goto(APP);
   await page.waitForFunction(() => document.body.classList.contains("ready"));
   return { errors };
+}
+
+export async function recoveryDrafts(page: Page): Promise<import("../../app/recovery-store.js").Draft[]> {
+  return page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open("pixiful-recovery");
+    request.onupgradeneeded = () => request.transaction?.abort();
+    request.onerror = () => resolve([]);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction("heads");
+      const list = tx.objectStore("heads").index("savedAt").getAll();
+      tx.oncomplete = () => { db.close(); resolve(list.result.map(({ draft }) => draft)); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  }));
 }
 
 /** Client coordinates of the center of document pixel (x, y). */

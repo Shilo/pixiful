@@ -1,26 +1,14 @@
 /**
- * Stores the autosave record from a worker (recovery.worker.ts), so its IndexedDB transaction, which
- * reads the whole stored record to detect other tabs' writes and clones the new one, runs off the
- * main thread. Measured at 4K: about 65 ms of the page's longest frame (13-load-paths.md, round 2).
- *
- * The stored record and the check are exactly those of the page path, so older app versions in
- * other tabs stay compatible. A cheaper check (a small metadata record next to the full one) was
- * rejected: an older version would update the full record without the metadata, and nothing short
- * of reading the full record shows that it did.
- *
- * Where the worker cannot start or stops, the same store runs here. A worker that stopped is started
- * again after a write here succeeds, a few times per page load.
+ * Keep IndexedDB artwork writes off the main thread. A worker failure retries the same logical
+ * write on the page, with the same authority and revision.
  */
-import { RecoveryConflict, recordInfo, storeAutosave, type Autosave, type KnownRecord, type MovedRecord, type RecordInfo } from "./autosave.js";
-import type { StoreReply, StoreRequest } from "./recovery.worker.js";
+import { RecoveryConflict, writeDraft, type Authority, type Draft, type DraftRecord } from "./recovery-store.js";
+import type { RecoveryCommand, StoreReply, StoreRequest } from "./recovery.worker.js";
 
-type Moved = MovedRecord<RecordInfo>;
-type Pending = { resolve: (moved: Moved) => void; reject: (e: unknown) => void; here: () => Promise<Moved> };
+type Pending = { resolve: (draft?: Draft) => void; reject: (e: unknown) => void; here: () => Promise<Draft | undefined> };
 
 let worker: Worker | null | undefined;
 const pending = new Map<number, Pending>();
-/** Which request wrote a record (the worker keeps that record's text). */
-const writtenBy = new WeakMap<object, number>();
 let nextId = 1;
 /** Far longer than a 4K write takes on a slow phone (a few seconds), so only a stuck worker reaches it. */
 const REPLY_DEADLINE_MS = 30_000;
@@ -55,7 +43,7 @@ function start(): Worker | null {
     const p = pending.get(e.data.id);
     if (!p) return;
     pending.delete(e.data.id);
-    if (e.data.ok) p.resolve(e.data.moved);
+    if (e.data.ok) p.resolve(e.data.draft);
     else if (e.data.conflict) p.reject(new RecoveryConflict(e.data.message));
     // Any other failure (the worker's IndexedDB connection, a Blob it could not read) is tried once
     // on the page before recovery is reported unavailable. A record the worker did commit is found
@@ -73,16 +61,25 @@ function start(): Worker | null {
   return worker;
 }
 
-/**
- * Stores `record` if the stored record is still `expected` (see storeAutosave); rejects with
- * RecoveryConflict when another tab changed it. Resolves once the transaction commits, with the record
- * it moved into "previous" (see storeAutosave), whose project is not passed back from the worker.
- */
-export async function storeRecovery(record: Omit<Autosave, "project"> & { project: Blob }, expected: KnownRecord | null): Promise<Moved> {
-  const here = async (): Promise<Moved> => {
-    const moved = await storeAutosave({ ...record, project: await record.project.text() }, expected);
-    return moved && recordInfo(moved);
-  };
+export async function storeRecovery(
+  authority: Authority,
+  record: DraftRecord,
+  durability: IDBTransactionDurability = "default",
+): Promise<Draft> {
+  const written = await run({ authority, record, durability }, () => writeDraft(authority, record, durability));
+  if (!written) throw new Error("Missing recovery write acknowledgement");
+  return written;
+}
+
+export async function importLegacy(): Promise<void> {
+  await run({ scan: true }, async () => {
+    const { scanLegacy } = await import("./recovery-legacy.js");
+    await scanLegacy();
+    return undefined;
+  });
+}
+
+async function run(command: RecoveryCommand, here: Pending["here"]): Promise<Draft | undefined> {
   const w = typeof Worker === "undefined" ? null : start();
   if (!w) {
     const moved = await here();
@@ -97,16 +94,14 @@ export async function storeRecovery(record: Omit<Autosave, "project"> & { projec
   // A worker that stays alive but never answers would hold every later autosave and the update
   // backup: after the deadline it is stopped and its requests run here.
   const deadline = setTimeout(() => pending.has(id) && stop(), REPLY_DEADLINE_MS);
-  const moved = await new Promise<Moved>((resolve, reject) => {
+  return new Promise<Draft | undefined>((resolve, reject) => {
     pending.set(id, { resolve, reject, here });
-    const request: StoreRequest = { id, record, expected, expectedId: expected ? writtenBy.get(expected) ?? null : null };
+    const request: StoreRequest = { id, ...command };
     try {
       w.postMessage(request);
-    } catch (e) {
+    } catch {
       pending.delete(id);
-      reject(e);
+      here().then(resolve, reject);
     }
   }).finally(() => clearTimeout(deadline));
-  writtenBy.set(record, id);
-  return moved;
 }

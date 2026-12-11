@@ -144,13 +144,16 @@ export function dialog(ws: Workspace, title: Text, body: HTMLElement, actions: A
   return d;
 }
 
-export async function confirmDiscard(ws: Workspace): Promise<boolean> {
+export async function confirmDiscard(ws: Workspace, replacement?: () => { heading: string; body: string; accept: string }): Promise<boolean> {
   if (!ws.editor.dirty) return true;
   return new Promise((resolve) => {
     let answered = false;
-    const d = dialog(ws, ws.l("dialog.discard.title"), h("p", { style: "margin:0;color:var(--pixiful-label-2)" }, ws.l("dialog.discard.body", { title: ws.shownName })), [
+    const heading = replacement ? () => replacement().heading : ws.l("dialog.discard.title");
+    const body = replacement ? () => replacement().body : ws.l("dialog.discard.body", { title: ws.shownName });
+    const accept = replacement ? () => replacement().accept : ws.l("dialog.discard.confirm");
+    const d = dialog(ws, heading, h("p", { style: "margin:0;color:var(--pixiful-label-2)" }, body), [
       { label: ws.l("dialog.discard.keep"), run: () => { answered = true; resolve(false); } },
-      { label: ws.l("dialog.discard.confirm"), danger: true, run: () => { answered = true; resolve(true); } },
+      { label: accept, danger: !replacement, run: () => { answered = true; resolve(true); } },
     ]);
     d.addEventListener("close", () => { if (!answered) resolve(false); });
   });

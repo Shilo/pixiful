@@ -1,5 +1,7 @@
 # Multiple sessions: decision proposal
 
+Implementation decisions and limits are recorded in [ADR 0010](../architecture/adr/0010-standalone-drawing-recovery.md). The runtime descriptions and spikes below refer to the two-slot baseline.
+
 **Status** — Research complete against the shipped image import flow and blank-drawing follow-up. The installed-file safeguard landed on `main` in `0ae5c0b`. Per-drawing recovery is deferred and tracked in [Recover unsaved drawings independently](https://github.com/users/Shilo/projects/9/views/3?pane=issue&itemId=337676116). No session UI or storage changes were implemented.
 
 ## 1. Decision
@@ -25,7 +27,7 @@ Checkpointing into the existing two slots would protect the latest stroke during
 
 ### 2.2 Standalone app
 
-- IndexedDB database `pixel-editor`, version 2, store `autosave`, keys `current` and `previous` ([autosave.ts](../../app/autosave.ts)), shared by every tab.
+- IndexedDB database `pixel-editor`, version 2, store `autosave`, keys `current` and `previous` ([baseline storage](https://github.com/Shilo/pixiful/blob/49c1bb2e9bcc2cda7d06bf0000976aa9c218da0d/app/autosave.ts)), shared by every tab.
 - Writes compare-and-swap the whole record (`docId`, `seq`, `savedAt`, `title`, project text, `needsFileSave`) and resolve on commit. They run in a worker ([recovery-writer.ts](../../app/recovery-writer.ts)); a worker that does not answer within a deadline is stopped and the request is re-run on the page.
 - Autosave is debounced by 250 ms ([main.ts](../../app/main.ts) `schedule`). Leaving the page flushes it. A PWA update stops input, stores `current`, reads it back byte for byte and only then reloads ([pwa.ts](../../app/pwa.ts)).
 

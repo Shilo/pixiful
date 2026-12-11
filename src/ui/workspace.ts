@@ -31,7 +31,7 @@ import * as RecoveryAttention from "./recovery-attention.js";
 import * as Popovers from "./popovers.js";
 import * as MainMenu from "./main-menu.js";
 import * as FileIO from "./file-io.js";
-import { standaloneFileOpen } from "./standalone-file-open.js";
+import { standaloneFileOpen, standaloneWorkspace } from "./standalone-file-open.js";
 import { mayDropImage } from "../io/image-transfer.js";
 import * as Keyboard from "./keyboard.js";
 import * as Tooltips from "./tooltips.js";
@@ -675,7 +675,12 @@ export class Workspace {
     const host = this.root.host as HTMLElement;
     if (this.standaloneFeedback) {
       standaloneFileOpen.set(host, (read, onOpened) => FileIO.openFile(this, read, onOpened));
-      this.disposers.push(() => { standaloneFileOpen.delete(host); });
+      standaloneWorkspace.set(host, {
+        recover: (read, onOpened, prepareMount, unreadable) => FileIO.recoverDrawing(this, read, onOpened, prepareMount, unreadable),
+        settleForUpdate: () => this.transientDialogs.size ? undefined : FileIO.settleStandalone(this),
+        refreshRecovery: () => this.refreshRecoveryAttention(),
+      });
+      this.disposers.push(() => { standaloneFileOpen.delete(host); standaloneWorkspace.delete(host); });
     }
     // Leaving the page with unsaved work asks the host to store it now, before any debounce.
     this.disposers.push(watchPageLeave(window, () => ({ dirty: ed.dirty, version: ed.doc.history.revision }),
