@@ -115,6 +115,31 @@ describe("selection and transforms", () => {
       [2, 2, 2, 3], [3, 2, 3, 3], [2, 3, 3, 3],
     ]);
   });
+  it("ignores mask bytes beyond the declared document at its lower edge", () => {
+    const mask = new Uint8Array([0, 1]);
+    Object.defineProperty(mask, "length", { value: 1 });
+    const selection = new Selection(1, 1, mask, { x: 0, y: 0, w: 1, h: 1 });
+    expect(selection.edges()).toEqual([]);
+  });
+  it("keeps outlines exact through uniform runs and fragmented mask words", () => {
+    const width = 20;
+    const height = 8;
+    const bounds = { x: 0, y: 0, w: width, h: height };
+    const mask = new Uint8Array(width * height).fill(1);
+    mask.fill(0, 3 * width + 4, 5 * width + 16);
+    mask.set([0, 1, 3, 1, 0, 0, 1, 0], width + 4);
+    const selection = new Selection(width, height, mask, bounds);
+    const inside = (x: number, y: number) =>
+      x >= 0 && x < width && y >= 0 && y < height && mask[y * width + x] === 1;
+    const reference: number[][] = [];
+    for (let y = 0; y <= height; y++) {
+      for (let x = 0; x <= width; x++) {
+        if (inside(x, y) !== inside(x, y - 1)) reference.push([x, y, x + 1, y]);
+        if (inside(x, y) !== inside(x - 1, y)) reference.push([x, y, x, y + 1]);
+      }
+    }
+    expect(selection.edges()).toEqual(reference);
+  });
   it("magic wand selects contiguous color", () => {
     const b = new PixelBuffer(3, 1);
     b.set(2, 0, red);

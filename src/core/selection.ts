@@ -126,22 +126,42 @@ export class Selection {
     const { width: w, height: h, mask, bounds: b } = this;
     const right = b.x + b.w;
     const bottom = b.y + b.h;
-    if (Number.isInteger(w) && Number.isInteger(h) && mask.length === w * h &&
+    if (Number.isInteger(w) && Number.isInteger(h) &&
         Number.isInteger(b.x) && Number.isInteger(b.y) && Number.isInteger(right) && Number.isInteger(bottom) &&
         b.x >= 0 && b.y >= 0 && right >= b.x && bottom >= b.y && right <= w && bottom <= h) {
       // Reuse the previous cell's membership and keep the document's right edge
       // from wrapping into the next row. The mask may have been edited by a caller.
       const last = Math.min(right, w - 1);
-      for (let y = b.y; y <= bottom; y++) {
+      const words = w % 4 === 0 && mask.byteOffset % 4 === 0 && mask.byteLength >= w * h
+        ? new Uint32Array(mask.buffer, mask.byteOffset, w * h / 4)
+        : null;
+      for (let y = b.y; y <= bottom && y < h; y++) {
         const row = y * w;
         let left = b.x > 0 && mask[row + b.x - 1] === 1;
         for (let x = b.x, i = row + x; x <= last; x++, i++) {
+          // The two rows agree for four cells with no interior edge. Preserve
+          // a possible vertical edge at the first cell of the group.
+          if (words && x % 4 === 0 && x + 3 <= last) {
+            const current = words[i / 4];
+            if ((current === 0 || current === 0x01010101) && current === (y === 0 ? 0 : words[(i - w) / 4])) {
+              const inside = current !== 0;
+              if (inside !== left) segs.push([x, y, x, y + 1]);
+              left = inside;
+              x += 3;
+              i += 3;
+              continue;
+            }
+          }
           const inside = mask[i] === 1;
           if (inside !== (mask[i - w] === 1)) segs.push([x, y, x + 1, y]);
           if (inside !== left) segs.push([x, y, x, y + 1]);
           left = inside;
         }
         if (right === w && left) segs.push([w, y, w, y + 1]);
+      }
+      if (bottom === h) {
+        const row = (h - 1) * w;
+        for (let x = b.x; x <= last; x++) if (mask[row + x] === 1) segs.push([x, h, x + 1, h]);
       }
       return segs;
     }
