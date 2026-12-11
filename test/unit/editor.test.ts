@@ -218,6 +218,7 @@ describe("Editor tools", () => {
     cel().data.set(original);
     ed.setTool("move");
     ed.pointerDown(P(0, 0));
+    expect(cel().data[1]).toBe(0);
     ed.pointerMove(P(4, 0));
     expect(cel().isEmpty()).toBe(true);
     ed.pointerMove(P(1, 0));

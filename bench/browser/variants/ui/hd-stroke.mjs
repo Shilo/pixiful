@@ -44,14 +44,13 @@ export async function run(n, ctx) {
     out.metrics.up.push(r.metrics.up);
     out.metrics.renderer = r.metrics.renderer;
     if (r.metrics.profile) (out.metrics.profile ??= []).push(r.metrics.profile);
-    if (s.shape) {
-      if (ed.doc.history.size !== edits + 1 || readInterior() === original) throw new Error("Shape did not change the cel");
-      ed.undo();
-      await untilPresented(s.el);
-      if (ed.doc.history.size !== edits || readInterior() !== original) throw new Error("Shape reset did not restore the cel");
-    }
+    if (ed.doc.history.size !== edits + 1 || (s.shape && readInterior() === original)) throw new Error("HD stroke did not change the cel");
+    // Warmup and every timed replay start with the same artwork. Painting the
+    // warmup stroke again in the same color would measure a no-op.
+    ed.undo();
+    await untilPresented(s.el);
+    if (ed.doc.history.size !== edits || (s.shape && readInterior() !== original)) throw new Error("HD stroke reset did not restore the cel");
   }
-  if (!s.shape && !s.el.dirty) throw new Error("HD stroke did not change the document");
   return out;
 }
 export async function teardown(ctx) {
