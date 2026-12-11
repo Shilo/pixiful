@@ -1,5 +1,5 @@
 export default {
-  description: "Drag and place a full-coverage image with the Move tool, including coalesced input",
+  description: "Drag and place a full-coverage image with the Move tool, with a fixed path across raw-sample counts",
   variants: ["ui/image-move"],
   params: { width: [2000], height: [477], samples: [8] },
   iterations: 1,

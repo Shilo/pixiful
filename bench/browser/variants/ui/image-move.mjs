@@ -69,7 +69,7 @@ export async function setup(params, ctx) {
 export async function run(n, ctx) {
   const s = ctx.state;
   const ed = workspace(s.el).editor;
-  const out = { samples: [], metrics: { interval: [], work: [], lift: [], first: [], release: [], commit: [], uploadPixels: [], firstDraw: [] } };
+  const out = { samples: [], metrics: { interval: [], work: [], lift: [], first: [], release: [], commit: [], uploadPixels: [], firstDraw: [], firstDrawWork: [], firstDrawUploadPixels: [] } };
   for (let i = 0; i < n; i++) {
     if (s.block && s.selection.rectangular === false) throw new Error("The small selection unexpectedly materialized its mask");
     if (s.selection) {
@@ -137,7 +137,11 @@ export async function run(n, ctx) {
       (out.metrics.trace ??= []).push(performance.getEntries().filter((e) => e.name.startsWith("move:") && e.startTime >= traceStart)
         .map(({ name, startTime, duration }) => ({ name, startTime, duration })));
     }
-    if (s.counter) out.metrics.uploadPixels.push(...drag.metrics.writes);
+    if (drag.metrics.firstDrawWork !== undefined) out.metrics.firstDrawWork.push(drag.metrics.firstDrawWork);
+    if (s.counter) {
+      out.metrics.uploadPixels.push(...drag.metrics.writes);
+      if (drag.metrics.firstDrawWrites !== undefined) out.metrics.firstDrawUploadPixels.push(drag.metrics.firstDrawWrites);
+    }
     out.metrics.renderer = drag.metrics.renderer;
   }
   return out;
@@ -145,7 +149,7 @@ export async function run(n, ctx) {
 
 function pathStep(travel, step) {
   const position = Math.round(travel * step / 12);
-  return step === 1 && travel !== 0 ? Math.max(1, position) : position;
+  return step > 0 && travel !== 0 ? Math.max(1, position) : position;
 }
 
 async function landmarkValue(s) {

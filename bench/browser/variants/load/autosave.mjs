@@ -46,10 +46,10 @@ export async function setup(params, ctx) {
     requests = new Map();
 
     constructor(url, opts) {
-      const bootstrap = probeWorkers && win.URL.createObjectURL(new win.Blob([
+      const bootstrap = probeWorkers && opts?.name === "pixiful-recovery" && win.URL.createObjectURL(new win.Blob([
         "await (" + instrumentWorker.toString() + ")(" + JSON.stringify(String(url)) + ")",
       ], { type: "text/javascript" }));
-      super(bootstrap || url, bootstrap ? { ...opts, type: "module" } : opts);
+      super(bootstrap || url, opts);
       this.tracksRecovery = opts?.name === "pixiful-recovery";
       if (!this.tracksRecovery && !trace) return;
       this.addEventListener("message", (e) => {
@@ -91,7 +91,7 @@ export async function setup(params, ctx) {
   const doc = el.ws.editor.doc;
   if (trace) installTrace(el, win, doc, trace);
   Object.assign(ctx.state, {
-    f, el, win, doc, commits, trace, loafs, metric: String(params.metric ?? "latency"),
+    f, el, win, doc, commits, trace, probeWorkers, loafs, metric: String(params.metric ?? "latency"),
     edits: Number(params.edits ?? 1), interval: Number(params.editInterval ?? 375), seq: 0, x: 0,
   });
 }
@@ -140,6 +140,10 @@ export async function run(n, ctx) {
     metrics.framesOver50.push(gaps.filter((g) => g > 50).length);
     metrics.commits.push(s.commits.length);
     metrics.projectChars = c.chars;
+    if (s.probeWorkers && (!s.trace.some((entry) => entry.name === "store:reply" && entry.worker) ||
+        !s.trace.some((entry) => entry.name === "deflate:reply" && entry.ok))) {
+      throw new Error("Missing recovery or compression worker timing; probe may have changed the worker path");
+    }
     if (s.trace) (metrics.trace ??= []).push(s.trace.map(({ t, ...entry }) => ({ ...entry, msFromFirstEdit: t - t0 })));
     samples.push(s.metric === "gap" ? maxGap : latency);
     if (!s.el.dirty) throw new Error("The click did not dirty the document");

@@ -106,7 +106,7 @@ export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove, 
   if (afterDown) await afterDown();
   const move = [], interval = [], work = [], writes = [];
   let last = 0;
-  let firstWork;
+  let firstWork, firstDrawWork, firstDrawWrites;
   await new Promise((done, reject) => {
     let i = 0;
     const cb = () => {
@@ -115,9 +115,10 @@ export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove, 
       last = t;
       if (isolateFirst && i === 1 && firstWork === undefined) {
         nextTask().then(async () => {
-          firstWork = work[0] + performance.now() - t;
-          work.push(performance.now() - t);
-          writes.push(s.counter?.take() ?? 0);
+          firstDrawWork = performance.now() - t;
+          firstDrawWrites = s.counter?.take() ?? 0;
+          if (!Number.isFinite(work[0])) throw new Error("Missing first dispatch completion");
+          firstWork = work[0] + firstDrawWork;
           if (afterFirst) await afterFirst();
           last = 0; // This isolated measurement inserts a frame outside steady pacing.
           requestAnimationFrame(cb);
@@ -155,7 +156,7 @@ export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove, 
   pointer(s.canvas, "pointerup", releasePoint.x, releasePoint.y, 0);
   const up = performance.now() - upStart;
   await settle(2);
-  const metrics = { events: moves, interval, work, writes, down, up, firstWork, renderer: rendererOf(s.el) };
+  const metrics = { events: moves, interval, work, writes, down, up, firstWork, firstDrawWork, firstDrawWrites, renderer: rendererOf(s.el) };
   if (s.profiler) metrics.profile = s.profiler.snapshot();
   return { samples: move, metrics };
 }
