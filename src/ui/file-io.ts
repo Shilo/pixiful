@@ -536,7 +536,8 @@ async function importImage(ws: Workspace, file: Blob, name: string, dropped: boo
     if (canOpen && ws.canAutoOpenImage(requiresChoice)) { await openImage(); return; }
     if (canOpen && requiresChoice) {
       let placing = false;
-      const replace = ed.dirty && !standaloneRecovery.has(ws.root.host)
+      const discardsDrawing = ed.dirty && !standaloneRecovery.has(ws.root.host);
+      const replace = discardsDrawing
         ? ws.l("file.importDiscard", { title: ws.shownName })
         : ws.l("file.importReplace");
       const size = oversized ? h("p", {}, ws.l("file.importTooBig", { width: buf.width, height: buf.height })) : null;
@@ -547,7 +548,7 @@ async function importImage(ws: Workspace, file: Blob, name: string, dropped: boo
           paste();
           placing = !!ed.floating && ed.floating !== previous;
         } }] : []),
-        { label: ws.l("file.importOpen"), danger: ed.dirty, run: openImage },
+        { label: ws.l("file.importOpen"), danger: discardsDrawing, run: openImage },
       ], {
         focus: (dialog) => dialog.querySelector(".primary") ?? dialog.querySelector("button"),
         onClose: () => {
