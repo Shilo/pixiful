@@ -29,29 +29,35 @@ export function newDocument(ws: Workspace, width: number, height: number, backgr
 
 export async function openFromPicker(ws: Workspace): Promise<void> {
   if (!ws.allowed("replaceDocument")) return; // checked before the file chooser opens
-  const current = standaloneRecovery.has(ws.root.host) ? importTarget(ws) : undefined;
+  const current = standaloneRecovery.has(ws.root.host) ? captureTarget(ws) : undefined;
   const file = await pickFile(`image/png,image/gif,image/jpeg,image/webp,${PROJECT_EXTENSION},${LEGACY_PROJECT_EXTENSIONS.join(",")},application/json,.json,${ASEPRITE_ACCEPT}`);
-  if (file && (!current || current())) await openFile(ws, () => file);
+  if (!file) return;
+  if (current && !current()) { ws.notify(ws.t("file.openFailed"), "error"); return; }
+  await openFile(ws, () => file);
 }
 
 export async function openFile(
   ws: Workspace,
   read: () => File | Promise<File>,
-  onOpened?: (file: File) => void,
-): Promise<boolean | undefined> {
-  if (ws.transientDialogs.size) return;
+  native?: { onOpened(file: File): void; latest(): boolean },
+): Promise<boolean | "deferred" | undefined> {
+  if (ws.transientDialogs.size) return native ? "deferred" : undefined;
   if (!ws.allowed("replaceDocument")) return false;
   const current = importTarget(ws);
+  const latest = () => current() && (!native || native.latest());
+  const standalone = standaloneRecovery.get(ws.root.host);
+  if (!native) standalone?.supersedeLaunch();
   try {
     const file = await read();
-    if (!current()) return;
-    const doc = await readDocument(ws, file, current);
-    if (!doc || !current() || ws.transientDialogs.size) return;
-    const standalone = standaloneRecovery.get(ws.root.host);
+    if (!latest()) return;
+    const doc = await readDocument(ws, file, latest);
+    if (!doc || !latest()) return;
+    if (ws.transientDialogs.size) return native ? "deferred" : undefined;
     if (standalone) {
+      const asks = ws.editor.dirty;
       if (!(await Dialogs.confirmDiscard(ws, () => standalone.nativeConfirmation(ws.shownName)))) return false;
       try {
-        return await replacePrepared(ws, current, doc, titleFromFileName(file.name), () => onOpened?.(file));
+        return await replacePrepared(ws, asks ? current : latest, doc, titleFromFileName(file.name), () => native?.onOpened(file));
       } catch (error) {
         if (!ws.destroyed) ws.notify(ws.say(error), "error");
         return false;
@@ -63,21 +69,23 @@ export async function openFile(
     ws.openGeneration++;
     ws.setTitle(titleFromFileName(file.name));
     setDoc(ws, doc);
-    onOpened?.(file);
+    native?.onOpened(file);
     return true;
   } catch (e) {
-    if (!current()) return;
+    if (!latest()) return;
     ws.notify(e instanceof Error ? ws.say(e) : ws.t("file.openFailed"), "error");
     return false;
   }
 }
 
 export async function createDrawing(ws: Workspace, width: number, height: number, background?: Color): Promise<boolean> {
-  if (!standaloneRecovery.has(ws.root.host)) {
+  const standalone = standaloneRecovery.get(ws.root.host);
+  if (!standalone) {
     if (!(await Dialogs.confirmDiscard(ws))) return false;
     newDocument(ws, width, height, background);
     return true;
   }
+  standalone.supersedeLaunch();
   const doc = new PixelDocument({ width, height, palette: ws.editor.doc.palette, background, history: ws.historyOptions });
   return replacePrepared(ws, importTarget(ws), doc, "Untitled", () => { ws.blankCanvas = "new"; });
 }
@@ -131,7 +139,9 @@ export function settleStandalone(ws: Workspace, current = importTarget(ws)): (()
  */
 export async function open(ws: Workspace, source: ImageSource | { project: unknown }, protect = false): Promise<void> {
   ws.editor.doc.requireCapability("replaceDocument");
-  if (protect && standaloneRecovery.has(ws.root.host)) {
+  const standalone = protect && standaloneRecovery.get(ws.root.host);
+  if (standalone) {
+    standalone.supersedeLaunch();
     const current = importTarget(ws);
     const doc = await readDocument(ws, source, current);
     if (doc && current()) await replacePrepared(ws, current, doc, ws.title);
@@ -440,8 +450,13 @@ export async function onDrop(ws: Workspace, transfer: DataTransfer): Promise<voi
 
 function importTarget(ws: Workspace): () => boolean {
   ws.dropDownload?.abort();
+  ws.transferGeneration++;
+  return captureTarget(ws);
+}
+
+function captureTarget(ws: Workspace): () => boolean {
   const ed = ws.editor;
-  const generation = ++ws.transferGeneration;
+  const generation = ws.transferGeneration;
   const openGeneration = ws.openGeneration;
   const { doc, activeLayerId, activeFrameId, floating } = ed;
   const { revision } = doc.history;
@@ -498,7 +513,11 @@ async function importImage(ws: Workspace, file: Blob, name: string, dropped: boo
       const doc = imageDocument(ws, buf);
       if (ws.standaloneFeedback) doc.history.markUnsaved();
       const title = name ? titleFromFileName(name) : "Untitled";
-      if (standaloneRecovery.has(ws.root.host)) return replacePrepared(ws, current, doc, title);
+      const standalone = standaloneRecovery.get(ws.root.host);
+      if (standalone) {
+        standalone.supersedeLaunch();
+        return replacePrepared(ws, current, doc, title);
+      }
       ws.openGeneration++;
       ws.setTitle(title);
       setDoc(ws, doc);

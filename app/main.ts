@@ -78,12 +78,14 @@ function rememberTheme(el: HTMLElement): void {
 }
 
 async function start(): Promise<void> {
-  let queuedLaunch: FileSystemFileHandle | undefined;
-  let deliver: ((handle: FileSystemFileHandle) => Promise<void>) | undefined;
+  type Launch = { handle: FileSystemFileHandle; request: number };
+  let queuedLaunch: Launch | undefined;
+  let deliver: ((launch: Launch) => Promise<void>) | undefined;
+  let launchRequest = 0;
   window.launchQueue?.setConsumer(({ files }) => {
     if (!files[0]) return;
-    if (deliver) return deliver(files[0]);
-    queuedLaunch = files[0];
+    queuedLaunch = { handle: files[0], request: ++launchRequest };
+    if (deliver) return deliverQueued();
   });
   const canStartQuietly = () => !queuedLaunch && !matchMedia("(display-mode: standalone)").matches;
   if (await applyUpdateBeforeStart(canStartQuietly)) return;
@@ -113,7 +115,6 @@ async function start(): Promise<void> {
   let updating = false;
   let releasing = false;
   let openingFiles = 0;
-  let launchRequest = 0;
 
   const recoveryAlert = new Toast(document.createElement("div"));
   recoveryAlert.element.setAttribute("role", "alert");
@@ -159,10 +160,6 @@ async function start(): Promise<void> {
       held = locks;
       const liveIds = new Set(drafts.map((draft) => draft.docId));
       for (const id of seen.keys()) if (!liveIds.has(id)) seen.delete(id);
-      if (legacyHandoff && drafts.some((draft) => draft.legacy)) {
-        legacyHandoff = false;
-        showMessage(t("recovery.resumeFailed"));
-      }
       standaloneWorkspace.get(el)?.refreshRecovery();
     } catch (error) { warn(error); }
   };
@@ -180,7 +177,12 @@ async function start(): Promise<void> {
     if (scanningLegacy || !opening && performance.now() - lastLegacyScan < 30_000) return;
     scanningLegacy = true;
     const scan = () => {
-      void importLegacy().then(changed, () => {
+      const announceLegacy = legacyHandoff;
+      legacyHandoff = false;
+      void importLegacy().then(async () => {
+        if (announceLegacy && (await listDrafts()).some((draft) => draft.legacy)) showMessage(t("recovery.resumeFailed"));
+        changed();
+      }).catch(() => {
         // Migration errors leave the legacy database available for a later scan.
       }).finally(() => {
         scanningLegacy = false;
@@ -214,6 +216,7 @@ async function start(): Promise<void> {
     target.cleanThrough = Math.max(seq, target.cleanThrough);
     if (target.draft && target.draft.seq <= seq) target.draft = undefined;
     if (session === target && !target.draft) pointer();
+    recoveryOk = true;
     announce();
   };
   const writeRecovery = async (durability: IDBTransactionDurability = "default") => {
@@ -303,7 +306,9 @@ async function start(): Promise<void> {
       schedule();
       deliverQueued();
     },
-    dialogsClosed: () => deliverQueued(),
+    // Let the action awaiting confirmation enter its replacement before delivering another file.
+    dialogsClosed: () => { if (queuedLaunch) setTimeout(deliverQueued); },
+    supersedeLaunch: () => { launchRequest++; queuedLaunch = undefined; },
     nativeConfirmation: (title) => ({
       heading: t("recovery.openTitle"), body: t("recovery.openBody", { title }), accept: t("recovery.openConfirm"),
     }),
@@ -316,6 +321,7 @@ async function start(): Promise<void> {
     if (updating || recovering || transitioning || session.saving) throw busy();
     const info = find(id);
     if (!info) throw stale();
+    standaloneRecovery.get(el)?.supersedeLaunch();
     const copy = copyNeeded(info);
     let incoming: RecoverySession | undefined;
     let source: DraftRecord | undefined;
@@ -368,6 +374,7 @@ async function start(): Promise<void> {
     if (!lease) throw new Error(t("recovery.discardBlocked"));
     try {
       if (!(await discardDraft(info))) throw stale();
+      recoveryOk = true;
     } finally { lease(); changed(); }
   };
   const provider: RecoveryProvider = {
@@ -467,10 +474,14 @@ async function start(): Promise<void> {
   const restored = await el.ready.then(() => startup.record, () => undefined);
   if (restored?.needsFileSave) el.markUnsaved();
   if (startup.backup) {
-    // A dirty backup has a separately committed exact drawing draft before it can be retired.
-    try { if (restored) await retireBackup(startup.backup.record); }
-    catch (error) { warn(error); }
-    finally { startup.backup.release(); }
+    const { release, record } = startup.backup;
+    const revision = { docId: record.docId, writeId: record.writeId };
+    const retire = () => retireBackup(revision).then(changed, warn).finally(release);
+    if (!restored) release();
+    // Dirty restoration already has the exact ordinary draft. Keep the clean backup during the
+    // handoff so a tab with a duplicated pointer can still explicitly open a copy.
+    else if (restored.needsFileSave) await retire();
+    else setTimeout(() => void retire(), Math.max(0, (record.reservedUntil ?? 0) - Date.now()));
   }
   if (!restored && startup.session) {
     void startup.session.leave().catch(warn);
@@ -509,30 +520,28 @@ async function start(): Promise<void> {
   scheduleLegacy();
   window.addEventListener("beforeunload", (event) => { if (el.dirty && !releasing) event.preventDefault(); });
 
-  const openLaunch = async (handle: FileSystemFileHandle) => {
+  const openLaunch = async (launch: Launch) => {
+    const { handle, request } = launch;
     touched = true;
-    if (updating || transitioning || recovering || session.saving || standaloneWorkspace.get(el)?.dialogsOpen()) {
-      queuedLaunch = handle;
-      return;
-    }
-    const request = ++launchRequest;
     openingFiles++;
+    const latest = () => request === launchRequest;
     try {
       const result = await standaloneFileOpen.get(el)?.(async () => {
         try { return await handle.getFile(); }
         catch { throw new Error(t("openFailed", { name: handle.name })); }
       }, (file) => {
         if (PROJECT_FILE_NAME.test(file.name) || isAsepriteFile(file.name)) session.handle = handle;
-      });
-      if (request === launchRequest && result === undefined) showMessage(t("openFailed", { name: handle.name }));
+      }, latest);
+      if (latest() && result === "deferred") queuedLaunch = launch;
+      else if (latest() && result === undefined) showMessage(t("openFailed", { name: handle.name }));
     } finally { openingFiles--; deliverQueued(); }
   };
   deliver = openLaunch;
-  function deliverQueued(): void {
-    if (updating || transitioning || recovering || session.saving || openingFiles || standaloneWorkspace.get(el)?.dialogsOpen()) return;
-    const handle = queuedLaunch;
+  function deliverQueued(): Promise<void> | undefined {
+    if (updating || transitioning || recovering || session.saving || standaloneWorkspace.get(el)?.dialogsOpen()) return;
+    const launch = queuedLaunch;
     queuedLaunch = undefined;
-    if (handle) void deliver?.(handle);
+    if (launch) return deliver?.(launch);
   }
   deliverQueued();
 
@@ -556,14 +565,20 @@ async function start(): Promise<void> {
           await state.target.writing;
           const record = await capture(state.target, current);
           if (!record) return { ok: false, reason: queuedLaunch ? t("recovery.busy") : t("update.changedDuringBackup") };
-          if (record.needsFileSave && state.target.draft?.seq !== state.seq) await persist(state.target, record, "strict");
+          const text = typeof record.project === "string" ? record.project : await record.project.text();
+          if (!current()) return { ok: false, reason: t("update.changedDuringBackup") };
+          if (record.needsFileSave) {
+            // Commit the exact verified bytes as an ordinary draft before relying on that draft
+            // to outlive the update checkpoint. A new sequence orders this explicit checkpoint.
+            state.seq = ++state.target.seq;
+            await persist(state.target, { ...record, project: text, seq: state.seq }, "strict");
+          }
           if (!record.needsFileSave && state.target.draft) await clear(state.target, state.seq);
           const source = record.needsFileSave ? state.target.draft : undefined;
           if (record.needsFileSave && !source) return { ok: false, reason: t("update.backupUnconfirmed") };
           const docId = recoveryId();
           state.release = await holdDraft(docId);
-          const text = typeof record.project === "string" ? record.project : await record.project.text();
-          const revision = await writeBackup({ ...record, project: text, kind: "backup",
+          const revision = await writeBackup({ ...record, project: text, seq: state.seq, kind: "backup",
             source: source && { docId: source.docId, writeId: source.writeId },
             docId, writeId: recoveryId(), reservedUntil: Date.now() + 120_000 });
           state.backup = revision;
@@ -588,7 +603,7 @@ async function start(): Promise<void> {
       catch { return { ok: false, reason: t("update.backupUnconfirmed") }; }
     },
     unlock: () => {
-      el.inert = false;
+      if (updating) el.inert = false;
       updating = false;
       const cancelled = attempt;
       attempt = undefined;

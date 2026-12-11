@@ -252,3 +252,102 @@ test("an old-update reload announces the imported draft instead of silently repl
   await expect(returned).toHaveTitle("• Before update · Pixiful");
   expect((await pixelAt(returned, 4, 4))[3]).toBe(255);
 });
+
+interface LaunchFixture {
+  request(name: string, hold?: boolean): void;
+  release(name: string): void;
+  done(name: string): Promise<void>;
+  mounted: string[];
+  writes: string[];
+}
+
+async function mockLaunches(page: import("@playwright/test").Page) {
+  const project = await (await projectToBlob(new PixelDocument({ width: 24, height: 24 }))).text();
+  await page.addInitScript((project) => {
+    const state = { mounted: [], writes: [] } as unknown as LaunchFixture;
+    const reads = new Map<string, () => void>();
+    const completions = new Map<string, Promise<void> | void>();
+    Object.assign(window, { lifecycleLaunches: state });
+    Object.defineProperty(window, "launchQueue", { value: { setConsumer(consume: (params: unknown) => Promise<void> | void) {
+      state.request = (name, hold) => {
+        const file = new File([project], name + ".pixiful");
+        const read = hold ? new Promise<File>((resolve) => { reads.set(name, () => resolve(file)); }) : Promise.resolve(file);
+        completions.set(name, consume({ files: [{ name: file.name, getFile: () => read,
+          createWritable: () => Promise.resolve({ write: () => { state.writes.push(name); }, close: () => Promise.resolve() }),
+        }] }));
+      };
+    } } });
+    state.release = (name) => reads.get(name)?.();
+    state.done = (name) => Promise.resolve(completions.get(name));
+  }, project);
+  await openApp(page);
+  await shadow(page).evaluate((editor: import("../../src/element.js").PixelEditorElement) => {
+    const state = (window as unknown as { lifecycleLaunches: LaunchFixture }).lifecycleLaunches;
+    editor.addEventListener("documentchange", () => { state.mounted.push(editor.info!.title); });
+  });
+  const request = (name: string, hold = false) => page.evaluate(([name, hold]) =>
+    (window as unknown as { lifecycleLaunches: LaunchFixture }).lifecycleLaunches.request(name, hold), [name, hold] as const);
+  const release = (name: string) => page.evaluate((name) =>
+    (window as unknown as { lifecycleLaunches: LaunchFixture }).lifecycleLaunches.release(name), name);
+  const done = (name: string) => page.evaluate((name) =>
+    (window as unknown as { lifecycleLaunches: LaunchFixture }).lifecycleLaunches.done(name), name);
+  const seen = () => page.evaluate(() => {
+    const { mounted, writes } = (window as unknown as { lifecycleLaunches: LaunchFixture }).lifecycleLaunches;
+    return { mounted, writes };
+  });
+  return { request, release, done, seen };
+}
+
+async function showNew(page: import("@playwright/test").Page) {
+  const editor = shadow(page);
+  await editor.locator(".doc-btn").click();
+  await editor.getByRole("menuitem", { name: "New…" }).click();
+  return editor.getByRole("dialog");
+}
+
+test("a native file already reading is deferred through a newly opened dialog", async ({ page }) => {
+  const native = await mockLaunches(page);
+  await native.request("Deferred", true);
+  const dialog = await showNew(page);
+  await native.release("Deferred");
+  await native.done("Deferred");
+  await expect(dialog).toBeVisible();
+  expect((await native.seen()).mounted).toEqual([]);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page).toHaveTitle("Deferred · Pixiful");
+});
+
+test("an older queued file cannot mount after a newer launch or take over Save", async ({ page }) => {
+  const native = await mockLaunches(page);
+  await native.request("First", true);
+  const dialog = await showNew(page);
+  await native.request("Queued", true);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await native.request("Latest");
+  await native.done("Latest");
+  await native.release("First");
+  await native.release("Queued");
+  await native.done("First");
+  await native.done("Queued");
+  await expect(page).toHaveTitle("Latest · Pixiful");
+  await click(page, 4, 4);
+  await shadow(page).getByRole("button", { name: "Save project" }).click();
+  await expect.poll(native.seen).toEqual({ mounted: ["Latest"], writes: ["Latest"] });
+});
+
+test("confirming a guarded Open takes precedence over a native file queued during its prompt", async ({ page }) => {
+  const native = await mockLaunches(page);
+  await click(page, 4, 4);
+  const project = await (await projectToBlob(new PixelDocument({ width: 16, height: 16 }))).text();
+  await shadow(page).locator(".stage canvas").evaluate((canvas, project) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([project], "Chosen.pixiful"));
+    canvas.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, composed: true, cancelable: true }));
+  }, project);
+  const dialog = shadow(page).getByRole("dialog", { name: "Open another drawing?" });
+  await expect(dialog).toBeVisible();
+  await native.request("Arrived");
+  await dialog.getByRole("button", { name: "Open file" }).click();
+  await expect(page).toHaveTitle("Arrived · Pixiful");
+  expect((await native.seen()).mounted).toEqual(["Chosen", "Arrived"]);
+});

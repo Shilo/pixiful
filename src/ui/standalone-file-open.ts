@@ -2,7 +2,8 @@
 export const standaloneFileOpen = new WeakMap<HTMLElement, (
   read: () => Promise<File>,
   onOpened: (file: File) => void,
-) => Promise<boolean | undefined>>();
+  latest: () => boolean,
+) => Promise<boolean | "deferred" | undefined>>();
 
 export interface Replacement {
   current(): boolean;
@@ -17,6 +18,7 @@ export const standaloneRecovery = new WeakMap<Element, {
   saveBlocked(): string | undefined;
   saveFinished(): void;
   dialogsClosed(): void;
+  supersedeLaunch(): void;
   nativeConfirmation(title: string): { heading: string; body: string; accept: string };
 }>();
 

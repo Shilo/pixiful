@@ -674,7 +674,7 @@ export class Workspace {
 
     const host = this.root.host as HTMLElement;
     if (this.standaloneFeedback) {
-      standaloneFileOpen.set(host, (read, onOpened) => FileIO.openFile(this, read, onOpened));
+      standaloneFileOpen.set(host, (read, onOpened, latest) => FileIO.openFile(this, read, { onOpened, latest }));
       standaloneWorkspace.set(host, {
         recover: (read, onOpened, prepareMount, unreadable) => FileIO.recoverDrawing(this, read, onOpened, prepareMount, unreadable),
         settleForUpdate: () => this.transientDialogs.size ? undefined : FileIO.settleStandalone(this),

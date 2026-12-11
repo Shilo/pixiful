@@ -37,13 +37,16 @@ export interface UpdateHooks {
 
 /** How long after launch an untouched, visible app may still reload into an update by itself. */
 export const QUIET_UPDATE_MS = 10_000;
-const RELOAD_MARK = "pixiful:update-reload";
+const LEGACY_RELOAD_MARK = "pixiful:update-reload";
+const RELOAD_MARK = "pixiful:update-reload-v2";
 
 /** A legacy updater leaves this marker, but it cannot identify the drawing that was backed up. */
 export function recentUpdateReload(): boolean {
   try {
-    const started = Number(sessionStorage.getItem(RELOAD_MARK));
-    return started > 0 && Date.now() - started >= 0 && Date.now() - started < 60_000;
+    const started = Number(sessionStorage.getItem(LEGACY_RELOAD_MARK));
+    const current = Number(sessionStorage.getItem(RELOAD_MARK));
+    const age = Date.now() - started;
+    return started > current && age >= 0 && age < 60_000;
   } catch {
     return false;
   }
@@ -81,7 +84,7 @@ export function waitingUpdate(registration: Pick<ServiceWorkerRegistration, "act
 /** A second update reload within a minute means the last one did not take: never loop. */
 function markReload(): boolean {
   try {
-    const last = Number(sessionStorage.getItem(RELOAD_MARK));
+    const last = Math.max(Number(sessionStorage.getItem(RELOAD_MARK)), Number(sessionStorage.getItem(LEGACY_RELOAD_MARK)));
     if (Date.now() - last < 60_000) return false;
     sessionStorage.setItem(RELOAD_MARK, String(Date.now()));
     return true;
