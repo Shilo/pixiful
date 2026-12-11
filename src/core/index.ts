@@ -4,7 +4,7 @@
  * Node and tests.
  */
 export * from "./color.js";
-export * from "./buffer.js";
+export { PixelBuffer, clipRect, unionRect, rectFromPoints, type Rect } from "./buffer.js";
 export * from "./raster.js";
 export * from "./history.js";
 export * from "./document.js";

@@ -1,6 +1,5 @@
-import { PixelBuffer, clipRect, type Rect } from "./buffer.js";
+import { alignedMaskWords, PixelBuffer, clipRect, type Rect } from "./buffer.js";
 import { floodFill } from "./raster.js";
-import { alignedMaskWords } from "./mask-words.js";
 
 /** A selection is a rectangle or a per-pixel mask plus its bounding box. */
 export class Selection {

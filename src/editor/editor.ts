@@ -10,8 +10,7 @@ import {
 } from "../core/index.js";
 import { EditRefusedError, keyed, type Keyed, type Refusal } from "../index.js";
 import { refusedError } from "../core/session.js";
-import { unionRect } from "../core/buffer.js";
-import { alignedMaskWords } from "../core/mask-words.js";
+import { alignedMaskWords, unionRect } from "../core/buffer.js";
 import { Emitter } from "./emitter.js";
 
 export type { ToolId } from "../types.js";
