@@ -1384,22 +1384,26 @@ export class Editor {
     const insideCut = cut && dest.x >= cut.x && dest.y >= cut.y &&
       dest.x + dest.w <= cut.x + cut.w && dest.y + dest.h <= cut.y + cut.h;
     const copy = f.coversBounds || (previous && insideCut && this.floatingCanonicalAlpha);
+    const checkAlpha = cut && !previous && dest.w === buffer.width && dest.h === buffer.height;
     let hiddenRgb = 0;
     if (dest.w > 0 && dest.h > 0) {
       for (let y = dest.y; y < dest.y + dest.h; y++) {
         const src = (y - f.y) * buffer.width + dest.x - f.x;
         const dst = y * width + dest.x;
         if (copy) data.set(buffer.data.subarray(src, src + dest.w), dst);
-        else for (let x = 0; x < dest.w; x++) {
+        else if (checkAlpha) for (let x = 0; x < dest.w; x++) {
           const c = buffer.data[src + x]!;
           if (c >>> 24) data[dst + x] = c;
           else hiddenRgb |= c;
+        } else for (let x = 0; x < dest.w; x++) {
+          const c = buffer.data[src + x]!;
+          if (c >>> 24) data[dst + x] = c;
         }
       }
     }
     if (cut) {
       this.floatingDestination = dest;
-      if (!previous) this.floatingCanonicalAlpha = dest.w === buffer.width && dest.h === buffer.height && hiddenRgb === 0;
+      if (!previous) this.floatingCanonicalAlpha = !!checkAlpha && hiddenRgb === 0;
       let dirty = previous ?? cut;
       if (!dirty.w || !dirty.h) dirty = dest;
       else if (dest.w && dest.h) dirty = unionRect(dirty, dest);
