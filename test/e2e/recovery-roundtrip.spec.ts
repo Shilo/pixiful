@@ -1,7 +1,22 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { PixelDocument, projectToBlob, rgba } from "../../src/core/index.js";
+import type { ProjectFile } from "../../src/core/project.js";
 import { openApp, pixelAt, recoveryDrafts, shadow } from "./helpers.js";
+
+function comparableProject({ layers, frames, cels, ...project }: ProjectFile) {
+  // Opening a project assigns fresh IDs. Compare each cel's position in the layer and frame lists.
+  return {
+    ...project,
+    layers: layers.map(({ id, ...layer }) => layer),
+    frames: frames.map(({ id, ...frame }) => frame),
+    cels: cels.map(({ layer, frame, ...cel }) => ({
+      ...cel,
+      layer: layers.findIndex(({ id }) => id === layer),
+      frame: frames.findIndex(({ id }) => id === frame),
+    })),
+  };
+}
 
 test("recovery preserves editable Aseprite content, frame metadata and the imported file payload", async ({ page }) => {
   const bytes = [...await readFile(new URL("../fixtures/aseprite/animation-24.aseprite", import.meta.url))];
@@ -20,7 +35,7 @@ test("recovery preserves editable Aseprite content, frame metadata and the impor
   await editor.getByRole("button", { name: "Rename", exact: true }).click();
   await expect(page).toHaveTitle("• Animated draft · Pixiful");
   const snapshot = () => editor.evaluate(async (host: import("../../src/element.js").PixelEditorElement) =>
-    JSON.parse(await (await host.getProject()).text()) as import("../../src/core/project.js").ProjectFile);
+    JSON.parse(await (await host.getProject()).text()) as ProjectFile);
   const expected = await snapshot();
   expect(expected.frames.length).toBeGreaterThan(1);
   expect(expected.origin?.format).toBe("aseprite");
@@ -31,7 +46,7 @@ test("recovery preserves editable Aseprite content, frame metadata and the impor
   await editor.getByRole("menuitem", { name: "Recover work…" }).click();
   await editor.getByRole("button", { name: "Recover", exact: true }).click();
   await expect(page).toHaveTitle("• Animated draft · Pixiful");
-  expect(await snapshot()).toEqual(expected);
+  expect(comparableProject(await snapshot())).toEqual(comparableProject(expected));
 });
 
 test("a copied clean update pointer can explicitly recover while the first tab holds its backup", async ({ page, context }) => {
