@@ -340,6 +340,30 @@ describe("Editor tools", () => {
     expect(cel().data.slice(0, 6)).toEqual(new Uint32Array([red, blue, red, red, blue, red]));
   });
 
+  it("finds the exact bounds of an irregular selection when the mask crosses a canvas edge", () => {
+    const { ed, cel } = setup(8, 5);
+    cel().data.fill(red);
+    const mask = new Uint8Array(40);
+    const points = [[1, 1], [4, 1], [2, 3], [4, 3]] as const;
+    for (const [x, y] of points) mask[y * 8 + x] = 1;
+    ed.setSelection(Selection.fromMask(8, 5, mask));
+    ed.setTool("move");
+    ed.pointerDown(P(1, 1));
+    for (const [dx, dy] of [[-3, -2], [5, 3], [-6, 0], [2, 0]] as const) {
+      ed.pointerMove(P(1 + dx, 1 + dy));
+      const translated = new Uint8Array(40);
+      for (const [x, y] of points) {
+        const tx = x + dx, ty = y + dy;
+        if (tx >= 0 && tx < 8 && ty >= 0 && ty < 5) translated[ty * 8 + tx] = 1;
+      }
+      const expected = Selection.fromMask(8, 5, translated);
+      expect(ed.selection?.bounds).toEqual(expected?.bounds);
+      expect(ed.selection?.mask).toEqual(expected?.mask);
+    }
+    ed.cancelFloating();
+    expect(cel().data.every((pixel) => pixel === red)).toBe(true);
+  });
+
   it("copy and paste create a floating block that commits on deselect", () => {
     const { ed, cel } = setup(8, 8);
     ed.pointerDown(P(0, 0));
