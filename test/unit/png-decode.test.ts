@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
-import { PixelBuffer } from "../../src/core/index.js";
+import { describe, expect, it, vi } from "vitest";
+import { MAX_SIZE, PixelBuffer } from "../../src/core/index.js";
+import { decodeImage } from "../../src/io/browser.js";
 import { decodeExactBlob, decodePngPortable, encodePngPortable } from "../../src/io/png.js";
 import { decodePng } from "../live/node-codec.js";
 
@@ -107,6 +108,21 @@ describe("decodePngPortable", () => {
 });
 
 describe("decodeExactBlob", () => {
+  it("reports an oversized PNG or GIF before asking the browser to decode it", async () => {
+    const oversizedPng = png(MAX_SIZE + 1, 1, 8, 6, new Uint8Array()).subarray(0, 24);
+    const oversizedGif = new Uint8Array([71, 73, 70, 56, 57, 97, 1, 0, (MAX_SIZE + 1) & 255, (MAX_SIZE + 1) >> 8]);
+    const createBitmap = vi.fn();
+    vi.stubGlobal("createImageBitmap", createBitmap);
+    try {
+      for (const [type, header] of [["image/png", oversizedPng], ["image/gif", oversizedGif]] as const) {
+        await expect(decodeImage(new Blob([header], { type }))).rejects.toMatchObject({ key: "error.image.canvasTooLarge" });
+      }
+      expect(createBitmap).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   const file = png(2, 1, 8, 6, new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8]));
   it("recognizes a PNG by its bytes, whatever its type", async () => {
     for (const type of ["", "application/octet-stream", "image/x-png"]) {
