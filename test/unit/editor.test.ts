@@ -269,6 +269,23 @@ describe("Editor tools", () => {
     ed.cancelFloating();
   });
 
+  it("does not clear a lifted source after its bounds are mutated to a negative width", () => {
+    const { ed, cel } = setup(4, 1);
+    const blue = rgba(0, 0, 255);
+    cel().data.set([red, 0, blue, 0]);
+    const source = Selection.fromMask(4, 1, new Uint8Array([1, 0, 1, 0]))!;
+    ed.setSelection(source);
+    ed.setTool("move");
+    ed.pointerDown(P(0, 0));
+    source.bounds.x = 2 ** 53;
+    source.bounds.w = 4 - source.bounds.x;
+    ed.pointerMove(P(1, 0));
+    expect(cel().data).toEqual(new Uint32Array([red, red, blue, blue]));
+    ed.pointerUp();
+    ed.cancelFloating();
+    expect(cel().data).toEqual(new Uint32Array([red, 0, blue, 0]));
+  });
+
   it("restores the retained preview when the lift source becomes masked", () => {
     const { ed, cel } = setup(6, 2);
     const original = new Uint32Array([red, red, red, 0, 0, 0, 0, 0, 0, 0, 0, 0]);

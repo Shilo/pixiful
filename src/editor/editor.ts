@@ -1340,7 +1340,7 @@ export class Editor {
     const { width, height, data } = e.buffer;
     const bits = sel.rectangular ? null : sel.mask;
     const integerBounds = sel.width === width && Number.isInteger(b.x) && Number.isInteger(b.y) &&
-      Number.isInteger(b.w) && Number.isInteger(b.h) &&
+      Number.isInteger(b.w) && Number.isInteger(b.h) && b.w > 0 && b.h > 0 &&
       b.x >= 0 && b.y >= 0 && b.x + b.w <= width && b.y + b.h <= height;
     for (let y = b.y; y < b.y + b.h; y++) {
       const start = y * width + b.x;
