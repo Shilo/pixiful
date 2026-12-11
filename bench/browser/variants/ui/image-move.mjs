@@ -20,7 +20,7 @@ export async function setup(params, ctx) {
   for (let i = 0; i < cel.data.length; i++) {
     if (pattern !== "transparent" || (i + 1) % 7 !== 0) cel.data[i] = 0xff000000 | ((i * 8179) & 0xffffff);
   }
-  const landmark = Number(params.landmark) && !block ? { x: Math.floor(width / 4), y: Math.floor(height / 2) } : null;
+  const landmark = Number(params.landmark) && !block ? { x: Math.floor(width / 4), y: Math.floor(height / 5) } : null;
   if (landmark) {
     for (let y = landmark.y; y < landmark.y + 16; y++) {
       cel.data.fill(0xff13c5fa, y * width + landmark.x, y * width + landmark.x + 16);

@@ -121,6 +121,14 @@ describe("selection and transforms", () => {
     const selection = new Selection(1, 1, mask, { x: 0, y: 0, w: 1, h: 1 });
     expect(selection.edges()).toEqual([]);
   });
+  it("uses the mask’s actual bytes for packed outline scans", () => {
+    const mask = new Uint8Array(8).fill(1);
+    const selection = new Selection(4, 2, mask, { x: 0, y: 0, w: 4, h: 2 });
+    const expected = selection.edges();
+    expect(expected).toHaveLength(12);
+    Object.defineProperties(mask, { buffer: { value: new ArrayBuffer(8) }, byteOffset: { value: 4 } });
+    expect(selection.edges()).toEqual(expected);
+  });
   it("keeps outlines exact through uniform runs and fragmented mask words", () => {
     const width = 20;
     const height = 8;

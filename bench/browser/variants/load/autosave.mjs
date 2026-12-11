@@ -47,7 +47,7 @@ export async function setup(params, ctx) {
 
     constructor(url, opts) {
       const bootstrap = probeWorkers && win.URL.createObjectURL(new win.Blob([
-        "(" + instrumentWorker.toString() + ")(" + JSON.stringify(String(url)) + ")",
+        "await (" + instrumentWorker.toString() + ")(" + JSON.stringify(String(url)) + ")",
       ], { type: "text/javascript" }));
       super(bootstrap || url, bootstrap ? { ...opts, type: "module" } : opts);
       this.tracksRecovery = opts?.name === "pixiful-recovery";
@@ -187,7 +187,11 @@ async function instrumentWorker(url) {
     }
     post(message, transfer ?? []);
   };
+  const queued = [];
+  const queue = (event) => queued.push(event);
+  self.addEventListener("message", queue);
   await import(url);
+  self.removeEventListener("message", queue);
   const receive = self.onmessage;
   self.onmessage = async (event) => {
     const request = { id: event.data.id, received: time(), stages: [] };
@@ -199,6 +203,7 @@ async function instrumentWorker(url) {
     }
   };
   post({ workerProbeReady: true });
+  for (const event of queued) void self.onmessage(event);
 }
 
 function installTrace(el, win, doc, trace) {
