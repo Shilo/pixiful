@@ -30,13 +30,15 @@ On the final build, another seven-round run with A/A controls confirmed the resu
 
 Placement also improved after adjacent changed history tiles were packed into row strips. A separate interleaved comparison used the drag fix before and after that history change. Desktop 4K placement fell from 49.13 ms median (50.08 ms p95) to 15.25 ms (19.16 ms p95), a ratio of 0.31 [0.29, 0.37]. Simulated-mobile placement of the 2000 × 477 image fell from 30.34 ms (36.85 ms p95) to 8.63 ms (9.33 ms p95), a ratio of 0.28 [0.26, 0.31]. Neither A/A comparison showed a significant median difference. The 4K lift still copies the original cel before editing, and that one-time cost measured about 23 ms median in the initial 4K run.
 
-The following command runs the workload against a frozen baseline library and a fresh `npm run build:lib`.
+The following command runs the workload against a frozen baseline library and a fresh `npm run build:lib`. Build the baseline at `9c5f2fc` with `npm run build:lib` in a separate worktree, then copy its `dist/` contents to `bench/browser/builds/move-baseline/` in the candidate checkout. For the pre-merge comparison use `7971429` instead and build the standalone app too.
 
 ```powershell
 npm run bench:browser -- --scenario ui-image-move --gpu hardware --variants 'ui/image-move?renderer=webgl2&lib=/bench/browser/builds/move-baseline/index.js,ui/image-move?renderer=webgl2' --param 'samples=1,8'
 ```
 
 Use `--viewport 390x844 --dpr 3 --touch --cpu-throttle 4 --param pointer=touch` for the mobile profile and `--browser firefox` or `--browser webkit` for the other engines. The `pattern` parameter accepts `opaque`, `transparent`, and `masked`. Set `metric=lift` or `metric=commit` to measure either endpoint separately. See the [benchmark methodology](04-benchmark-methodology.md) for the A/A protocol.
+
+The timed replay includes construction of the synthetic events. It starts in the animation-frame callback and ends when dispatch returns. The frame-work measurements include subsequent rendering work and do not establish hardware input-to-display time. CPU throttling approximates slower page execution and still uses the desktop GPU. [Chrome DevTools mobile performance guidance](https://developer.chrome.com/blog/devtools-grounded-real-world)
 
 ## Import and recovery
 
@@ -90,3 +92,42 @@ After the final Move-coordinate and recovery-read follow-ups, all 15 focused cas
 Type checking and both production builds passed. The unit suite had 1,460 passes with 17 skips before the follow-ups. On the final code, 1,459 passed outright and a release-script test that hit the five-second limit passed when rerun with its file in isolation. Seeded comparisons matched the reference bounds and rectangular masks in 8,192 buffers, including empty, sparse, and clipped cases.
 
 The work that remains measurable after this pass is concentrated in full-cel snapshots at stroke start, full-image recomposition and upload on very large or many-layer edits, and repeated full-project compression during sustained editing. A tile-on-first-write stroke snapshot needs to preserve host preview rollback and committed snapshots. An incremental compression cache needs correct invalidation for undo, frame and layer edits, and replaced documents. These are larger changes than applying an input or copy optimization. Hardware timing on the USB phone and iOS Safari is deferred. Local model and mocked-provider tests do not exercise external AI services.
+
+## Pre-merge review
+
+GPT-6.2 Sol High and Opus 5.5 Medium reviewed the code independently, and DeepSeek V4.1 Flash Low reviewed the workload design and compatibility. The follow-up reviews checked fixes from the other reviewers, including the shape warmup that previously redrew the same pixels and the silent metadata reply that could hold autosave.
+
+- Rectangular selections retain their original mask geometry even if a caller mutates the public bounds. Fill, Delete, and Invert use the rectangle while the mask remains lazy. A caller-modified mask still takes the mask path. At Move lift, a fully selected region regains the rectangular preview after a mask read.
+- Move and floating Select consume the release location when it differs from the last drag point. Standalone Shape uses the dispatched position and still uses release modifiers. Host Shape continues to process intermediate samples so a host can refuse them. Pencil and eraser still follow the raw path.
+- Committed recovery transactions supply the menu metadata directly. A read awaiting a worker response can no longer hold the next drawing's autosave or prolong the recovery lock.
+- T3 Code browser checks used the 2000 × 477 attachment on the frozen main and the candidate. Each WebGL 2 run observed five trusted mouse moves, one coalesced sample per move, and pointer capture at release. Both reached the same location and matched the original buffer exactly after undo. The candidate also moved, placed, and undid the image using simulated touch at 412 × 915. The real pointer check covers captured input. The synthetic eight-sample browser case covers coalescing and checks an on-screen landmark during the preview.
+
+The pre-merge candidate measured 117.57 KiB for the editor chunk and 142.89 KiB for first interaction on `85836e2`, against 117.04 and 141.73 KiB on `7971429`. The first-interaction graph grew by 1,193 gzip bytes. The soft targets and loader restrictions remain in the [performance budget](../../performance/performance-budget.md).
+
+Five interleaved Chromium WebGL 2 rounds compared the pre-merge code against `7971429`. The 4K transparent profile uses the tested desktop GPU with a 390 × 844 viewport, DPR 3, synthetic touch, and 4× main-thread CPU throttling. Frame work is a main-thread proxy. The raw reports are under `test-results/merge-85836e2/benchmarks/` in the audit worktree.
+
+| Workload | Median dispatch, main → candidate | Candidate/main ratio, 95% CI | p95 frame work, main → candidate |
+| --- | ---: | ---: | ---: |
+| Desktop 2000 × 477 Move, eight samples | 123.42 → 1.83 ms | 0.015 [0.014, 0.016] | 141.69 → 7.59 ms |
+| Desktop 64 × 64 selection crossing 4K, one sample | 13.14 → 0.45 ms | 0.034 [0.031, 0.037] | 36.26 → 23.48 ms |
+| Simulated mobile transparent 4K Move, one sample | 560.34 → 117.31 ms | 0.209 [0.165, 0.273] | 1099.48 → 342.52 ms |
+| Desktop HD filled Shape, one sample | 3.49 → 3.13 ms | 0.897 [0.870, 1.007] | 10.78 → 10.17 ms |
+| Desktop HD filled Shape, eight samples | 19.46 → 3.16 ms | 0.162 [0.161, 0.170] | 68.29 → 10.18 ms |
+
+The three Move A/A pairs had no significant median difference. The two copies of the eight-sample Shape candidate differed by about 2%, well below its improvement against main. The single-sample Shape difference was inconclusive. For the 4K diagonal workload, the dirty region still grows along the drag path. The full-canvas transparent case still exceeds a 60 Hz frame budget on the simulated phone. Both measurements separate dispatch improvements from remaining composite and upload costs.
+
+The same-base startup and Aseprite save rechecks had no significant difference under the campaign's verdict rule. They ran under heavy machine load. The duplicated controls show why small differences in this campaign need cautious interpretation.
+
+| Workload | Main median | Candidate median | Duplicate candidate median | Ratio, 95% CI |
+| --- | ---: | ---: | ---: | ---: |
+| Cold start, empty recovery | 410.28 ms | 422.07 ms | 407.22 ms | 1.029 [1.010, 1.037] |
+| Cold start, previous 4K drawing | 433.07 ms | 438.51 ms | 418.64 ms | 1.013 [0.947, 1.083] |
+| HD Aseprite save, four layers | 225.13 ms | 230.62 ms | 228.12 ms | 1.024 [0.942, 1.121] |
+
+The 4K startup control had a 1,303 ms p95, so this run does not establish a p95 startup budget. The minimum detectable median difference for Aseprite save was about 13%. The tightened interval still allows smaller changes in either direction.
+
+Type checking, locale checks, and both production builds passed. The final unit run reported 1,465 passes and 17 skips. Four tests in the unchanged release-plan suite exceeded its default timeout during that run. All eight release-plan cases passed in one isolated run with a longer runner deadline, and the corresponding main-branch file also passed in isolation.
+
+The three-engine browser matrix ran 1,953 cases. The first pass recorded 1,374 passes, 552 skips, and 27 failed cases. Three build-label assertions found a build from before a test-only commit. The others hit test, fixture, or service-worker update deadlines under load. After a fresh build, the one-worker replay passed 24 and skipped three that require browser capabilities absent from Firefox. Across the initial pass and replay, 1,398 passed and 555 skipped. The device matrix passed 261 with 36 skips. The displayed Move preview also passed on Chromium Canvas 2D, Chromium WebGL 2, and Edge WebGPU with each backend forced.
+
+All 24 clean-install cases passed across the standalone package examples, including the static host and the host controller. The first performance-suite run caught a race while reading an unfinished script response during test teardown. The startup measurement now captures completed script requests and reads their bodies before the test ends. With that change the full 15-case performance suite passed across all three engines.
