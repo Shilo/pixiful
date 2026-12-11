@@ -49,6 +49,7 @@ async function once(ctx, i) {
     await el.ready;
     await until(() => f.contentDocument.body.classList.contains("ready"), win);
     const readyMs = performance.now() - t0;
+    if (el.dirty) throw new Error("Cold start picked up a previous trial's unsaved drawing");
     if (ctx.state.previousProject && !el.ws.opts.recovery.list().length) throw new Error("Previous drawing absent from the ready editor");
     click(el, 1, 1);
     await frameIn(win);
@@ -71,6 +72,8 @@ async function once(ctx, i) {
       waterfall: res.map((r) => `${r.name.replace(/^.*\//, "")} ${Math.round(toParentClock(win, r.startTime) - t0)}-${Math.round(toParentClock(win, r.responseEnd) - t0)}`),
     };
   } finally {
+    // This edit was a timing probe. Keep its pagehide write out of the next fixture.
+    f.contentDocument?.querySelector("pixiful-editor")?.markSaved?.();
     f.remove();
   }
 }
