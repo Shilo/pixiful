@@ -140,7 +140,8 @@ export const loadPrevious = async (): Promise<Autosave | null> => recoveryRecord
 export const hasPrevious = async (): Promise<boolean> => !!(await tx("readonly", (s) => s.count(PREVIOUS)));
 
 /** A clean new canvas still replaces the previous session's recovery copy. */
-export async function moveToPrevious(docId: string, seq: number): Promise<void> {
+export async function moveToPrevious(docId: string, seq: number): Promise<RecordInfo | null> {
+  let moved: RecordInfo | null = null;
   await tx("readwrite", (s) => {
     const get = s.get(KEY);
     get.onsuccess = () => {
@@ -148,8 +149,10 @@ export async function moveToPrevious(docId: string, seq: number): Promise<void> 
       if (record?.docId !== docId || record.seq > seq) return;
       s.put(record, PREVIOUS);
       s.delete(KEY);
+      moved = recordInfo(record);
     };
   });
+  return moved;
 }
 
 /** Save the drawing currently on the canvas and recover the exact selected record in one transaction. */

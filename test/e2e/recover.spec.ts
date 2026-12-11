@@ -778,6 +778,41 @@ test("the autosave still stores on the page when workers cannot start", async ({
   expect(errors).toEqual([]);
 });
 
+test("a missing metadata reply cannot hold the next drawing's autosave", async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    const Native = window.Worker;
+    window.Worker = class extends Native {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (options?.name !== "pixiful-recovery") return;
+        const post = this.postMessage.bind(this);
+        this.postMessage = (message: { readPrevious?: boolean }) => {
+          if (!message.readPrevious) post(message);
+        };
+      }
+    };
+  });
+  await openApp(page);
+  const canvas = page.locator("pixiful-editor").getByRole("application");
+  await canvas.press("-");
+  await click(page, 3, 3);
+  await page.clock.fastForward(1_000);
+  await expect.poll(async () => (await record(page))?.seq).toBe(1);
+  const original = (await record(page))!.docId;
+  await page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as {
+    newDocument(w: number, h: number): Promise<void>;
+  }).newDocument(32, 32));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await canvas.press("-");
+  await click(page, 7, 7);
+  await page.clock.fastForward(1_000);
+  await expect.poll(async () => {
+    const saved = await record(page);
+    return !!saved && saved.docId !== original && saved.seq === 1;
+  }).toBe(true);
+});
+
 test("a recovery worker that never answers is stopped after a deadline and the write runs on the page", async ({ page }) => {
   await page.clock.install();
   await page.addInitScript(() => {

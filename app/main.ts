@@ -109,6 +109,10 @@ async function start(): Promise<void> {
   let previousPreview: { id: string; read: Promise<Autosave | null> } | null = null;
   /** Bumped by every change of `previous`, so a slower read never replaces a newer value. */
   let previousGen = 0;
+  const rememberPrevious = (record: RecordInfo) => {
+    previousGen++;
+    previous = record;
+  };
   const refreshPrevious = async () => {
     const gen = ++previousGen;
     const record = await loadPreviousInfo().catch(() => null);
@@ -165,10 +169,7 @@ async function start(): Promise<void> {
         const moved = await storeRecovery(record, lastStored);
         if (id === session.id) lastStored = record;
         // Storing may have moved another drawing into "previous": the write says which, so nothing is read back.
-        if (moved) {
-          previousGen++;
-          previous = moved;
-        }
+        if (moved) rememberPrevious(moved);
         else if (moved === undefined) void refreshPrevious();
         if (!recoveryOk) el.dispatchEvent(new CustomEvent("recovery", { detail: { ok: true } }));
         recoveryOk = true;
@@ -361,13 +362,15 @@ async function start(): Promise<void> {
         throw new Error(t("recovery.kept"));
       }
       const project = await (await el.getProject()).text();
-      const rec = await swapWithPrevious(expected, {
+      const current: Autosave = {
         docId: active.id, seq, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(), needsFileSave: el.dirty,
-      }, lastStored, stillCurrent);
+      };
+      const rec = await swapWithPrevious(expected, current, lastStored, stillCurrent);
       if (rec === "peer-change") {
         throw new Error(t(el.dirty ? "recovery.peerChangedUnsaved" : "recovery.peerChangedSaved"));
       }
       if (!rec) throw new Error(t("recovery.changedRetry"));
+      rememberPrevious(recordInfo(current));
       await el.loadProject(rec.project);
       el.setAttribute("name", rec.title);
       // Continue its own recovery record after documentchange initializes a new session.
@@ -380,9 +383,11 @@ async function start(): Promise<void> {
       recoveryToast.element.textContent = rec.title.trim() ? t("recovery.recoveredNamed", { title: rec.title }) : t("recovery.recovered");
       recoveryToast.show(8000);
     } finally {
-      await refreshPrevious();
       recovering = false;
-      if (!restored && el.dirty) schedule();
+      if (!restored) {
+        if (el.dirty) schedule();
+        void refreshPrevious();
+      }
     }
   };
   // Leaving the page (switching apps on a phone, another tab, closing or freezing it) stores pending
@@ -420,8 +425,9 @@ async function start(): Promise<void> {
     editSeq = 0;
     if (recovering) return;
     const move = Promise.all([movingPrevious, writing]).then(async () => {
-      await moveToPrevious(id, seq);
-      await refreshPrevious();
+      const moved = await moveToPrevious(id, seq);
+      if (moved) rememberPrevious(moved);
+      else void refreshPrevious();
     }).catch(() => { if (recoveryOk) alertRecovery(); recoveryOk = false; });
     movingPrevious = move;
     void move.then(() => { if (movingPrevious === move) movingPrevious = undefined; });
