@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import { click, openApp, pixelAt, shadow } from "./helpers.js";
+import { click, docToClient, expectNoErrors, openApp, pixelAt, shadow } from "./helpers.js";
 import { encodePng } from "../live/node-codec.js";
 import { PixelDocument, projectToBlob } from "../../src/core/index.js";
+import type { Editor } from "../../src/editor/editor.js";
 
 // WebKit routes requests that bypass the app's service worker. These tests control
 // Discord responses at the network boundary and use IndexedDB independently of the PWA.
@@ -59,6 +60,59 @@ test("clipboard pixels fill the starter drawing at their exact size and restore 
   await page.reload();
   await expect(canvas(page)).toHaveAttribute("aria-label", /47.*12/);
   expect(await pixelAt(page, 46, 11)).toEqual([241, 23, 97, 255]);
+});
+
+test("a coalesced drag on a large imported image previews the latest position once and undoes cleanly", async ({ page }) => {
+  const { errors } = await openApp(page);
+  const color: [number, number, number, number] = [241, 23, 97, 255];
+  expect(await transfer(page, "paste", { files: [{ name: "wide.png", type: "image/png", bytes: png(2000, 477, color) }] })).toBe(true);
+  await expect(canvas(page)).toHaveAttribute("aria-label", /2000.*477/);
+  await shadow(page).locator("button[data-tool=move]").click();
+  const from = await docToClient(page, 900, 200);
+  const to = await docToClient(page, 972, 224);
+  const result = await page.evaluate(({ from, to }) => {
+    const host = document.querySelector("pixiful-editor")! as Element & { ws: { editor: Editor } };
+    const ed = host.ws.editor;
+    const target = host.shadowRoot!.querySelector<HTMLCanvasElement>(".stage canvas")!;
+    // Synthetic pointers are not registered with the browser's capture machinery.
+    target.setPointerCapture = target.releasePointerCapture = () => {};
+    target.dispatchEvent(new PointerEvent("pointerdown", {
+      clientX: from.x, clientY: from.y, pointerId: 1, pointerType: "mouse", isPrimary: true,
+      buttons: 1, bubbles: true, cancelable: true, composed: true,
+    }));
+    const updates: number[] = [];
+    const previous = ed.pointerMove;
+    ed.pointerMove = function (input) {
+      updates.push(input.x);
+      previous.call(this, input);
+    };
+    const event = (fraction: number) => new PointerEvent("pointermove", {
+      pointerId: 1, pointerType: "mouse", clientX: from.x + (to.x - from.x) * fraction,
+      clientY: from.y + (to.y - from.y) * fraction, isPrimary: true, button: -1, buttons: 1,
+      bubbles: true, cancelable: true, composed: true,
+    });
+    const parent = event(1);
+    const samples = Array.from({ length: 8 }, (_, index) => event((index + 1) / 8));
+    Object.defineProperty(parent, "getCoalescedEvents", { value: () => samples });
+    try {
+      target.dispatchEvent(parent);
+      target.dispatchEvent(new PointerEvent("pointerup", {
+        clientX: to.x, clientY: to.y, pointerId: 1, pointerType: "mouse", isPrimary: true,
+        bubbles: true, cancelable: true, composed: true,
+      }));
+      return { count: updates.length, x: ed.floating?.x, y: ed.floating?.y };
+    } finally {
+      ed.pointerMove = previous;
+    }
+  }, { from, to });
+  expect(result).toEqual({ count: 1, x: 72, y: 24 });
+  await canvas(page).focus();
+  await page.keyboard.press("Enter");
+  expect(await pixelAt(page, 0, 0)).toEqual([0, 0, 0, 0]);
+  expect(await pixelAt(page, 72, 24)).toEqual(color);
+  await page.keyboard.press("Control+z");
+  expect(await pixelAt(page, 0, 0)).toEqual(color);
+  await expectNoErrors(errors);
 });
 
 test("an untyped image file pastes as movable pixels on existing work", async ({ page }) => {

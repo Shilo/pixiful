@@ -211,13 +211,20 @@ export class VectorPass {
     const sel = this.editor.selection;
     if (!sel || this.hideSelection) return;
     const z = v.zoom;
-    // Selections are immutable, so their outline (an O(area) mask scan) is computed once each.
-    let edges = this.edges.get(sel);
-    if (!edges) this.edges.set(sel, (edges = sel.edges()));
     ctx.beginPath();
-    for (const [ax, ay, bx, by] of edges) {
-      ctx.moveTo(v.panX + this.editor.rasterEdgeX(ax) * z + 0.5, v.panY + ay * z + 0.5);
-      ctx.lineTo(v.panX + this.editor.rasterEdgeX(bx) * z + 0.5, v.panY + by * z + 0.5);
+    if (sel.rectangular) {
+      const { x, y, w, h } = sel.bounds;
+      const left = this.editor.rasterEdgeX(x);
+      const right = this.editor.rasterEdgeX(x + w);
+      ctx.rect(v.panX + Math.min(left, right) * z + 0.5, v.panY + y * z + 0.5, w * z, h * z);
+    } else {
+      // Masked selections keep their exact outline, including holes and disjoint parts.
+      let edges = this.edges.get(sel);
+      if (!edges) this.edges.set(sel, (edges = sel.edges()));
+      for (const [ax, ay, bx, by] of edges) {
+        ctx.moveTo(v.panX + this.editor.rasterEdgeX(ax) * z + 0.5, v.panY + ay * z + 0.5);
+        ctx.lineTo(v.panX + this.editor.rasterEdgeX(bx) * z + 0.5, v.panY + by * z + 0.5);
+      }
     }
     const dash = Math.max(3, Math.round(4 * v.dpr));
     ctx.lineWidth = Math.max(1, Math.round(v.dpr));

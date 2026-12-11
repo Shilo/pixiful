@@ -1,21 +1,43 @@
 import { PixelBuffer, clipRect, type Rect } from "./buffer.js";
 import { floodFill } from "./raster.js";
 
-/** A selection is a per-pixel mask plus its bounding box. */
+/** A selection is a rectangle or a per-pixel mask plus its bounding box. */
 export class Selection {
+  declare readonly mask: Uint8Array;
+  #bits: Uint8Array | null;
+
   constructor(
     readonly width: number,
     readonly height: number,
-    readonly mask: Uint8Array,
+    mask: Uint8Array | null,
     readonly bounds: Rect,
-  ) {}
+  ) {
+    this.#bits = mask;
+    if (mask) this.mask = mask;
+    else {
+      // Keep the public mask as an enumerable own property, including for copies of a Selection.
+      Object.defineProperty(this, "mask", { configurable: true, enumerable: true, get: this.materializeMask });
+    }
+  }
+
+  /** A rectangular selection needs no mask until a caller requests the pixel array. */
+  get rectangular(): boolean {
+    return this.#bits === null;
+  }
+
+  private materializeMask(): Uint8Array {
+    if (this.#bits) return this.#bits;
+    const { width, height, bounds: r } = this;
+    const mask = new Uint8Array(width * height);
+    for (let y = r.y; y < r.y + r.h; y++) mask.fill(1, y * width + r.x, y * width + r.x + r.w);
+    this.#bits = mask;
+    return mask;
+  }
 
   static rect(width: number, height: number, rect: Rect): Selection | null {
     const r = clipRect(rect, width, height);
     if (r.w < 1 || r.h < 1) return null;
-    const mask = new Uint8Array(width * height);
-    for (let y = r.y; y < r.y + r.h; y++) mask.fill(1, y * width + r.x, y * width + r.x + r.w);
-    return new Selection(width, height, mask, r);
+    return new Selection(width, height, null, r);
   }
 
   static all(width: number, height: number): Selection {
@@ -37,12 +59,15 @@ export class Selection {
   }
 
   contains(x: number, y: number): boolean {
-    return x >= 0 && y >= 0 && x < this.width && y < this.height && this.mask[y * this.width + x] === 1;
+    if (!this.rectangular) return x >= 0 && y >= 0 && x < this.width && y < this.height && this.mask[y * this.width + x] === 1;
+    const b = this.bounds;
+    return x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h && Number.isInteger(x) && Number.isInteger(y);
   }
 
   invert(): Selection | null {
-    const mask = new Uint8Array(this.mask.length);
-    for (let i = 0; i < mask.length; i++) mask[i] = this.mask[i] ? 0 : 1;
+    const original = this.mask;
+    const mask = new Uint8Array(original.length);
+    for (let i = 0; i < mask.length; i++) mask[i] = original[i] ? 0 : 1;
     return Selection.fromMask(this.width, this.height, mask);
   }
 
@@ -68,11 +93,15 @@ export class Selection {
   /** Extracts selected pixels of `buf` as a bounds-sized buffer (unselected → transparent). */
   extract(buf: PixelBuffer): PixelBuffer {
     const b = this.bounds;
+    if (this.rectangular && this.width === buf.width && this.height === buf.height) {
+      return new PixelBuffer(b.w, b.h, buf.read(b));
+    }
+    const mask = this.mask;
     const out = new PixelBuffer(b.w, b.h);
     for (let y = 0; y < b.h; y++) {
       for (let x = 0; x < b.w; x++) {
         const i = (b.y + y) * this.width + b.x + x;
-        if (this.mask[i]) out.data[y * b.w + x] = buf.data[i]!;
+        if (mask[i]) out.data[y * b.w + x] = buf.data[i]!;
       }
     }
     return out;

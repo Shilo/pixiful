@@ -15,7 +15,7 @@ export async function setup(params, ctx) {
 }
 export async function run(n, ctx) {
   const s = ctx.state;
-  const out = { samples: [], metrics: { events: 0, interval: [], work: [], writes: [] } };
+  const out = { samples: [], metrics: { events: 0, interval: [], work: [], writes: [], down: [], up: [] } };
   for (let k = 0; k < n; k++) {
     s.el.setColor(k % 2 ? "#ff0044" : "#00cc66");
     if (s.gap) await new Promise((r) => setTimeout(r, s.gap));
@@ -25,6 +25,8 @@ export async function run(n, ctx) {
     out.samples.push(...r.samples);
     out.metrics.events += r.metrics.events;
     for (const key of ["interval", "work", "writes"]) out.metrics[key].push(...r.metrics[key]);
+    out.metrics.down.push(r.metrics.down);
+    out.metrics.up.push(r.metrics.up);
     out.metrics.renderer = r.metrics.renderer;
     if (r.metrics.profile) (out.metrics.profile ??= []).push(r.metrics.profile);
   }
