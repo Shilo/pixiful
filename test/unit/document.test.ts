@@ -212,6 +212,22 @@ describe("PixelDocument", () => {
     }
   });
 
+  it("reads the cel copy method once before reusing native output", () => {
+    const d = new PixelDocument({ width: 2, height: 1 });
+    const layer = d.layers[0]!.id, frame = d.frames[0]!.id;
+    const cel = d.cel(layer, frame);
+    cel.data.set([red, half]);
+    let reads = 0;
+    Object.defineProperty(cel, "read", {
+      get: () => ++reads === 1 ? PixelBuffer.prototype.read : () => cel.data.subarray(1),
+    });
+    const result = d.readRect(layer, frame, { x: 1, y: 0, w: 1, h: 1 });
+    expect(reads).toBe(1);
+    expect(new Uint32Array(result.buffer)).toEqual(new Uint32Array([half]));
+    result.fill(0);
+    expect(cel.data).toEqual(new Uint32Array([red, half]));
+  });
+
   it("captures existing bytes when an overridden allocation check reports a fresh cel", () => {
     const d = new PixelDocument({ width: 2, height: 1 });
     const layer = d.layers[0]!.id, frame = d.frames[0]!.id;

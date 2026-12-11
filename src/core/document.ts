@@ -922,13 +922,14 @@ export class PixelDocument {
     const source = open ? new PixelBuffer(cel.width, cel.height, open.original) : cel;
     // Native rectangles already get their own storage from read(). Reuse that
     // copy as RGBA when there is no clipping or padding to account for.
+    const read = source.read;
     let packed: Uint32Array<ArrayBuffer> | undefined;
-    if (source.read === readPixels && bytes >= 0 && bytes <= cel.width * cel.height * 4 && bytes % 4 === 0) {
-      packed = source.read(r);
+    if (read === readPixels && bytes >= 0 && bytes <= cel.width * cel.height * 4 && bytes % 4 === 0) {
+      packed = Reflect.apply(read, source, [r]);
       if (packed.byteLength === bytes) return new Uint8ClampedArray(packed.buffer);
     }
     const out = new Uint8ClampedArray(bytes);
-    new Uint32Array(out.buffer).set(packed ?? source.read(r));
+    new Uint32Array(out.buffer).set(packed ?? Reflect.apply(read, source, [r]));
     return out;
   }
 
