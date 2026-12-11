@@ -90,7 +90,7 @@ export function defineHdVariant(moduleUrl, spec) {
  *   work      from the callback start to a task after the frame: rAF callbacks
  *             (incl. the canvas draw of the previous move), style, layout, paint record
  */
-export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove, prepareMove, afterDown, isolateFirst = false, release = 0 }) {
+export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove, prepareMove, afterDown, afterFirst, isolateFirst = false, release = 0 }) {
   const pts = Array.from({ length: moves + 1 }, (_, i) => {
     const [x, y] = path(i);
     return docToClient(s.el, x, y);
@@ -107,20 +107,21 @@ export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove, 
   const move = [], interval = [], work = [], writes = [];
   let last = 0;
   let firstWork;
-  await new Promise((done) => {
+  await new Promise((done, reject) => {
     let i = 0;
     const cb = () => {
       const t = performance.now();
       if (last) interval.push(t - last);
       last = t;
       if (isolateFirst && i === 1 && firstWork === undefined) {
-        nextTask().then(() => {
+        nextTask().then(async () => {
           firstWork = work[0] + performance.now() - t;
           work.push(performance.now() - t);
           writes.push(s.counter?.take() ?? 0);
+          if (afterFirst) await afterFirst();
           last = 0; // This isolated measurement inserts a frame outside steady pacing.
           requestAnimationFrame(cb);
-        });
+        }).catch(reject);
         return;
       }
       if (i >= moves) {

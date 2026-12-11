@@ -41,19 +41,25 @@ export async function setup(params, ctx) {
   };
   // Builds that store from the recovery worker (app/recovery-writer.ts): its reply follows the commit.
   const NativeWorker = win.Worker;
+  const probeWorkers = trace && Number(params.probeWorkers);
   win.Worker = class extends NativeWorker {
     requests = new Map();
 
     constructor(url, opts) {
-      super(url, opts);
+      const bootstrap = probeWorkers && win.URL.createObjectURL(new win.Blob([
+        "(" + instrumentWorker.toString() + ")(" + JSON.stringify(String(url)) + ")",
+      ], { type: "text/javascript" }));
+      super(bootstrap || url, bootstrap ? { ...opts, type: "module" } : opts);
       this.tracksRecovery = opts?.name === "pixiful-recovery";
       if (!this.tracksRecovery && !trace) return;
       this.addEventListener("message", (e) => {
+        if (bootstrap && e.data?.workerProbeReady) win.URL.revokeObjectURL(bootstrap);
         const request = this.requests.get(e.data?.id);
         if (!request) return;
         this.requests.delete(e.data.id);
         const t = performance.now();
-        if (trace) trace.push({ name: request.op + ":reply", t, id: e.data.id, ok: e.data.ok, bytes: e.data.bytes?.byteLength });
+        if (trace) trace.push({ name: request.op + ":reply", t, id: e.data.id, seq: request.seq, ok: e.data.ok,
+          bytes: e.data.bytes?.byteLength, worker: e.data.workerProbe });
         if (this.tracksRecovery && e.data.ok && typeof e.data.chars === "number") {
           commits.push({ docId: request.docId, seq: request.seq, chars: e.data.chars, committedAt: t });
         }
@@ -140,6 +146,59 @@ export async function run(n, ctx) {
     await settle(3);
   }
   return { samples, metrics };
+}
+
+// Runs only inside disposable diagnostic workers. The imported build still
+// handles the real request, transaction, error and reply.
+async function instrumentWorker(url) {
+  const time = () => performance.timeOrigin + performance.now();
+  let active;
+  const record = (name, start, request = active) => {
+    if (request) request.stages.push({ name, start, duration: time() - start });
+  };
+  const text = Blob.prototype.text;
+  Blob.prototype.text = async function (...args) {
+    const request = active, start = time();
+    try {
+      return await text.apply(this, args);
+    } finally {
+      record("blob:text", start, request);
+    }
+  };
+  const open = IDBFactory.prototype.open;
+  IDBFactory.prototype.open = function (...args) {
+    const request = active, start = time();
+    const result = open.apply(this, args);
+    result.addEventListener("success", () => record("idb:open", start, request), { once: true });
+    return result;
+  };
+  const tx = IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction = function (...args) {
+    const request = active, start = time();
+    const result = tx.apply(this, args);
+    result.addEventListener("complete", () => record("idb:" + result.mode, start, request), { once: true });
+    return result;
+  };
+  const post = self.postMessage.bind(self);
+  self.postMessage = (message, transfer) => {
+    if (active && message?.id === active.id) {
+      active.replied = time();
+      message = { ...message, workerProbe: active };
+    }
+    post(message, transfer ?? []);
+  };
+  await import(url);
+  const receive = self.onmessage;
+  self.onmessage = async (event) => {
+    const request = { id: event.data.id, received: time(), stages: [] };
+    active = request;
+    try {
+      await receive.call(self, event);
+    } finally {
+      if (active === request) active = undefined;
+    }
+  };
+  post({ workerProbeReady: true });
 }
 
 function installTrace(el, win, doc, trace) {

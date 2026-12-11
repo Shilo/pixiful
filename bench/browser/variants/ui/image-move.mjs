@@ -20,20 +20,31 @@ export async function setup(params, ctx) {
   for (let i = 0; i < cel.data.length; i++) {
     if (pattern !== "transparent" || (i + 1) % 7 !== 0) cel.data[i] = 0xff000000 | ((i * 8179) & 0xffffff);
   }
+  const landmark = Number(params.landmark) && !block ? { x: Math.floor(width / 4), y: Math.floor(height / 2) } : null;
+  if (landmark) {
+    for (let y = landmark.y; y < landmark.y + 16; y++) {
+      cel.data.fill(0xff13c5fa, y * width + landmark.x, y * width + landmark.x + 16);
+    }
+  }
   let selection = null;
   if (block) {
     if (block >= Math.min(width, height)) throw new Error("Move block needs room to travel");
     selection = core.Selection.rect(width, height, { x: 0, y: 0, w: block, h: block });
-  } else if (pattern === "masked") {
+  } else if (pattern === "masked" || pattern === "fragmented") {
     const mask = new Uint8Array(width * height).fill(1);
     for (let y = Math.floor(height / 3); y < Math.floor(height * 2 / 3); y++) {
-      mask.fill(0, y * width + Math.floor(width / 3), y * width + Math.floor(width * 2 / 3));
+      const left = Math.floor(width / 3), removed = Math.floor(width * 2 / 3) - left;
+      if (pattern === "masked") mask.fill(0, y * width + left, y * width + left + removed);
+      else for (let i = 0; i < removed; i += 16) {
+        const x = y * width + Math.floor(width / 6) + i * 2;
+        mask.fill(0, x, x + Math.min(16, removed - i));
+      }
     }
     selection = core.Selection.fromMask(width, height, mask);
   }
   workspace(el).adoptDocument(doc, "Move benchmark");
   el.setTool("move");
-  Object.assign(ctx.state, { el, release: Number(params.release ?? 0), trace: Number(params.trace), canvas: stage(el), width, height, block, selection, samples: Number(params.samples ?? 8), metric: params.metric ?? "dispatch" });
+  Object.assign(ctx.state, { el, release: Number(params.release ?? 0), trace: Number(params.trace), landmark, canvas: stage(el), width, height, block, selection, samples: Number(params.samples ?? 8), metric: params.metric ?? "dispatch" });
   await settle();
   await untilPresented(el);
   if (ctx.state.trace) installTrace(ctx.state, core);
@@ -65,8 +76,11 @@ export async function run(n, ctx) {
       ed.setSelection(s.selection);
       await untilPresented(s.el);
     }
+    const traceStart = performance.now();
+    s.firstDraw = undefined;
     const travelX = s.block ? s.width - s.block - 1 : 96;
     const travelY = s.block ? s.height - s.block - 1 : 12;
+    if (!travelX && !travelY) throw new Error("Move fixture has no cells to travel");
     const offsetX = s.block ? travelX : travelX + 8 * s.release;
     const offsetY = s.block ? travelY : travelY + s.release;
     const corner = s.block - 1;
@@ -76,15 +90,19 @@ export async function run(n, ctx) {
     const drag = await rafDrag(s, {
       moves: 12,
       path: (step) => s.block
-        ? [Math.round(travelX * step / 12), Math.round(travelY * step / 12)]
+        ? [pathStep(travelX, step), pathStep(travelY, step)]
         : [Math.floor(s.width / 2) + step * 8, Math.floor(s.height / 2) + step],
       prepareMove: prepareMove(s.samples),
       afterDown: async () => {
         await untilPresented(s.el);
         s.counter?.take(); // Don’t attribute lift uploads to the first move.
         if (s.trace) s.startFirst = true;
+        if (s.landmark && await landmarkValue(s) === "250,197,19,255") throw new Error("Move landmark was present before displacement");
       },
-      isolateFirst: s.metric === "first-work" || Boolean(s.trace),
+      isolateFirst: s.metric === "first-work" || Boolean(s.trace || s.landmark),
+      afterFirst: s.landmark ? async () => {
+        if (await landmarkValue(s) !== "250,197,19,255") throw new Error("First displaced draw did not contain the artwork landmark");
+      } : undefined,
       release: s.block ? 0 : s.release,
     });
     const start = performance.now();
@@ -114,9 +132,10 @@ export async function run(n, ctx) {
     out.metrics.first.push(drag.samples[0]);
     out.metrics.release.push(drag.metrics.up);
     if (s.trace) {
+      if (s.firstDraw === undefined) throw new Error("No draw matched the first displaced position");
       out.metrics.firstDraw.push(s.firstDraw - s.firstStart);
-      out.metrics.trace = performance.getEntriesByType("measure").filter((e) => e.name.startsWith("move:"))
-        .map(({ name, startTime, duration }) => ({ name, startTime, duration }));
+      (out.metrics.trace ??= []).push(performance.getEntries().filter((e) => e.name.startsWith("move:") && e.startTime >= traceStart)
+        .map(({ name, startTime, duration }) => ({ name, startTime, duration })));
     }
     if (s.counter) out.metrics.uploadPixels.push(...drag.metrics.writes);
     out.metrics.renderer = drag.metrics.renderer;
@@ -124,6 +143,17 @@ export async function run(n, ctx) {
   return out;
 }
 
+function pathStep(travel, step) {
+  const position = Math.round(travel * step / 12);
+  return step === 1 && travel !== 0 ? Math.max(1, position) : position;
+}
+
+async function landmarkValue(s) {
+  const [panX, panY, zoom] = s.canvas.dataset.view.split(",").map(Number);
+  const x = Math.floor(panX + (s.landmark.x + 19.5) * zoom);
+  const y = Math.floor(panY + (s.landmark.y + 8.5) * zoom);
+  return String(await s.canvas[Symbol.for("pixiful.readScreen")](x, y, 1, 1, true));
+}
 // Diagnostic runs only. Wrappers emit intervals on the browser trace.
 function installTrace(s, core) {
   const { editor, viewport } = workspace(s.el);
@@ -132,7 +162,7 @@ function installTrace(s, core) {
     const original = target[method];
     if (typeof original !== "function") throw new Error("Move trace hook missing: " + method);
     target[method] = function (...args) {
-      before?.();
+      before?.(...args);
       const start = performance.now();
       try {
         return original.apply(this, args);
@@ -144,11 +174,12 @@ function installTrace(s, core) {
   };
   wrap(editor, "lift", "lift");
   wrap(editor, "renderFloating", "preview");
-  wrap(editor, "moveFloating", "update", () => {
-    if (!s.startFirst) return;
+  wrap(editor, "moveFloating", "update", (x, y) => {
+    const f = editor.floating;
+    if (!s.startFirst || !f || (f.x === x && f.y === y)) return;
     s.firstStart = performance.now();
     performance.mark("move:first-position");
-    s.firstPending = true;
+    s.firstPending = { x, y };
     s.startFirst = false;
   });
   wrap(core.Selection.prototype, "edges", "edges");
@@ -157,10 +188,11 @@ function installTrace(s, core) {
   wrap(backend, "drawPixels", "pixel-submit");
   wrap(viewport.vector, "drawSelection", "outline");
   wrap(viewport, "draw", "draw", undefined, () => {
-    if (!s.firstPending) return;
+    const f = editor.floating;
+    if (!s.firstPending || f?.x !== s.firstPending.x || f?.y !== s.firstPending.y) return;
     s.firstDraw = performance.now();
     performance.mark("move:first-draw-submitted");
-    s.firstPending = false;
+    s.firstPending = null;
   });
 }
 
