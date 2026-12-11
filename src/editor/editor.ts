@@ -1344,7 +1344,8 @@ export class Editor {
       if (!bits) data.fill(0, start, start + b.w);
       else {
         const maskStart = y * sel.width + b.x;
-        for (let x = 0; x < b.w; x++) if (bits[maskStart + x]) data[start + x] = 0;
+        const end = start + b.w;
+        for (let src = maskStart, dst = start; dst < end; src++, dst++) if (bits[src]) data[dst] = 0;
       }
     }
     e.touch(b);
@@ -1353,6 +1354,7 @@ export class Editor {
   private floatingSource: Selection | null = null;
   private floatingDestination: Rect | null = null;
   private floatingCanonicalAlpha: boolean | undefined;
+  private readonly floatingWords = new WeakMap<Uint32Array, Int32Array>();
   private implicitTransformSelection = false;
 
   private renderFloating(): void {
@@ -1386,13 +1388,24 @@ export class Editor {
       dest.x + dest.w <= cut.x + cut.w && dest.y + dest.h <= cut.y + cut.h;
     const copy = f.coversBounds || (previous && insideCut && (this.floatingCanonicalAlpha ??= transparentWordsAreZero(buffer)));
     if (dest.w > 0 && dest.h > 0) {
+      const pixels = buffer.data;
+      let stamp = copy ? undefined : this.floatingWords.get(pixels);
+      if (!copy && !stamp) {
+        // Opaque packed RGBA fits in a small signed integer. Reading a signed
+        // view avoids boxing those colors in the alpha-tested preview loop.
+        stamp = new Int32Array(pixels.buffer, pixels.byteOffset, pixels.length);
+        this.floatingWords.set(pixels, stamp);
+      }
       for (let y = dest.y; y < dest.y + dest.h; y++) {
         const src = (y - f.y) * buffer.width + dest.x - f.x;
         const dst = y * width + dest.x;
-        if (copy) data.set(buffer.data.subarray(src, src + dest.w), dst);
-        else for (let x = 0; x < dest.w; x++) {
-          const c = buffer.data[src + x]!;
-          if (c >>> 24) data[dst + x] = c;
+        if (copy) data.set(pixels.subarray(src, src + dest.w), dst);
+        else {
+          const end = dst + dest.w;
+          for (let i = src, j = dst; j < end; i++, j++) {
+            const color = stamp![i]!;
+            if (color >>> 24) data[j] = color;
+          }
         }
       }
     }
