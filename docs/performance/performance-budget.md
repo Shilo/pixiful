@@ -41,6 +41,8 @@ Proposed launch targets, 22 November 2026.
 
 The 11 December Move audit measured the editor chunk at 117.64 KiB gzip and first interaction at 142.97 KiB on `a6660ea`. Against its main base `7971429`, those are increases of 612 bytes and 1,266 bytes, respectively. The changes reduce repeated Move and Shape preview work, preserve rectangular selections through Fill and Delete, and keep the loader and lazy-entry checks passing. The existing soft targets still flag the overages. [Audit and comparison results](../research/stack-refactor/19-editor-performance-audit.md)
 
+The follow-up candidate measures 118.13 KiB gzip for the editor and 143.53 KiB for first interaction. The retained rectangular preview reduces the small diagonal Move's p95 frame work and cuts the simulated-mobile 4K transparent handler's median. The existing soft targets still flag the overages. The loader and lazy-entry checks pass. [Follow-up results](../research/stack-refactor/20-performance-followup.md)
+
 ## Load order
 
 At the reference connection each level of the import waterfall costs at least one 80 ms round trip, more than most chunks take to transfer, so the editor's chunks are requested together rather than one import level at a time.

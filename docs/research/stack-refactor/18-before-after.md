@@ -1,5 +1,7 @@
 # Round 1 before and after: startup, drawing, files, UI events, mobile simulation, backends
 
+The later editor campaigns start from the rebuilt stack and use separate release baselines. [Move incident audit](19-editor-performance-audit.md), [Pixiful 0.5.4 performance follow-up](20-performance-followup.md)
+
 6–7 December 2026. This compares the editor before the stack refactor with the editor at the end of round 1, across every path the owner asked about: initial loading, drawing on large images, opening and saving files, UI events, and the same paths on a simulated phone. It also compares the after build's three render backends with each other. Round 2 ([16](16-round-2-plan.md)) repeats this on a quiet machine, in other browsers and on real devices.
 
 ## Summary
