@@ -13,6 +13,9 @@ import { refusedError } from "../core/session.js";
 import { alignedMaskWords, unionRect } from "../core/buffer.js";
 import { Emitter } from "./emitter.js";
 
+const findFrame = PixelDocument.prototype.frame;
+const findInArray = Array.prototype.find;
+
 export type { ToolId } from "../types.js";
 import type { ToolId } from "../types.js";
 export type ShapeKind = "line" | "rect" | "ellipse";
@@ -391,7 +394,34 @@ export class Editor {
     if (this.clips) {
       const c = this.activeClip;
       if (!c) return [];
-      return c.occurrences
+      const frames = this.doc.frames;
+      const positions = c.occurrences;
+      // A long clip can revisit hundreds of frames on every tick.
+      // The host supplies frozen positions with plain data properties.
+      if (frames.length >= 64 && positions.length >= 32 && Object.isFrozen(positions) &&
+          Object.getPrototypeOf(positions) === Array.prototype && this.doc.frame === findFrame &&
+          frames.find === findInArray) {
+        const byId = new Map<string, (typeof frames)[number]>();
+        for (let i = 0; i < frames.length; i++) {
+          const frame = frames[i];
+          if (!frame) {
+            byId.clear();
+            break;
+          }
+          if (!byId.has(frame.id)) byId.set(frame.id, frame);
+        }
+        if (byId.size) {
+          const steps: PlayStep[] = [];
+          for (let i = 0; i < positions.length; i++) {
+            if (!(i in positions)) continue;
+            const o = positions[i]!;
+            const frame = byId.get(o.frameId);
+            if (frame) steps.push({ frameId: o.frameId, duration: o.duration ?? frame.duration ?? 100, occurrence: i });
+          }
+          return steps;
+        }
+      }
+      return positions
         .map((o, i) => ({ frameId: o.frameId, duration: o.duration ?? this.doc.frame(o.frameId)?.duration ?? 100, occurrence: i }))
         .filter((s) => this.doc.frame(s.frameId));
     }
@@ -819,7 +849,7 @@ export class Editor {
         this.trail = [[x, y]];
         this.ink.clear();
         this.stroking = true;
-        if (!this.previewPaint(this.edit, () => this.stamp(x, y))) {
+        if (!this.previewPaint(this.edit, () => this.stamp(x, y, this.footprint() ?? [[0, 0]]))) {
           this.cancelStroke();
           return;
         }
@@ -896,12 +926,13 @@ export class Editor {
         const from = this.last;
         let skipFirst = true;
         this.previewPaint(this.edit!, () => {
+          const footprint = this.footprint() ?? [[0, 0]];
           line(from.x, from.y, x, y, (px, py) => {
             if (skipFirst) {
               skipFirst = false;
               return;
             }
-            this.continueStroke(px, py);
+            this.continueStroke(px, py, footprint);
           });
         });
         break;
@@ -1052,7 +1083,7 @@ export class Editor {
     if (was) this.events.emit("state", "stroke");
   }
 
-  private continueStroke(x: number, y: number): void {
+  private continueStroke(x: number, y: number, footprint: Array<[number, number]>): void {
     const t = this.trail;
     t.push([x, y]);
     // Pixel-perfect: a 1px pencil drops the elbow pixel of L-shaped steps.
@@ -1081,7 +1112,7 @@ export class Editor {
       }
       if (t.length > 3) t.splice(0, t.length - 3); // only the last three points matter
     }
-    this.stamp(x, y);
+    this.stamp(x, y, footprint);
   }
 
   /** Distinct in-bounds, unmasked destination indices of a 1px stamp at (x, y), with symmetry. */
@@ -1120,27 +1151,31 @@ export class Editor {
     return this.settings.mirrorX || this.settings.mirrorY;
   }
 
-  private stamp(cx: number, cy: number): void {
+  private stamp(cx: number, cy: number, footprint: Array<[number, number]>): void {
     const e = this.edit;
     if (!e) return;
     const color = this.tool === "eraser" ? TRANSPARENT : this.strokeColor;
-    const fp = this.footprint() ?? [[0, 0]];
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
-    for (const [dx, dy] of fp) {
-      for (const [x, y] of this.mirrored(cx + dx, cy + dy)) {
-        if (!e.buffer.inBounds(x, y) || this.selectionBlocks(x, y)) continue;
-        e.buffer.data[y * e.buffer.width + x] = color;
-        if (x < minX) minX = x;
-        if (y < minY) minY = y;
-        if (x > maxX) maxX = x;
-        if (y > maxY) maxY = y;
+    const plot = (x: number, y: number) => {
+      if (!e.buffer.inBounds(x, y) || this.selectionBlocks(x, y)) return;
+      e.buffer.data[y * e.buffer.width + x] = color;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    };
+    if (this.mirroring) {
+      for (const [dx, dy] of footprint) {
+        for (const [x, y] of this.mirrored(cx + dx, cy + dy)) plot(x, y);
       }
+    } else {
+      for (const [dx, dy] of footprint) plot(cx + dx, cy + dy);
     }
     if (maxX >= minX) e.touch({ x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 });
-    if (fp.length === 1) for (const j of this.destinations(cx, cy)) this.ink.set(j, (this.ink.get(j) ?? 0) + 1);
+    if (footprint.length === 1) for (const j of this.destinations(cx, cy)) this.ink.set(j, (this.ink.get(j) ?? 0) + 1);
   }
 
   private drawShape(x: number, y: number, p: PointerInput): void {

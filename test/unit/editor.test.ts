@@ -14,6 +14,26 @@ function setup(w = 16, h = 16) {
   return { ed, cel };
 }
 
+describe("Host clip playback", () => {
+  it("keeps occurrence order and takes current frame durations in a long clip", () => {
+    const { ed } = setup();
+    for (let i = 1; i < 64; i++) ed.doc.addFrame();
+    const last = ed.doc.frames.at(-1)!;
+    const duration = last.duration;
+    const occurrences = Object.freeze(Array.from({ length: 33 }, (_, i) =>
+      Object.freeze(i === 1 ? { frameId: last.id, duration: 40 } : { frameId: last.id })));
+    const clip = { key: "loop", name: "Loop", occurrences };
+    ed.setClips([clip]);
+    ed.setActiveClip(clip, 0);
+    ed.doc.setFrameDuration(last.id, 240);
+    expect(ed.playSequence()).toEqual(occurrences.map((o, i) =>
+      ({ frameId: last.id, occurrence: i, duration: o.duration ?? 240 })));
+    ed.doc.history.undo();
+    expect(ed.playSequence()[0]?.duration).toBe(duration);
+    expect(ed.playSequence()[1]?.duration).toBe(40);
+  });
+});
+
 describe("Editor tools", () => {
   it("pencil draws a continuous stroke as one undo step, keeping corners by default", () => {
     const { ed, cel } = setup();
@@ -38,6 +58,18 @@ describe("Editor tools", () => {
     expect(cel().get(1, 0)).toBe(0);
     expect(cel().get(0, 0)).toBe(red);
     expect(cel().get(1, 1)).toBe(red);
+  });
+
+  it("takes brush size changes at the next freehand input sample", () => {
+    const { ed, cel } = setup();
+    ed.pointerDown(P(2, 6));
+    ed.pointerMove(P(5, 6));
+    ed.updateSettings({ size: 3, shape: "square" });
+    ed.pointerMove(P(10, 6));
+    ed.pointerUp();
+    expect(cel().get(3, 7)).toBe(0);
+    expect(cel().get(5, 7)).toBe(red);
+    expect(cel().get(10, 7)).toBe(red);
   });
 
   it("right button paints with the secondary color; eraser clears", () => {

@@ -427,6 +427,21 @@ describe("fitPicture", () => {
     expect([...out.data.slice(0, 4)]).toEqual([0, 0, 0, 255]);
     expect([...out.data.slice(16, 20)]).toEqual([255, 255, 255, 255]);
   });
+
+  it.each([1, 4])("samples a detached result from an input offset by %i bytes", (offset) => {
+    const input = checker(1024, 512, 2);
+    const data = new Uint8ClampedArray(new ArrayBuffer(input.data.length + offset + 4), offset, input.data.length);
+    data.set(input.data);
+    data.set([7, 11, 13, 0], 0);
+    data.set([7, 11, 13, 0], 4);
+    data.set([7, 11, 13, 0], 1024 * 4);
+    data.set([7, 11, 13, 0], 1024 * 4 + 4);
+    const result = fitPicture({ ...input, data });
+    expect([result.width, result.height]).toEqual([512, 256]);
+    expect([...result.data.subarray(0, 8)]).toEqual([7, 11, 13, 0, 255, 255, 255, 255]);
+    result.data.fill(0);
+    expect([...data.subarray(0, 4)]).toEqual([7, 11, 13, 0]);
+  });
 });
 
 // ───────── captions ─────────

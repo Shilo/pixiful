@@ -3,46 +3,47 @@
 // metrics: rAF intervals, per-frame main-thread work, DOM writes. gap=<ms>: untimed idle before each
 // stroke (render caches released after a pause, such as the below-active composite, rebuild during it).
 import { setupHd, rafDrag } from "./_hd.mjs";
-import { coalescedMove, nextTask, untilPresented, workspace } from "./_editor.mjs";
+import { prepareMove, nextTask, untilPresented, workspace } from "./_editor.mjs";
 
 export const meta = { description: "HD pencil stroke, rAF-paced moves" };
 export async function setup(params, ctx) {
   await setupHd(import.meta.url, params, ctx, (s) => {
     s.el.setTool(params.tool === "shape" ? "shape" : "pencil");
     if (params.tool === "shape") workspace(s.el).editor.updateSettings({ shapeKind: "rect", shapeFilled: true });
-    s.el.setBrushSize(4);
+    s.el.setBrushSize(Number(params.size ?? 4));
   });
   ctx.state.gap = Number(params.gap ?? 0);
   ctx.state.shape = params.tool === "shape";
   ctx.state.shared = Number(params.shared);
   ctx.state.moves = Number(params.moves ?? (ctx.state.shape ? 12 : 120));
+  ctx.state.size = Number(params.size ?? 4);
   ctx.state.metric = params.metric;
-  ctx.state.dispatchMove = coalescedMove(Number(params.samples ?? 1));
+  ctx.state.prepareMove = prepareMove(Number(params.samples ?? 1));
 }
 export async function run(n, ctx) {
   const s = ctx.state;
   const ed = workspace(s.el).editor;
-  const readInterior = () => ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId).get(Math.floor(s.w / 2), Math.floor(s.h / 2));
+  const read = (x, y) => ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId).get(x, y);
   const out = { samples: [], metrics: { events: 0, interval: [], work: [], writes: [], down: [], up: [] } };
   for (let k = 0; k < n; k++) {
     s.el.setColor(k % 2 ? "#ff0044" : "#00cc66");
     if (s.gap) await new Promise((r) => setTimeout(r, s.gap));
     await nextTask();
-    const original = s.shape ? readInterior() : 0;
+    const path = s.shape
+      ? (i) => [s.w * (0.2 + 0.5 * i / s.moves), s.h * (0.2 + 0.4 * i / s.moves)]
+      : (i) => [Math.floor(s.w * (0.1 + 0.8 * i / s.moves)), Math.floor(s.h * (0.5 + 0.25 * Math.sin(i / 10 + k)))];
+    const check = s.shape ? [[s.w / 2, s.h / 2]] : [path(Math.ceil(s.moves / 2)), path(s.moves)];
+    if (!s.shape && s.size > 1) {
+      const [x, y] = path(s.moves);
+      check.push([x, y + Math.floor(s.size / 2)]);
+    }
+    const original = check.map(([x, y]) => read(x, y));
     const edits = ed.doc.history.size;
     // A sweep across the middle of the artwork with a wave, 1/160 of the width per move.
     const snapshot = s.shared ? ed.doc._sharedSnapshot({ committed: true }) : null;
     let r;
     try {
-      r = await rafDrag(s, s.shape ? {
-        moves: s.moves,
-        path: (i) => [s.w * (0.2 + 0.5 * i / s.moves), s.h * (0.2 + 0.4 * i / s.moves)],
-        dispatchMove: s.dispatchMove,
-      } : {
-        moves: s.moves,
-        path: (i) => [s.w * (0.1 + 0.8 * i / s.moves), s.h * (0.5 + 0.25 * Math.sin(i / 10 + k))],
-        dispatchMove: s.dispatchMove,
-      });
+      r = await rafDrag(s, { moves: s.moves, path, prepareMove: s.prepareMove });
     } finally {
       snapshot?._releaseShared();
     }
@@ -54,12 +55,16 @@ export async function run(n, ctx) {
     out.metrics.up.push(r.metrics.up);
     out.metrics.renderer = r.metrics.renderer;
     if (r.metrics.profile) (out.metrics.profile ??= []).push(r.metrics.profile);
-    if (ed.doc.history.size !== edits + 1 || (s.shape && readInterior() === original)) throw new Error("HD stroke did not change the cel");
+    if (ed.doc.history.size !== edits + 1 || check.some(([x, y]) => read(x, y) !== ed.primary)) {
+      throw new Error("HD stroke missed a landmark");
+    }
     // Warmup and every timed replay start with the same artwork. Painting the
     // warmup stroke again in the same color would measure a no-op.
     ed.undo();
     await untilPresented(s.el);
-    if (ed.doc.history.size !== edits || (s.shape && readInterior() !== original)) throw new Error("HD stroke reset did not restore the cel");
+    if (ed.doc.history.size !== edits || check.some(([x, y], i) => read(x, y) !== original[i])) {
+      throw new Error("HD stroke reset did not restore the cel");
+    }
   }
   return out;
 }

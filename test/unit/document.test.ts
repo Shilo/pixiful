@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PixelDocument, rgba, PATCH_TILE } from "../../src/core/index.js";
+import { PixelBuffer, PixelDocument, rgba, PATCH_TILE } from "../../src/core/index.js";
 
 const red = rgba(255, 0, 0);
 const half = rgba(0, 0, 255, 128);
@@ -171,6 +171,56 @@ describe("PixelDocument", () => {
     expect(new Uint32Array(d.readRect(layer, frame, rect, { committed: true }).buffer)).toEqual(expected);
     edit.cancel();
     expect(original.data).toEqual(new Uint32Array([half, red, 1, 2, red, half, 3, 4]));
+  });
+
+  it("copies full-width rows without exposing or normalizing packed storage", () => {
+    const d = new PixelDocument({ width: 2, height: 3 });
+    const layer = d.layers[0]!.id;
+    const frame = d.frames[0]!.id;
+    const data = d.cel(layer, frame).data;
+    data.set([0, red, 0x00abcdef, half, red, 0x0000ffff]);
+    const rows = { x: 0, y: 1, w: 2, h: 2 };
+    const result = d.readRect(layer, frame, rows);
+    expect(new Uint32Array(result.buffer)).toEqual(new Uint32Array([0x00abcdef, half, red, 0x0000ffff]));
+    result.fill(0);
+    expect(data).toEqual(new Uint32Array([0, red, 0x00abcdef, half, red, 0x0000ffff]));
+  });
+
+  it("pads reads that clip to fewer words than the requested byte count", () => {
+    const d = new PixelDocument({ width: 2, height: 1 });
+    const layer = d.layers[0]!.id, frame = d.frames[0]!.id;
+    d.cel(layer, frame).data.set([red, half]);
+    let width = 2;
+    const rect = { x: 0, y: 0, get w() { const w = width; width = 1; return w; }, h: 1 };
+    expect(new Uint32Array(d.readRect(layer, frame, rect).buffer)).toEqual(new Uint32Array([red, 0]));
+  });
+
+  it("copies the result of a replaced read method without exposing cel storage", () => {
+    const d = new PixelDocument({ width: 2, height: 1 });
+    const layer = d.layers[0]!.id, frame = d.frames[0]!.id;
+    const data = d.cel(layer, frame).data;
+    data.set([red, half]);
+    const read = PixelBuffer.prototype.read;
+    try {
+      PixelBuffer.prototype.read = function () { return this.data.subarray(1); };
+      const result = d.readRect(layer, frame, { x: 1, y: 0, w: 1, h: 1 });
+      expect(new Uint32Array(result.buffer)).toEqual(new Uint32Array([half]));
+      result.fill(0);
+      expect(data).toEqual(new Uint32Array([red, half]));
+    } finally {
+      PixelBuffer.prototype.read = read;
+    }
+  });
+
+  it("captures existing bytes when an overridden allocation check reports a fresh cel", () => {
+    const d = new PixelDocument({ width: 2, height: 1 });
+    const layer = d.layers[0]!.id, frame = d.frames[0]!.id;
+    d.cel(layer, frame).data.set([red, half]);
+    d.hasCel = () => false;
+    const edit = d.beginEdit(layer, frame, "Pencil");
+    edit.touch({ x: 0, y: 0, w: 1, h: 1 });
+    expect(edit.original[0]).toBe(red);
+    expect(edit.commit()).toBe(false);
   });
 
   it("batches multiple commands into one undo step", () => {
