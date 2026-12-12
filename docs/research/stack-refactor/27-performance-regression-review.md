@@ -10,13 +10,17 @@ December 12, 2026 · [Original historical comparison](26-historical-comparison.m
 
 **The package fits both original limits.** The browser can start drawing without downloading host controls or the styles for dialogs. A host that calls `getController()` still pays for those controls. The dialog code is prefetched in idle time.
 
-**Brush movement is faster on both devices.** With a 32 px brush over four full HD layers, Chromium handled a movement in 1.69 ms versus 4.08 ms. The Pixel took 1.76 ms versus 5.70 ms. On Windows, resolving hover styles after release brought the next frame task back near the December baseline. The Pixel's interval from the last move through that frame was 1.55 ms longer in the first Q run. See the release analysis below. No comparison here establishes a guaranteed frame rate.
+**Brush movement is faster on both devices.** With a 32 px brush over four full HD layers, Windows Chromium handled a movement in 3.37 ms versus 4.21 ms in the V run. The Pixel took 1.68 ms versus 5.56 ms. The size of the Windows gain varied. Firefox improved on every brush measure in the final engine check. The wait after release was sometimes longer in Windows WebKit and in a separate Windows Chromium test at quarter zoom. See the [release timing repeats](#release-timing-repeats). No comparison here establishes a guaranteed frame rate.
+
+**Moving a selection is much faster than in the November build.** With a masked selection, the time through placement fell from 68.52 to 4.04 ms on Windows Chromium and from 158.09 to 6.44 ms on the Pixel. The November build is tagged so the comparison can be repeated.
+
+**Hosts can replace large sets of animation clips faster.** With 256 clips of 31 positions referencing frames in document order, installation fell from 16.80 to 0.82 ms on Windows and from 39.45 to 1.35 ms on the Pixel. When all the clips pointed to the first four frames, the installation difference was inconclusive. This isolates the public API call between two December 12 builds. It excludes drawing the filmstrip.
 
 ## What was measured
 
 - **N** is [pre-optimizations](https://github.com/Shilo/pixiful/tree/pre-optimizations), the annotated tag on `c861684cb035e5a3b152572a849d66212309e3ce`. It precedes the November 30 Move and timeline work, December minification, and both GPU backends. Some earlier caching already existed.
 - **A** is the previously frozen December 6 editor `ca0823cd`. It is the parent of the first production optimization in the December campaign. Starting at the introduction of WebGL 2 would miss earlier work.
-- **B** is this PR before follow-up fixes, `d8ca61ab`. **G** is an intermediate local build with the input and startup changes before the final blending loop. **J** is `e2f65054`. **K** is `73b6367f`, which also skips a redundant layout when the unsaved dot changes. **M** is `d3e696eb` with the review fixes for clip validation and layout reuse. **P** is the local prototype applying a deferred style read to all input devices. **Q** is `b421aa92`, restricted to a fine pointer with hover. Letters are local to this report.
+- **B** is this PR before follow-up fixes, `d8ca61ab`. **G** is an intermediate local build with the input and startup changes before the final blending loop. **J** is `e2f65054`. **K** is `73b6367f`, which also skips a redundant layout when the unsaved dot changes. **M** is `d3e696eb` with the review fixes for clip validation and layout reuse. **P** is the local prototype applying a deferred style read to all input devices. **Q** is `b421aa92`, restricted to a fine primary pointer with hover. **R** is `92f0ee21`, which uses the pointer that started the stroke and restores clip validation order. Letters are local to this report.
 - Same Windows machine, Pixel 8 Pro and [harness and statistical method](26-historical-comparison.md#how-to-read-the-measurements) as the first comparison. Windows ran headed with native foreground checks. Android Chrome ran on the phone via USB with page focus checks. No timed run overlapped another on the same device. The phone reported both normal and light thermal status during the campaign. Clock speed varied. Compare within a row only.
 - In the tables, **before** and **candidate** are median / p95 milliseconds. The ratio divides the candidate by the first baseline, with a round-clustered 95% bootstrap interval. The next column is the adjusted Mann–Whitney p value. The last numeric column gives the duplicate baseline median and its adjusted p. Holm adjustment is within each run and metric. A win requires p below .05, an interval wholly below one and no split between the controls. A split calls for a repeat. Unclear results do not establish equality. Small runs give imprecise tails.
 - A step or visibility change ends after the new artwork is presented by the editor. The gap is the longest observed interval between tasks during that change. Brush move and release measure synchronous dispatch. The frame task includes the wait for the next animation frame and task. None measures physical display latency. The brush harness verifies landmarks, exact whole-cel digests across builds, one history entry and exact undo.
@@ -43,9 +47,32 @@ December 12, 2026 · [Original historical comparison](26-historical-comparison.m
 | Pixel | Masked Move (K vs Nov) | 156.52 / 184.7 | 6.35 / 16.5 | 0.041 [0.04, 0.043] | 0.004 | 155.95 / 1.000 | faster |
 | Pixel | Release to frame task (K vs Nov) | 18.71 / 22.33 | 19.13 / 20.55 | 1.02 [0.934, 1.09] | 0.713 | 19.22 / 0.494 | unclear |
 
+### R against the same tag
+
+The November build and R used identical geometry and one sample per move at 0.25 zoom. In this run the time from the last desktop move through the frame task fell from the earlier candidate's 41.6 ms to 35.89 ms across separate runs. It was still 1.48 ms slower than the tagged build within the new run. The gap on the Pixel was inconclusive. This is a different brush workload from the four-sample December comparison.
+
+| Device | Workflow | November | R | Ratio [95% CI] | p | Control / p | Result |
+|---|---|---:|---:|---:|---:|---:|---|
+| Chromium | Brush release (R vs Nov) | 3.02 / 3.61 | 1.74 / 2.55 | 0.575 [0.315, 0.733] | <.001 | 2.85 / 0.665 | faster |
+| Chromium | Cold library (R vs Nov) | 527.15 / 551.8 | 380.3 / 384.65 | 0.721 [0.698, 0.732] | 0.004 | 532.96 / 0.798 | faster |
+| Chromium | HD brush move (R vs Nov) | 5.55 / 9.19 | 3.05 / 5.03 | 0.55 [0.392, 0.667] | <.001 | 5.34 / 0.214 | faster |
+| Chromium | HD rapid step (R vs Nov) | 102.96 / 136.12 | 24.42 / 42.77 | 0.237 [0.217, 0.306] | 0.002 | 104.45 / 0.875 | faster |
+| Chromium | HD rapid step gap (R vs Nov) | 102.95 / 136.1 | 17.94 / 26.35 | 0.174 [0.162, 0.179] | <.001 | 104.44 / 0.875 | faster |
+| Chromium | Last move to frame task (R vs Nov) | 34.41 / 35.65 | 35.89 / 37.31 | 1.04 [1.01, 1.07] | 0.013 | 34.48 / 0.885 | slower |
+| Chromium | Masked Move (R vs Nov) | 68.52 / 79.49 | 4.04 / 7.49 | 0.059 [0.049, 0.064] | 0.004 | 67.88 / 0.201 | faster |
+| Chromium | Release to frame task (R vs Nov) | 17.63 / 18.8 | 18.76 / 20.46 | 1.06 [0.998, 1.12] | 0.035 | 17.79 / 0.436 | unclear |
+| Pixel | Brush release (R vs Nov) | 3.13 / 4.59 | 3.15 / 3.95 | 1.01 [0.774, 1.37] | 0.977 | 2.74 / 0.436 | unclear |
+| Pixel | Cold library (R vs Nov) | 637.47 / 682.35 | 538.45 / 551.81 | 0.845 [0.774, 0.859] | 0.004 | 652.5 / 0.523 | faster |
+| Pixel | HD brush move (R vs Nov) | 7.37 / 10.88 | 2.12 / 6.39 | 0.288 [0.265, 0.313] | <.001 | 6.93 / 0.470 | faster |
+| Pixel | HD rapid step (R vs Nov) | 82.36 / 106.99 | 47.95 / 85.63 | 0.582 [0.55, 0.663] | 0.004 | 85.38 / 0.875 | faster |
+| Pixel | HD rapid step gap (R vs Nov) | 82.3 / 106.83 | 18.42 / 30.16 | 0.224 [0.206, 0.251] | <.001 | 85.22 / 0.875 | faster |
+| Pixel | Last move to frame task (R vs Nov) | 37.75 / 42.44 | 35.69 / 37.44 | 0.945 [0.893, 1.02] | 0.237 | 35.2 / 0.126 | unclear |
+| Pixel | Masked Move (R vs Nov) | 158.09 / 191.71 | 6.44 / 14.3 | 0.041 [0.039, 0.042] | 0.004 | 157.16 / 0.201 | faster |
+| Pixel | Release to frame task (R vs Nov) | 20.67 / 24.93 | 18.64 / 20.67 | 0.902 [0.818, 1.03] | 0.175 | 18.19 / 0.069 | unclear |
+
 ## Compared with the December 6 baseline
 
-The same workload can appear several times. The letter identifies the exact candidate for each run. The J desktop step and Pixel brush movement controls split, so use the fresh K runs for the step and Q runs for the brush. A gap row shows the median and p95 of each trial's longest gap. Clip timings include the task following the call or keypress. The clip contains 128 source frames and repeats them after the first pass.
+The same workload can appear several times. The letter identifies the exact candidate for each run. The J desktop step and Pixel brush movement controls split, so use the fresh K runs for the step and the [final R comparisons](#after-the-second-review) for the brush and clips. A gap row shows the median and p95 of each trial's longest gap. Clip timings include the task following the call or keypress. The clip contains 128 source frames and repeats them after the first pass.
 
 ### Windows Chromium
 
@@ -194,26 +221,196 @@ The Q repeat on Windows reduced release to frame task from 24.63 ms for M to 18.
 
 On the Pixel, Q took 36.70 ms from the last move versus 35.15 ms for A. A second 14-round A/M/Q/A run with seed 1937 gave 35.48 versus 35.24 ms, ratio 1.01 [0.989, 1.07], p = .206. The repeat did show a slower release-to-frame task, 18.10 versus 17.11 ms, ratio 1.06 [1.01, 1.11], p = .018. Its duplicate A was 17.06 ms, p = .597. Synchronous release was 3.02 versus 3.21 ms, p = .696. These windows overlap and the signals differ between runs. A small end-of-stroke delay remains possible. The repeat used the phone while the desktop ran functional tests. Only one phone benchmark ran at a time.
 
+**Isolating the change on the phone.** The Pixel's primary pointer is coarse. Q checks a media query but leaves the timer off. Comparing Q with M within the same trials isolates this change. Comparing Q with A also includes six days of other changes. The two direct runs disagree on the direction of the longer interval. Neither isolates a reliable slowdown from Q.
+
+| Pixel, M → Q | First run, ms | Ratio [95% CI] | Adjusted p | Repeat, ms | Ratio [95% CI] | Adjusted p |
+|---|---:|---:|---:|---:|---:|---:|
+| Release to frame task | 17.68 → 17.88 | 1.01 [0.972, 1.09] | .473 | 17.75 → 18.10 | 1.02 [0.950, 1.06] | 1.000 |
+| Last move to frame task | 35.43 → 36.70 | 1.04 [1.01, 1.08] | .070 | 36.26 → 35.48 | 0.979 [0.946, 1.04] | .791 |
+
+R removes the per-release media query and schedules the style read only after a mouse stroke. Pen and finger input use ordinary browser scheduling, including on machines with a mouse attached.
+
+A separate six-round diagnostic on the Pixel timed a forced style read at the start of the frame, before the editor's draw. The read took 0.08–0.19 ms in the two A arms, 0.17–0.34 ms in M and 0.13–0.31 ms in Q. All 24 pages reported a coarse or non-hovering primary pointer. The phone did not reproduce the multi-millisecond Windows style stall. Q's workspace render took 5.19–14.60 ms, compared with 3.90–6.73 ms across the A arms. These instrumented ranges include other work in the render. They do not identify one cause for the difference in frame timing.
+
+The narrow-screen render checks the editor width before deciding whether to show Layers. In a ten-round Pixel diagnostic with R, setting `drawerTouched` after setup bypassed that check while keeping the panel closed. This made release to frame task **slower**, from 18.99 to 27.24 ms, ratio 1.43 [1.27, 1.53], adjusted p < .001. The other unmodified arm took 18.16 ms, p = .186. Last move to frame task rose from 37.14 to 44.40 ms, p < .001, with no clear dispatch improvement. Moving the pending work into the frame is a plausible explanation. The diagnostic used seed 2087 and the usual pencil workload and warmup. The shipped code keeps the width check.
+
+### After the second review
+
+Both devices stepped through and replaced hosted clips faster after restoring validation order. On Windows, the direct M to R comparison reduced the time from release to the next frame task from 24.69 to 18.35 ms, ratio 0.743 [0.691, 0.917], adjusted p < .001. From the last move it fell from 41.99 to 35.85 ms, ratio 0.854 [0.794, 0.950], p = .001. The Pixel showed no clear difference between M and R for either timing. Its two A controls differed on synchronous release, so a separate run checks that result below.
+
+| Browser | Workload | A median / p95 | R median / p95 | Ratio [95% CI] | Adjusted p | Control / p | Result |
+|---|---|---:|---:|---:|---:|---:|---|
+| Chromium | Brush release (R) | 1.9 / 4.09 | 1.24 / 2.59 | 0.649 [0.381, 1.35] | 0.157 | 2.38 / 0.237 | unclear |
+| Chromium | HD brush move (R) | 3.29 / 8.85 | 2.03 / 3.79 | 0.617 [0.313, 1.08] | 0.139 | 3.23 / 0.931 | unclear |
+| Chromium | Last move to frame task (R) | 34.59 / 36.45 | 35.85 / 37.05 | 1.04 [0.989, 1.05] | 0.470 | 35.28 / 0.237 | unclear |
+| Chromium | Release to frame task (R) | 17.69 / 19.82 | 18.35 / 19.58 | 1.04 [0.971, 1.07] | 0.977 | 17.88 / 0.312 | unclear |
+| Chromium | Replace clip (R) | 8.04 / 16.55 | 2.96 / 4.38 | 0.369 [0.26, 0.456] | 0.009 | 7.99 / 0.499 | faster |
+| Chromium | Step clip (R) | 2.93 / 6.49 | 0.585 / 1.53 | 0.2 [0.158, 0.202] | 0.009 | 3.07 / 0.654 | faster |
+| Pixel | Brush release (R) | 2.75 / 4.12 | 3 / 4.78 | 1.09 [0.915, 1.39] | 0.175 | 3.41 / 0.006 | control split |
+| Pixel | HD brush move (R) | 5.53 / 8.21 | 1.69 / 4.39 | 0.306 [0.289, 0.319] | <.001 | 5.62 / 0.885 | faster |
+| Pixel | Last move to frame task (R) | 35.16 / 37.43 | 35.19 / 36.31 | 1 [0.965, 1.02] | 0.885 | 35.64 / 0.470 | unclear |
+| Pixel | Release to frame task (R) | 17.83 / 19.87 | 17.64 / 18.53 | 0.99 [0.92, 1.03] | 0.285 | 17.58 / 0.544 | unclear |
+| Pixel | Replace clip (R) | 29.61 / 45.05 | 8.24 / 13.04 | 0.278 [0.253, 0.416] | 0.009 | 29.12 / 1.000 | faster |
+| Pixel | Step clip (R) | 10.74 / 37.43 | 1.69 / 6.42 | 0.157 [0.151, 0.229] | 0.009 | 11.59 / 0.193 | faster |
+
+### Release timing repeats
+
+**V** is the first cross-clip frame index, `453ef1df`. Its production change affects host clips. These brush runs check the combined build. The A/R/A repeat on the Pixel resolved the control split, with no conclusive change in synchronous release. On Windows Firefox all four measurements improved. Windows WebKit processed moves faster, but the wait measured from release was 16.40 ms longer. The last move to frame task changed by less than 1 ms and was inconclusive.
+
+| Browser | Workload | December 6 | Candidate | Ratio [95% CI] | Adjusted p | Control / p | Result |
+|---|---|---:|---:|---:|---:|---:|---|
+| Chromium | Brush release (V) | 2.93 / 4.77 | 2.09 / 2.62 | 0.713 [0.213, 1.02] | 0.014 | 3.05 / 0.840 | unclear |
+| Chromium | HD brush move (V) | 4.21 / 9.19 | 3.37 / 3.82 | 0.8 [0.654, 0.885] | 0.033 | 4.8 / 0.194 | faster |
+| Chromium | Last move to frame task (V) | 35.81 / 37.64 | 36.42 / 37.15 | 1.02 [0.969, 1.05] | 1.000 | 35.93 / 0.795 | unclear |
+| Chromium | Release to frame task (V) | 18.44 / 20.94 | 18.79 / 19.81 | 1.02 [0.908, 1.05] | 0.624 | 18.94 / 0.977 | unclear |
+| Firefox | Brush release (R) | 0.76 / 1.19 | 0.62 / 0.992 | 0.816 [0.5, 0.943] | 0.005 | 0.76 / 0.929 | faster |
+| Firefox | HD brush move (R) | 4.52 / 7.8 | 2.6 / 5.25 | 0.575 [0.52, 0.616] | <.001 | 4.53 / 0.691 | faster |
+| Firefox | Last move to frame task (R) | 38.36 / 39.32 | 35.32 / 37.68 | 0.921 [0.889, 0.97] | 0.001 | 38.9 / 0.691 | faster |
+| Firefox | Release to frame task (R) | 21.38 / 22.64 | 18.58 / 20.99 | 0.869 [0.81, 0.957] | 0.001 | 21.68 / 0.930 | faster |
+| Pixel | Brush release (R repeat) | 3.28 / 4.69 | 3.59 / 5.09 | 1.09 [0.647, 1.5] | 0.662 | 3.07 / 0.597 | unclear |
+| Pixel | Brush release (V) | 3.27 / 4.89 | 3.1 / 5.26 | 0.949 [0.775, 1.37] | 0.977 | 2.96 / 0.507 | unclear |
+| Pixel | HD brush move (R repeat) | 5.41 / 8.14 | 1.75 / 4.78 | 0.323 [0.299, 0.353] | <.001 | 5.48 / 0.566 | faster |
+| Pixel | HD brush move (V) | 5.56 / 8.14 | 1.68 / 4.9 | 0.302 [0.286, 0.314] | <.001 | 5.59 / 0.751 | faster |
+| Pixel | Last move to frame task (R repeat) | 34.97 / 39.1 | 35.77 / 37.65 | 1.02 [0.977, 1.06] | 0.113 | 34.92 / 1.000 | unclear |
+| Pixel | Last move to frame task (V) | 34.96 / 38.72 | 36.2 / 38.5 | 1.04 [1.01, 1.06] | 0.069 | 35.15 / 0.564 | unclear |
+| Pixel | Release to frame task (R repeat) | 17.36 / 21.05 | 17.67 / 19.35 | 1.02 [0.96, 1.05] | 0.476 | 17.73 / 1.000 | unclear |
+| Pixel | Release to frame task (V) | 17.26 / 20.8 | 17.95 / 19.28 | 1.04 [1.01, 1.07] | 0.065 | 17.6 / 0.419 | unclear |
+| WebKit | Brush release (R) | 1.78 / 2.3 | 2.9 / 5.88 | 1.63 [0.613, 5.98] | 0.070 | 1.92 / 0.251 | unclear |
+| WebKit | HD brush move (R) | 2.94 / 7.14 | 0.96 / 3.27 | 0.327 [0.311, 0.336] | <.001 | 2.98 / 0.353 | faster |
+| WebKit | Last move to frame task (R) | 107.44 / 131.3 | 108.32 / 133.87 | 1.01 [0.855, 1.16] | 0.659 | 106.72 / 0.480 | unclear |
+| WebKit | Release to frame task (R) | 30.78 / 45.51 | 47.18 / 63.23 | 1.53 [1.01, 2.06] | 0.017 | 30.82 / 0.895 | slower |
+
+The [drag driver](../../../bench/browser/variants/ui/_hd.mjs) normally lets the last move draw before dispatching release. On WebKit the median wait **before** dispatch was 76.08 ms in A and 61.52 ms in R. This changes where the release stopwatch starts. During the stroke the median interval fell from 32.10 to 30.72 ms. These intervals are still long for a drawing app.
+
+On Windows Chromium, the comparison with November reproduced the longer last frame. The wait before dispatch was similar, 16.70 and 17.01 ms. The median time doing work during the stroke fell from 5.92 to 4.45 ms, p = .002. The interval was 16.69 versus 16.68 ms. The release penalty is specific to the end of the stroke in this workload.
+
+| Browser | Workload | November | V | Ratio [95% CI] | Adjusted p | Control / p | Result |
+|---|---|---:|---:|---:|---:|---:|---|
+| Chromium | Brush release (V vs Nov) | 3.12 / 4.2 | 2.5 / 2.58 | 0.801 [0.658, 0.924] | 0.003 | 3.54 / 0.312 | faster |
+| Chromium | HD brush move (V vs Nov) | 5.54 / 10.94 | 3.92 / 5.09 | 0.708 [0.639, 0.789] | 0.005 | 5.79 / 0.535 | faster |
+| Chromium | Last move to frame task (V vs Nov) | 34.62 / 37.6 | 37.42 / 37.73 | 1.08 [1.07, 1.09] | 0.001 | 34.59 / 0.872 | slower |
+| Chromium | Release to frame task (V vs Nov) | 17.91 / 20.75 | 20.37 / 20.74 | 1.14 [1.12, 1.16] | 0.003 | 17.8 / 0.696 | slower |
+
+### Does switching the renderer address the delay?
+
+On Windows Chromium the quarter-zoom test ran the November tag, Y forced to Canvas 2D, Y with automatic WebGL 2, then a second copy of November. Each arm ran 12 rounds with one warmup and one measured stroke, seed 2539. The renderer recorded in every modern run matched its requested mode.
+
+| Median ms | November | Canvas 2D | WebGL 2 | November control |
+|---|---:|---:|---:|---:|
+| Move dispatch | 5.20 | 3.94 | 3.51 | 4.85 |
+| Work during the stroke | 5.55 | 4.36 | 3.82 | 5.27 |
+| Interval during the stroke | 16.67 | 16.68 | 16.67 | 16.68 |
+| Release dispatch | 2.93 | 2.32 | 2.46 | 3.04 |
+| Release to frame task | 17.71 | 19.62 | 18.64 | 17.91 |
+| Last move to frame task | 34.50 | 36.65 | 35.53 | 34.63 |
+
+Against November, the automatic path's last interval increased by 1.03 ms, ratio 1.03 [1.01, 1.06], adjusted p = .010. The direct comparison of WebGL 2 to Canvas 2D on Y was inconclusive, ratio 0.969 [0.939, 1.05], p = .682. Falling back to Canvas 2D would not resolve this result. Automatic selection stays unchanged.
+
+To isolate the draw, a separate ten-round diagnostic postponed the viewport draw from pointer-up until immediately after the timing window, then drew and checked the result. This is an artificial diagnostic, never a shipping path. The median last interval changed from 36.74 to 36.15 ms, ratio 0.984 [0.964, 1.02], adjusted p = .051. The two November controls took 34.46 and 34.74 ms. Even moving the entire draw outside the window left a gap. This test used seed 2543 with the same four-arm layout, replacing the middle pair with normal Y and delayed-draw Y. The remaining cost has not been isolated.
+
+### What happens if the pointer lifts sooner?
+
+In this diagnostic the driver dispatched release in the task immediately after the last movement, before waiting an extra animation frame. The earlier release did not reproduce a clear delay in either engine. This does not invalidate the slower results with the original timing. On WebKit in particular, the wide intervals and differing control medians limit the conclusion. The result depends on when the user lifts the pointer relative to drawing and the next refresh.
+
+| Browser and reference | Workflow | Reference | V | Ratio [95% CI] | Adjusted p | Control / p | Result |
+|---|---|---:|---:|---:|---:|---:|---|
+| Chromium vs November | Brush release (V) | 2.23 / 3.92 | 2 / 2.71 | 0.897 [0.696, 1.34] | 0.646 | 2.41 / 0.743 | unclear |
+| Chromium vs November | HD brush move (V) | 5.28 / 10.15 | 3.99 / 5.11 | 0.757 [0.674, 0.953] | 0.043 | 5.56 / 0.358 | faster |
+| Chromium vs November | Last move to frame task (V) | 19.01 / 29.65 | 18.49 / 19.92 | 0.973 [0.837, 1.08] | 0.896 | 19.79 / 0.555 | unclear |
+| Chromium vs November | Release to frame task (V) | 12.25 / 18.02 | 12.39 / 14.54 | 1.01 [0.892, 1.25] | 1.000 | 13.32 / 0.325 | unclear |
+| WebKit vs December 6 | Brush release (V) | 0.9 / 0.956 | 2.3 / 3.27 | 2.56 [0.864, 3.62] | 0.051 | 0.94 / 0.423 | unclear |
+| WebKit vs December 6 | HD brush move (V) | 3.39 / 11.6 | 1.01 / 3.97 | 0.298 [0.281, 0.337] | <.001 | 3.42 / 0.508 | faster |
+| WebKit vs December 6 | Last move to frame task (V) | 78.68 / 79.75 | 62.84 / 108.78 | 0.799 [0.782, 1.38] | 0.331 | 78.88 / 0.536 | unclear |
+| WebKit vs December 6 | Release to frame task (V) | 32.3 / 47.79 | 31.74 / 63.03 | 0.983 [0.653, 1.95] | 0.216 | 47.06 / 0.377 | unclear |
+
+The diagnostic used seed 2489, one warmup and one timed stroke per round. Chromium ran 11 rounds with the November parameters and WebKit ran nine with the December parameters. To reproduce it in a disposable copy of `rafDrag`, omit the final extra animation frame. Resolve the movement promise in the last move's `nextTask()` callback after recording its work and writes. Keep the original release path, including the presentation wait, pixel checks and undo. The normal benchmark retains the extra frame.
+
+### Collections of short clips
+
+A host can install many small clips in one call. R checked each clip's length separately and could search the frame list thousands of times. V built an index after 31 lookups across the collection. With 256 clips of 31 positions on 1,024 frames, V reduced installation from 32.52 to 0.94 ms on Windows Chromium and from 73.50 to 1.60 ms on the Pixel. The Windows controls for the separate validity scan differed by 0.17 ms, p = .029. A nine-round repeat gave 32.04 to 0.395 ms, p < .001, with a 32.33 ms control, p = .185.
+
+That change also delayed indexing a single long clip. At 1,024 positions, installation rose from 0.100 to 0.225 ms on Windows and 0.230 to 0.505 ms on the Pixel. Both differences were significant. **Y** (`4984919f`) uses the minimum number of positions already known from the array lengths. Every clip must have at least one position. This avoids reading later host getters to count the rest. The [host validation](../../../src/host/controller.ts) and [structural check](../../../src/editor/editor.ts) share a lookup scoped to one call. Neither retains the index across edits.
+
+In the table, **install** is the synchronous public `setClips` call. **Check** isolates the internal frame-validity scan after installation, with all frames present. It excludes structural mutation, removal, layout and redraw. Every run verifies that all positions retain their frame IDs. The unit test separately removes a frame that is both an alternate and a primary. **These fixtures reference the last 64 frames**, close to the worst placement for a search from the beginning. The next section checks other placements.
+
+| Browser | Clips × positions | R median / p95 | Y median / p95 | Ratio [95% CI] | Adjusted p | Control / p | Result |
+|---|---|---:|---:|---:|---:|---:|---|
+| Chromium | Check 1 × 1024 (Y) | 4.12 / 4.4 | 0.175 / 0.29 | 0.043 [0.041, 0.043] | 0.002 | 4.13 / 0.159 | faster |
+| Chromium | Check 1 × 8 (Y) | 0.04 / 0.05 | 0.035 / 0.06 | 0.875 [0.875, 1.07] | 0.841 | 0.035 / 0.116 | unclear |
+| Chromium | Check 256 × 31 (Y) | 32.19 / 33.61 | 0.475 / 0.49 | 0.015 [0.014, 0.015] | 0.002 | 31.84 / 0.160 | faster |
+| Chromium | Install 1 × 1024 (Y) | 0.098 / 0.265 | 0.095 / 0.275 | 0.974 [0.905, 1] | 0.705 | 0.1 / 1.000 | unclear |
+| Chromium | Install 1 × 8 (Y) | 0.055 / 0.125 | 0.055 / 0.135 | 1 [0.909, 1.1] | 1.000 | 0.055 / 1.000 | unclear |
+| Chromium | Install 256 × 31 (Y) | 32.64 / 34.38 | 0.755 / 0.806 | 0.023 [0.022, 0.025] | 0.004 | 32.75 / 0.701 | faster |
+| Pixel | Check 1 × 1024 (Y) | 9.12 / 9.33 | 0.36 / 0.453 | 0.039 [0.039, 0.041] | 0.002 | 9.14 / 0.701 | faster |
+| Pixel | Check 1 × 8 (Y) | 0.085 / 0.095 | 0.085 / 0.1 | 1 [0.882, 1.19] | 0.797 | 0.085 / 0.366 | unclear |
+| Pixel | Check 256 × 31 (Y) | 72.53 / 75.43 | 1.06 / 1.72 | 0.015 [0.013, 0.023] | 0.002 | 72.39 / 0.798 | faster |
+| Pixel | Install 1 × 1024 (Y) | 0.217 / 0.366 | 0.217 / 0.417 | 1 [0.913, 1.07] | 1.000 | 0.22 / 1.000 | unclear |
+| Pixel | Install 1 × 8 (Y) | 0.13 / 0.239 | 0.125 / 0.323 | 0.962 [0.814, 1.11] | 1.000 | 0.13 / 1.000 | unclear |
+| Pixel | Install 256 × 31 (Y) | 75.2 / 80.91 | 1.83 / 5.32 | 0.024 [0.016, 0.035] | 0.004 | 76.3 / 1.000 | faster |
+
+### Frame position matters
+
+The fourth review challenged the placement of the frames in the benchmark. With references distributed in order across the document, Y installed 256 clips in 0.815 ms versus 16.73 ms on Windows and 1.52 ms versus 39.47 ms on the Pixel. The improvement was smaller than for the last 64 frames. With all 256 clips pointing at just the first four frames, installation was inconclusive on both devices. One Windows ordered-scan control differed from the other by 0.11 ms, so the final runs below include new controls.
+
+With only **four clips of eight positions** referencing the first four frames, constructing a full index in Y increased installation from 0.022 to 0.045 ms on Windows and from 0.063 to 0.202 ms on the Pixel, both p = .004. The final build (`e885eea2`) indexes only as far as the furthest reference. On a miss the search resumes at the first frame it has not visited. A new test failed on Y because validation read the last frame of the document even though all four clips used only the beginning. All 20 clip tests passed after this change.
+
+The final checks compare `92f0ee21` and `e885eea2` on the same 1,024-frame document. **Ordered** cycles through every frame in order. **Front** cycles through the first four. **Late** uses the last 64. Each comparison uses two independent runs of the earlier build as controls. The front-only regression no longer appeared. Very small measurements approach the browser timer's resolution.
+
+| Browser | Clips × positions | R median / p95 | Final median / p95 | Ratio [95% CI] | Adjusted p | Control / p | Result |
+|---|---|---:|---:|---:|---:|---:|---|
+| Chromium | Check 1 × 1024 late | 4.12 / 4.68 | 0.17 / 0.31 | 0.041 [0.041, 0.043] | 0.002 | 4.13 / 0.898 | faster |
+| Chromium | Check 1 × 8 late | 0.035 / 0.055 | 0.035 / 0.055 | 1 [1, 1] | 0.722 | 0.035 / 0.180 | unclear |
+| Chromium | Check 256 × 31 front | 0.365 / 0.379 | 0.28 / 0.29 | 0.767 [0.74, 0.795] | 0.002 | 0.36 / 0.562 | faster |
+| Chromium | Check 256 × 31 late | 32.09 / 32.54 | 0.47 / 0.483 | 0.015 [0.014, 0.015] | 0.002 | 31.8 / 0.199 | faster |
+| Chromium | Check 256 × 31 ordered | 16.24 / 16.32 | 0.35 / 0.354 | 0.022 [0.021, 0.022] | 0.002 | 16.21 / 0.798 | faster |
+| Chromium | Check 4 × 8 front | 0.005 / 0.005 | 0.005 / 0.01 | 1 [1, 2] | 0.523 | 0.005 / 0.891 | unclear |
+| Chromium | Install 1 × 1024 late | 0.1 / 0.25 | 0.1 / 0.27 | 1 [0.95, 1.05] | 1.000 | 0.098 / 1.000 | unclear |
+| Chromium | Install 1 × 8 late | 0.055 / 0.139 | 0.055 / 0.135 | 1 [1, 1.1] | 1.000 | 0.05 / 0.711 | unclear |
+| Chromium | Install 256 × 31 front | 0.82 / 1 | 0.785 / 0.792 | 0.957 [0.935, 1] | 0.765 | 0.795 / 1.000 | unclear |
+| Chromium | Install 256 × 31 late | 32.48 / 32.93 | 0.775 / 0.811 | 0.024 [0.023, 0.024] | 0.013 | 32.49 / 1.000 | faster |
+| Chromium | Install 256 × 31 ordered | 16.8 / 16.88 | 0.82 / 0.832 | 0.049 [0.048, 0.049] | 0.013 | 16.82 / 1.000 | faster |
+| Chromium | Install 4 × 8 front | 0.02 / 0.08 | 0.02 / 0.09 | 1 [0.8, 1.25] | 1.000 | 0.02 / 1.000 | unclear |
+| Pixel | Check 1 × 1024 late | 9.14 / 9.37 | 0.35 / 0.394 | 0.038 [0.038, 0.039] | 0.002 | 9.09 / 0.074 | faster |
+| Pixel | Check 1 × 8 late | 0.098 / 0.165 | 0.107 / 0.19 | 1.1 [0.621, 1.94] | 0.249 | 0.09 / 0.798 | unclear |
+| Pixel | Check 256 × 31 front | 1.11 / 2.36 | 0.745 / 1.19 | 0.671 [0.46, 0.876] | 0.084 | 0.99 / 0.898 | unclear |
+| Pixel | Check 256 × 31 late | 73.11 / 76.58 | 1.07 / 1.19 | 0.015 [0.014, 0.016] | 0.002 | 72.48 / 0.074 | faster |
+| Pixel | Check 256 × 31 ordered | 36.13 / 36.43 | 0.855 / 1.01 | 0.024 [0.022, 0.025] | 0.002 | 37.48 / 0.160 | faster |
+| Pixel | Check 4 × 8 front | 0.008 / 0.02 | 0.01 / 0.02 | 1.33 [1, 2] | 0.286 | 0.005 / 0.793 | unclear |
+| Pixel | Install 1 × 1024 late | 0.225 / 0.314 | 0.2 / 0.324 | 0.889 [0.867, 0.967] | 0.217 | 0.23 / 0.912 | unclear |
+| Pixel | Install 1 × 8 late | 0.185 / 0.324 | 0.213 / 0.409 | 1.15 [0.698, 1.81] | 1.000 | 0.135 / 1.000 | unclear |
+| Pixel | Install 256 × 31 front | 2.22 / 7.07 | 1.37 / 2.65 | 0.617 [0.2, 1.18] | 0.501 | 3.23 / 0.750 | unclear |
+| Pixel | Install 256 × 31 late | 76.41 / 83.62 | 1.48 / 5.84 | 0.019 [0.017, 0.022] | 0.013 | 76.07 / 0.750 | faster |
+| Pixel | Install 256 × 31 ordered | 39.45 / 40.2 | 1.35 / 1.47 | 0.034 [0.034, 0.035] | 0.013 | 37.43 / 0.750 | faster |
+| Pixel | Install 4 × 8 front | 0.055 / 0.135 | 0.06 / 0.18 | 1.09 [0.818, 1.45] | 1.000 | 0.058 / 0.500 | unclear |
+
 ## Download cost
 
 Gzip bytes per file, summed for each graph. The limits are unchanged.
 
-| What loads | B | Q | Target |
+| What loads | B | Final | Target |
 |---|---:|---:|---:|
-| Library loader | 2,911 | 2,915 | 3,072 |
-| Editor chunk | 123,510 | 119,371 | 119,808 |
-| First interaction, three files | 148,751 | 144,782 | 145,408 |
-| Controller chunk for hosts | 9,202 | 12,757 | — |
-| Idle dialogs | 10,404 | 12,748 | — |
-| Standalone startup JavaScript | 160,896 | 156,778 | — |
+| Library loader | 2,911 | 2,914 | 3,072 |
+| Editor chunk | 123,510 | 119,494 | 119,808 |
+| First interaction, three files | 148,751 | 144,904 | 145,408 |
+| Controller chunk for hosts | 9,202 | 12,859 | — |
+| Idle dialogs | 10,404 | 12,747 | — |
+| Standalone startup JavaScript | 160,896 | 156,900 | — |
 
-The standalone startup graph fell from six scripts to five. For a host that loads the controller and the idle dialogs, the three disjoint library groups total 168,357 bytes in B and 170,287 in Q, an increase of 1,930 bytes. The initial library graph is still larger than A's 106,197 bytes. The build guard checks that both optional groups stay outside it. The nine public entry points retain their runtime export names.
+The standalone startup graph fell from six scripts to five. For a host that loads the controller and the idle dialogs, the three disjoint library groups total 168,357 bytes in B and 170,510 in the final build, an increase of 2,153 bytes. The initial library graph is still larger than A's 106,197 bytes. The build guard checks that both optional groups stay outside it. The nine public entry points retain their runtime export names.
 
 ## Verification and limits
 
+- The follow-up data audit covered 2,875 measured page runs, including 1,270 on the USB Pixel. All passed focus and page-error checks, with zero misses across 111,451 sampled Windows foreground checks. All 1,280 whole-cel SHA-256 observations agreed within their respective comparisons. The counts include controls and diagnostic arms. They are not independent users or sessions.
+- The final code passed TypeScript, locale checks, both production builds, strict size checks, 1,548 unit tests with 17 skipped and 24 independent review probes. The probes include 400 randomized comparisons with linear validation and pruning near both indexing thresholds, plus grouped edits and getters that change the document. The final three-browser host and PixelDoll rerun passed 109 tests with two skipped. All 24 clean-install tests passed. Both devices passed the host, mixed-pointer and WebGL 2 recovery journeys. No public entry point changed its runtime exports.
+- Y passed TypeScript, locale checks, both production builds, strict size checks, 1,547 unit tests with 17 skipped, 109 host and PixelDoll browser tests with two skipped, and 24 clean-install integration tests. R passed 205 affected browser tests with 35 skipped and the device matrix with 261 passed and 36 skipped. The history and fill benchmarks completed. They compare algorithms in isolation.
+- On Y, both Windows and the USB Pixel passed the production WebGL 2 recovery journey and the host control and dialog checks. A separate mixed-input probe dispatched mouse, touch, pen, mouse and touch strokes in quick succession twice per device. Only the two mouse releases scheduled the extra style read. This verifies event handling with synthetic pointer types. A physical pen and a hybrid laptop remain untested.
+- On R, the [production journey](../../../bench/browser/foreground.mjs) recorded trusted mouse events on Windows and trusted touch events from Chrome DevTools Protocol `Input.dispatchTouchEvent` over USB on the phone. These checks included artwork placement, zoom and undo. The timed brush comparisons used synthetic events dispatched on the canvas, with pointer capture stubbed and identical input paths within each comparison. No timing starts at physical contact.
 - The production WebGL 2 journey on Windows Chromium and USB Chrome passed with foreground focus. Each checked all 1,024 pixels through drawing, moving, undo, redo, recovery and reopening. The journey also exercises selection, cancellation and zoom. A test editor on each device loaded host controls and a wide dialog, changed the host's selected value and removed the editor twice. The stylesheet count went from one to two to three and returned to zero. Both devices switched from Generate to Select and Pencil without contacting a provider.
 - Review reproduced two gaps. A later input getter could delete an earlier clip reference. Two panel placements could share dimensions despite different docking attributes. Both focused tests failed first, then passed with the fixes. A separate browser test covers leaving Generate while the underlying editor already uses Select.
-- TypeScript, locale checks, production builds, strict bundle checks and 1,544 unit tests passed with 17 skipped. Four independent Node probes passed when rerun, including 600 generated PNGs against the earlier decoder, 200 mask sequences and 3,000 wand cases.
+- The second review caught an error-order change. R rejects an unknown frame before evaluating later host fields, reports missing array entries as invalid input and rechecks copied positions if a getter changed the document. Two new tests failed before the fix. All six independent host probes passed afterward, including document replacement, added and removed frames, disposal and alternate addresses. Host playback events reach subscribers in a microtask, after synchronous clip installation.
+- The third review led to the short-clip check. A 64-clip regression test counted 192 reads of the first frame during installation and 66 during removal before the shared lookup. It also caught 32 reads during long-clip installation in V. All 19 clip unit tests passed after the fix. A separate rerun on Y passed 18 review probes, including an exhaustive opaque-backdrop blend comparison and comparisons against main on 3,000 generated and 1,500 damaged PNGs.
+- R passed TypeScript, locale checks, production builds, strict bundle checks and 1,546 unit tests with 17 skipped. The Aseprite snapshot test exceeded five seconds twice during parallel browser work and passed in the full unit run with the browsers closed. Four independent Node probes passed when rerun, including 600 generated PNGs against the earlier decoder, 200 mask sequences and 3,000 wand cases.
+- The full three-engine run on Q recorded 1,438 passes, 557 skips and three timeouts. Two Firefox contexts timed out during teardown and a WebKit menu test ran out of time. All three passed with one worker and unchanged limits. The device-layout suite passed 261 cases with 36 skipped. Both forced Canvas 2D and WebGL 2 passed 37 with 14 skipped. Edge with WebGPU requested passed 49 and skipped one. A PNG fallback test timed out before opening its file menu and passed alone. All 24 clean-install host tests passed.
 - The first forced-backend pass on Windows included 24 clean-install integration passes. With the installed Edge build one Canvas 2D mapping test reached its 30 second timeout after 27.3 seconds in navigation. It passed in isolation with the same timeout. The tests use the actual WebGPU option where available, without changing automatic selection.
 - The measurements cover the named hardware, browsers, fixtures and public flows. Paid providers, physical iOS and Safari, and other GPUs were outside this run. No comparison against a native editor or another product was made.
 
@@ -238,5 +435,16 @@ R/T/W/I are rounds, timed trials, warmups and iterations per trial. Pass each pa
 | M | 9/1/1/1 and 7/1/0/1 | 1777, pencil and both cold cases (`load/mount-cold` and `load/app-cold`, reference network) |
 | P and Q | 12/1/1/1 | 1853 for P and 1877 for Q, pencil with A/M/P/A or A/M/Q/A |
 | P on Windows Firefox and WebKit | 7/1/1/1 | 1853, pencil with A/P/A |
+| R | 12/1/1/1 and 7/3/1/1 | 1967, pencil with A/M/R/A and 1973, the M clip cases with A/R/A |
+| R on the Pixel | 14/1/1/1 | 2017, pencil with A/R/A |
+| R against N | 12/1/1/1 for pencil, otherwise as K against N | 2203, the K against N workloads with N/R/N |
+| R on Windows Firefox and WebKit | 9/1/1/1 | 2267, pencil with A/R/A |
+| V | 12/1/1/1 | 2347, pencil with A/V/A |
+| V against N, Windows Chromium | 14/1/1/1 | 2411, pencil using the N parameters |
+| V and Y against R | 7/1/1/1 | [Clip addresses](../../../bench/browser/variants/ui/clip-addresses.mjs), `frames=1024 clips=256 positions=31`. Seeds 2309 for V, 2503 for Y, 2423 for the nine-round Windows repeat of V |
+| V and Y against R | 7/2/1/3 | Same workload with `clips=1 positions=8,1024`. Seeds 2311 for V, 2507 for Y |
+| Y and final against R | 7/2/1/3 | Clip addresses with `frames=1024 clips=4 positions=8 pattern=front`. Seeds 2611 for Y and 2669 for final |
+| Y and final against R | 7/1/1/1 | Clip addresses with `frames=1024 clips=256 positions=31 pattern=ordered,front`. Seeds 2601 for Y and 2677 for final. Final adds `late` to the list |
+| Final against R | 7/2/1/3 | Clip addresses with `frames=1024 clips=1 positions=8,1024`. Seed 2671 |
 
 Pencil is `ui/hd-stroke moves=24 size=32 samples=4 layers=4 releaseFrame=1 verify=1` unless explicitly overridden. N uses its own zoom and sample count. Only the cold cases marked reference use the simulated 80 ms, 10 Mbps down and 2 Mbps up link.
