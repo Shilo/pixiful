@@ -197,6 +197,10 @@ describe("selection and transforms", () => {
     expect([...sel.mask]).toEqual([1, 1, 1, 1, 0, 1, 1, 1, 1]);
     expect(sel.bounds).toEqual({ x: -1, y: 0, w: 4, h: 3 });
   });
+  it("keeps mask-derived bounds for fractional selection dimensions", () => {
+    const sel = Selection.rect(3.5, 2, { x: 1, y: 0, w: 1, h: 1 })!;
+    expect(sel.invert()!.bounds).toEqual({ x: 0, y: 0, w: 4, h: 1 });
+  });
   it("keeps exact inverse bounds for every edge strip, corner and interior rectangle", () => {
     for (let x = 0; x < 5; x++) for (let y = 0; y < 4; y++) {
       for (let w = 1; w <= 5 - x; w++) for (let h = 1; h <= 4 - y; h++) {

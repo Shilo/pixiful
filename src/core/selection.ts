@@ -94,7 +94,8 @@ export class Selection {
       const mask = new Uint8Array(width * height).fill(1);
       for (let y = b.y; y < b.y + b.h; y++) mask.fill(0, y * width + b.x, y * width + b.x + b.w);
       // Only a full-width or full-height strip along an edge can shrink the complement.
-      if (Number.isInteger(b.x) && Number.isInteger(b.y) && Number.isInteger(b.w) && Number.isInteger(b.h) &&
+      if (Number.isInteger(width) && Number.isInteger(height) &&
+          Number.isInteger(b.x) && Number.isInteger(b.y) && Number.isInteger(b.w) && Number.isInteger(b.h) &&
           b.x >= 0 && b.y >= 0 && b.w > 0 && b.h > 0 && b.x + b.w <= width && b.y + b.h <= height) {
         const x = b.h === height && b.x === 0 ? b.w : 0;
         const y = b.w === width && b.y === 0 ? b.h : 0;
