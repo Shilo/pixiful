@@ -766,8 +766,9 @@ export class Workspace {
       if (err instanceof EditRefusedError) return; // already shown
       this.notify(this.say(err), "error");
     });
-    // The chrome fades while a stroke is in progress; the class always mirrors editor state.
     this.app.addEventListener("pointerdown", (ev) => {
+      // On a hybrid device the primary pointer can differ from the one drawing.
+      if (ev.target === this.els.canvas && !this.editor.stroking) this.mouseStroke = ev.pointerType === "mouse";
       const b = (ev.composedPath()[0] as HTMLElement | undefined)?.closest?.("button");
       this.lastPressed = b instanceof HTMLButtonElement ? b : null;
     }, true);
@@ -804,6 +805,7 @@ export class Workspace {
 
   /** Parts asked for by queueRender since the queued render last ran. */
   renderParts = 0;
+  private mouseStroke = false;
   private strokeStyleTimer = 0;
 
   hasFocus = false;
@@ -830,12 +832,16 @@ export class Workspace {
   render(parts: number = ALL_PARTS): void {
     queueMicrotask(() => this.restoreFocus());
     if (toggleClass(this.app, "stroking", this.editor.stroking)) {
-      clearTimeout(this.strokeStyleTimer);
+      if (this.strokeStyleTimer) {
+        clearTimeout(this.strokeStyleTimer);
+        this.strokeStyleTimer = 0;
+      }
       // Restoring pointer events on all the floating controls invalidates inherited
       // styles. Resolve them between the input task and the next paint so the
-      // viewport's theme read doesn't stall that frame. Only hovering pointers
-      // benefited in the release tests. Leave touch devices on the normal path.
-      if (!this.editor.stroking && !this.destroyed && matchMedia("(hover: hover) and (pointer: fine)").matches) {
+      // viewport's theme read doesn't stall that frame. Only mouse strokes
+      // benefited in the release tests.
+      if (!this.editor.stroking && !this.destroyed && this.mouseStroke) {
+        this.mouseStroke = false;
         this.strokeStyleTimer = window.setTimeout(() => {
           this.strokeStyleTimer = 0;
           if (!this.editor.stroking && !document.hidden) void getComputedStyle(this.els.rail).pointerEvents;
