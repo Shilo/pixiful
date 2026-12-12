@@ -759,7 +759,8 @@ const MEASURED_CLASSES = "ctx-tight ctx-below export-tight zen-tight tight tight
  */
 export function layoutSignature(ws: Workspace): string {
   return JSON.stringify([layoutKey(ws), ...[ws.app, ...floatingGroups(ws), ws.els.paletteZoom].map((el) =>
-    [el.className, el.getAttribute("style"), el.hidden, el.getAttribute("data-artwork-overlay"), el.offsetWidth, el.offsetHeight, el.scrollWidth, el.scrollHeight])]);
+    [el.className, el.getAttribute("style"), el.hidden, el.getAttribute("data-artwork-overlay"),
+      el.hasAttribute("data-docked"), el.hasAttribute("data-launcher"), el.offsetWidth, el.offsetHeight, el.scrollWidth, el.scrollHeight])]);
 }
 
 export function layoutFeedback(ws: Workspace): void {

@@ -232,6 +232,15 @@ it("reuses a tool's settled layout only while the measured chrome and layout inp
     await pick("pencil");
     await pick("fill", true);
     expect(measure).toHaveBeenCalledTimes(10);
+    await pick("pencil");
+    await pick("fill");
+    // A panel chip can keep its full measured width even when docking changes its visibility.
+    bar.toggleAttribute("data-docked", true);
+    await pick("pencil");
+    expect(measure).toHaveBeenCalledTimes(13);
+    bar.toggleAttribute("data-launcher", true);
+    await pick("fill");
+    expect(measure).toHaveBeenCalledTimes(14);
   } finally {
     measure.mockRestore();
   }
