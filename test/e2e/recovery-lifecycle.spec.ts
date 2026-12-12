@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { click, openApp, pixelAt, recoveryDrafts, shadow } from "./helpers.js";
 import { PixelDocument, projectToBlob } from "../../src/core/index.js";
+import { decodeAseprite } from "../../src/io/aseprite/decode.js";
 
 test("pending Save keeps an Undo-to-clean drawing mounted until the saved revision is acknowledged", async ({ page }) => {
   type SaveGate = { finish?: () => void; written?: string };
@@ -46,6 +47,72 @@ test("pending Save keeps an Undo-to-clean drawing mounted until the saved revisi
   await editor.getByRole("button", { name: "Recover", exact: true }).click();
   await expect(page).toHaveTitle("• Untitled · Pixiful");
   expect(await pixelAt(page, 4, 4)).toEqual([0, 0, 0, 0]);
+});
+
+test("Save encodes only the chosen file from the revision at the picker gesture", async ({ page, browserName }) => {
+  type SaveGate = {
+    pick?: () => void;
+    activated?: boolean;
+    png: number;
+    projects: number;
+    written?: { bytes: number[]; png: number; projects: number };
+  };
+  await page.addInitScript(() => {
+    const gate: SaveGate = { png: 0, projects: 0 };
+    window.Blob = new Proxy(window.Blob, {
+      construct(target, args) {
+        const blob: Blob = Reflect.construct(target, args);
+        if (blob.type === "image/png") gate.png++;
+        if (blob.type === "application/json") gate.projects++;
+        return blob;
+      },
+    });
+    Object.assign(window, { saveGate: gate, showSaveFilePicker: async () => {
+      gate.activated = navigator.userActivation?.isActive;
+      await new Promise<void>((resolve) => { gate.pick = resolve; });
+      return {
+        // The drawing was created in Pixiful, but the picker chose Aseprite.
+        name: "chosen.ase",
+        createWritable: async () => ({
+          write: async (blob: Blob) => {
+            const { png, projects } = gate;
+            gate.written = { bytes: [...new Uint8Array(await blob.arrayBuffer())], png, projects };
+          },
+          close: async () => {},
+        }),
+      };
+    } });
+  });
+  await openApp(page);
+  const editor = shadow(page);
+  const draftSeq = async () => (await recoveryDrafts(page))[0]?.seq ?? 0;
+  await click(page, 4, 4);
+  await expect.poll(draftSeq).toBeGreaterThan(0);
+  const originalSeq = await draftSeq();
+  await page.evaluate(() => { (window as unknown as { saveGate: SaveGate }).saveGate.projects = 0; });
+  await editor.getByRole("button", { name: "Save project" }).click();
+  if (browserName === "chromium") {
+    expect(await page.evaluate(() => (window as unknown as { saveGate: SaveGate }).saveGate.activated)).toBe(true);
+  }
+
+  await click(page, 7, 7);
+  await expect.poll(draftSeq).toBeGreaterThan(originalSeq);
+  await page.evaluate(() => (window as unknown as { saveGate: SaveGate }).saveGate.pick!());
+  await expect(editor.locator(".save-btn")).toHaveAttribute("aria-busy", "false");
+
+  const written = await page.evaluate(() => (window as unknown as { saveGate: SaveGate }).saveGate.written);
+  expect(written).toBeDefined();
+  expect(written!.png).toBe(0);
+  expect(written!.projects).toBe(1); // Only the recovery write of the edit made with the picker open.
+  const saved = await decodeAseprite(new Uint8Array(written!.bytes));
+  const frame = saved.frames[0]!.id;
+  expect(saved.compositePixel(frame, 4, 4) >>> 24).toBe(255);
+  expect(saved.compositePixel(frame, 7, 7)).toBe(0);
+  expect(await draftSeq()).toBeGreaterThan(originalSeq);
+  await expect(page).toHaveTitle("• Untitled · Pixiful");
+  await editor.getByRole("application").focus();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(page).toHaveTitle("Untitled · Pixiful");
 });
 
 test("leaving for a clean new drawing clears the outgoing tab pointer", async ({ page }) => {

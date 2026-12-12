@@ -5,6 +5,8 @@ import { PixelDocument, BLEND_MODES, PixelBuffer, type BlendMode, type Rect } fr
 import "../../src/core/blend.js";
 import { round } from "../../src/core/composite.js";
 import { referenceComposite } from "../reference/composite-reference.js";
+import { recoveryPreview } from "../../app/recovery-preview.js";
+import { scaleNearest } from "../../src/core/selection.js";
 
 function rng(seed: number): () => number {
   let s = seed >>> 0 || 1;
@@ -69,6 +71,26 @@ function randomDocument(seed: number): PixelDocument {
 }
 
 describe("compositor exactness", () => {
+  it.each([[509, 203], [193, 411], [1, 2048], [192, 120]])("matches full recovery composites at %i × %i", (width, height) => {
+    const doc = new PixelDocument({ width, height });
+    const rand = rng(77);
+    const frame = doc.frames[0]!.id;
+    for (let i = 0; i < 4; i++) {
+      if (i) doc.addLayer();
+      const layer = doc.layers[i]!;
+      layer.visible = i !== 1;
+      layer.opacity = [1, 1, 0.3, 0.5][i]!;
+      if (i === 2) layer.blend = "multiply";
+      const data = doc.cel(layer.id, frame).data;
+      for (let j = 0; j < data.length; j++) data[j] = pixel(rand);
+    }
+    const scale = Math.min(1, 192 / Math.max(width, height));
+    const expected = scaleNearest(doc.composite(frame), Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
+    const result = recoveryPreview(doc);
+    expect([result.width, result.height]).toEqual([expected.width, expected.height]);
+    expect(firstDiff(result.data, expected.data)).toBeNull();
+  });
+
   it("rounds like Math.round for every non-negative value a blend produces", () => {
     const edge = [0, 0.49999999999999994, 0.5, 0.5000000000000001, 1.4999999999999998, 1.5, 254.49999999999997, 254.5, 255, 255.49999999999997, 2 ** 30 + 0.5];
     for (let n = 0; n <= 256; n++) for (const d of [-1e-12, -Number.EPSILON, 0, Number.EPSILON, 1e-12]) edge.push(Math.max(0, n + 0.5 + d * (n + 1)));
