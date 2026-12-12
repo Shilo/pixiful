@@ -6,6 +6,7 @@ const wordArray = Uint32Array.prototype;
 const typedArray = Object.getPrototypeOf(wordArray);
 const slicePixels = Object.getOwnPropertyDescriptor(typedArray, "slice")?.value;
 const pixelStorage = Object.getOwnPropertyDescriptor(typedArray, "buffer")?.get;
+const pixelLength = Object.getOwnPropertyDescriptor(typedArray, "length")?.get;
 const typedArrayConstructor = Object.getPrototypeOf(Uint32Array);
 const sliceSpecies = Object.getOwnPropertyDescriptor(typedArrayConstructor, Symbol.species)?.get;
 
@@ -60,25 +61,22 @@ export class Selection {
   /** Contiguous same-color region ("magic wand"). */
   static wand(buf: PixelBuffer, x: number, y: number, global = false): Selection | null {
     if (!buf.inBounds(x, y)) return null;
-    // Flood a scratch copy with a sentinel color and read back where it landed.
     const clone = buf.clone;
-    const bounded = clone === clonePixels && Number.isInteger(x) && Number.isInteger(y) &&
-      nativePixelSlice(Object.getOwnPropertyDescriptor(buf, "data")?.value);
+    if (clone === clonePixels && Number.isInteger(x) && Number.isInteger(y)) {
+      const data = Object.getOwnPropertyDescriptor(buf, "data")?.value;
+      if (nativePixelSlice(data) && pixelLength?.call(data) === buf.width * buf.height &&
+          x >= 0 && x < buf.width && y >= 0 && y < buf.height) {
+        return wandRegion(data, buf.width, buf.height, x, y, global);
+      }
+    }
+    // A custom clone or slice can replace arbitrary pixels. Preserve its sentinel comparison.
     const scratch: PixelBuffer = Reflect.apply(clone, buf, []);
     const target = scratch.get(x, y);
     const sentinel = target === 1 ? 2 : 1;
     const rect = floodFill(scratch, x, y, sentinel, { global });
     if (!rect) return null;
     const mask = new Uint8Array(buf.width * buf.height);
-    // A native clone differs only where fill reached it. Restrict the scan to
-    // those rows while still returning a full-size, mutable public mask.
-    if (bounded && rect.h < buf.height / 2) {
-      const first = Math.max(0, rect.y) * buf.width;
-      const end = Math.min(buf.height, rect.y + rect.h) * buf.width;
-      for (let i = first; i < end; i++) if (scratch.data[i] === sentinel && buf.data[i] === target) mask[i] = 1;
-    } else {
-      for (let i = 0; i < mask.length; i++) if (scratch.data[i] === sentinel && buf.data[i] === target) mask[i] = 1;
-    }
+    for (let i = 0; i < mask.length; i++) if (scratch.data[i] === sentinel && buf.data[i] === target) mask[i] = 1;
     return new Selection(buf.width, buf.height, mask, rect);
   }
 
@@ -95,6 +93,15 @@ export class Selection {
       if (b.w === width && b.h === height) return null;
       const mask = new Uint8Array(width * height).fill(1);
       for (let y = b.y; y < b.y + b.h; y++) mask.fill(0, y * width + b.x, y * width + b.x + b.w);
+      // Only a full-width or full-height strip along an edge can shrink the complement.
+      if (Number.isInteger(b.x) && Number.isInteger(b.y) && Number.isInteger(b.w) && Number.isInteger(b.h) &&
+          b.x >= 0 && b.y >= 0 && b.w > 0 && b.h > 0 && b.x + b.w <= width && b.y + b.h <= height) {
+        const x = b.h === height && b.x === 0 ? b.w : 0;
+        const y = b.w === width && b.y === 0 ? b.h : 0;
+        const right = b.h === height && b.x + b.w === width ? b.x : width;
+        const bottom = b.w === width && b.y + b.h === height ? b.y : height;
+        return new Selection(width, height, mask, { x, y, w: right - x, h: bottom - y });
+      }
       return Selection.fromMask(width, height, mask);
     }
     const original = this.mask;
@@ -212,6 +219,54 @@ export class Selection {
   }
 }
 
+/** The result mask doubles as the visited set, so the source stays read-only even during a fill. */
+function wandRegion(data: Uint32Array, w: number, h: number, x: number, y: number, global: boolean): Selection {
+  const mask = new Uint8Array(w * h);
+  const seed = y * w + x;
+  const target = data[seed]!;
+  let left = x, right = x, top = y, bottom = y;
+  if (global) {
+    for (let row = 0, i = 0; row < h; row++) {
+      for (let col = 0; col < w; col++, i++) {
+        if (data[i] !== target) continue;
+        mask[i] = 1;
+        if (col < left) left = col;
+        if (col > right) right = col;
+        if (row < top) top = row;
+        if (row > bottom) bottom = row;
+      }
+    }
+  } else {
+    // Mark a complete horizontal run before queuing it. Two runs on the previous
+    // row can reach the same run, but only the first visit schedules its neighbors.
+    const runs: number[] = [];
+    const mark = (i: number) => {
+      const col = i % w, start = i - col, row = start / w;
+      let a = col, b = col;
+      while (a > 0 && data[start + a - 1] === target) a--;
+      while (b + 1 < w && data[start + b + 1] === target) b++;
+      mask.fill(1, start + a, start + b + 1);
+      runs.push(start + a, start + b);
+      if (a < left) left = a;
+      if (b > right) right = b;
+      if (row < top) top = row;
+      if (row > bottom) bottom = row;
+      return start + b;
+    };
+    mark(seed);
+    while (runs.length) {
+      const end = runs.pop()!, start = runs.pop()!;
+      if (start >= w) {
+        for (let i = start - w; i <= end - w; i++) if (!mask[i] && data[i] === target) i = mark(i);
+      }
+      if (end + w < mask.length) {
+        for (let i = start + w; i <= end + w; i++) if (!mask[i] && data[i] === target) i = mark(i);
+      }
+    }
+  }
+  return new Selection(w, h, mask, { x: left, y: top, w: right - left + 1, h: bottom - top + 1 });
+}
+
 /** Check the slice path without evaluating a caller's accessor. */
 function nativePixelSlice(data: Uint32Array | undefined): boolean {
   return ArrayBuffer.isView(data) && Object.getPrototypeOf(data) === wordArray && Object.getPrototypeOf(wordArray) === typedArray &&
@@ -242,6 +297,18 @@ export function flipVertical(src: PixelBuffer): PixelBuffer {
 /** Rotates 90° clockwise. */
 export function rotateClockwise(src: PixelBuffer): PixelBuffer {
   const out = new PixelBuffer(src.height, src.width);
+  // Keep a strip of source rows hot while writing contiguous destination spans.
+  if (src.width >= 512 && src.height >= 512 && ArrayBuffer.isView(Object.getOwnPropertyDescriptor(src, "data")?.value)) {
+    const { width, height, data } = src;
+    for (let end = height; end > 0; end -= 32) {
+      const start = Math.max(0, end - 32);
+      for (let x = 0; x < width; x++) {
+        let dst = x * height + height - end;
+        for (let y = end - 1; y >= start; y--) out.data[dst++] = data[y * width + x]!;
+      }
+    }
+    return out;
+  }
   for (let y = 0; y < src.height; y++) {
     for (let x = 0; x < src.width; x++) out.data[x * src.height + (src.height - 1 - y)] = src.data[y * src.width + x]!;
   }

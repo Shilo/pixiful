@@ -160,6 +160,56 @@ describe("selection and transforms", () => {
     }
     expect(selection.edges()).toEqual(reference);
   });
+  it("matches a four-neighbor search for disconnected, branching and solid wand regions", () => {
+    let seed = 31;
+    for (let n = 0; n < 80; n++) {
+      const w = 1 + n % 19, h = 1 + n % 13;
+      const data = Uint32Array.from({ length: w * h }, () => {
+        seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+        return seed >>> 28 < n % 17 ? 1 : 0xff123456;
+      });
+      const original = data.slice();
+      const start = seed % data.length;
+      const b = new PixelBuffer(w, h, data);
+      for (const global of [false, true]) {
+        const expected = new Uint8Array(w * h);
+        const queue = global ? Array.from(data.keys()) : [start];
+        for (const i of queue) {
+          if (expected[i] || data[i] !== original[start]) continue;
+          expected[i] = 1;
+          if (global) continue;
+          if (i % w) queue.push(i - 1);
+          if (i % w < w - 1) queue.push(i + 1);
+          if (i >= w) queue.push(i - w);
+          if (i + w < data.length) queue.push(i + w);
+        }
+        const sel = Selection.wand(b, start % w, Math.floor(start / w), global)!;
+        expect(sel.mask).toEqual(expected);
+        expect(sel.bounds).toEqual(Selection.fromMask(w, h, expected)!.bounds);
+        expect(data).toEqual(original);
+      }
+    }
+  });
+  it("keeps exact inverse bounds for every edge strip, corner and interior rectangle", () => {
+    for (let x = 0; x < 5; x++) for (let y = 0; y < 4; y++) {
+      for (let w = 1; w <= 5 - x; w++) for (let h = 1; h <= 4 - y; h++) {
+        const sel = Selection.rect(5, 4, { x, y, w, h })!;
+        const inv = sel.invert();
+        const bits = sel.mask.map(bit => 1 - bit);
+        const expected = Selection.fromMask(5, 4, bits);
+        expect(inv?.bounds).toEqual(expected?.bounds);
+        expect(inv?.mask).toEqual(expected?.mask);
+      }
+    }
+  });
+  it("rotates odd-sized strips including hidden RGB and offset input views", () => {
+    const data = new Uint32Array(521 * 515 + 1).subarray(1);
+    for (let i = 0; i < data.length; i++) data[i] = i;
+    const b = new PixelBuffer(521, 515, data);
+    const r = rotateClockwise(b);
+    expect(r.data.every((word, i) => word === (514 - i % 515) * 521 + Math.floor(i / 515))).toBe(true);
+    expect(rotateClockwise(rotateClockwise(rotateClockwise(r))).data.every((word, i) => word === i)).toBe(true);
+  });
   it("magic wand selects contiguous color", () => {
     const b = new PixelBuffer(3, 1);
     b.set(2, 0, red);
