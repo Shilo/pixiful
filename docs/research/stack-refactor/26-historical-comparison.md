@@ -2,6 +2,8 @@
 
 Measured December 12, 2026 on a Windows desktop and a USB-connected Pixel 8 Pro. These are comparisons with earlier Pixiful builds. No competitor or native app was timed.
 
+For the subsequent fixes, the [pre-optimizations tag](https://github.com/Shilo/pixiful/tree/pre-optimizations) and fresh measurements, see the [regression review](27-performance-regression-review.md). The tables here retain the original measurements, including the regressions that prompted that review.
+
 ## What changes for artists and hosts
 
 - **Moving a large selection feels much smoother.** On Windows a 12-step masked drag through placement fell from 1.02 s to 0.28 s. On the Pixel the repeat went from 2.13 s to 0.34 s. The Pixel still had 8 of 108 movement intervals above 25 ms, down from all 108. The same artwork was placed and undo restored the original.

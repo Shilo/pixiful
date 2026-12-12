@@ -1411,3 +1411,7 @@ The [foreground follow-up](25-windows-pixel-followup.md) compares masked Move, m
 ## Historical comparison from the December 6 baseline
 
 The [December 12 historical comparison](26-historical-comparison.md) measures the original Canvas 2D build at `ca0823cd` against `520b8016`, with a November cross-check. It covers Windows Chromium, Firefox, WebKit and the USB Pixel 8 Pro. See the user overview first, then the timing tables, slower paths, control repeats and rejected experiments.
+
+## Pre-merge regression review
+
+The [follow-up measurements](27-performance-regression-review.md) revisit redraws, brush release, host clips, tool changes, PNG opening and first interaction. On the Pixel 8 Pro, an unprepared HD frame step fell from 80.36 to 57.84 ms against `ca0823cd`. Windows Chromium fell from 94.41 to 28.30 ms. Both library size targets pass. Hosts using every optional group still download more overall. The report distinguishes input handling, the post-release frame and the repeat against the November tag.
