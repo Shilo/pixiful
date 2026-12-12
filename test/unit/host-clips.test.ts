@@ -171,6 +171,21 @@ describe("clips: onion skin", () => {
 });
 
 describe("clips: validation and lifetime", () => {
+  it("indexes only the needed prefix when all short clips use early frames", () => {
+    const { ctl, editor } = harness();
+    const frames = Array.from({ length: 128 }, (_, i) => ({ key: String(i) }));
+    const ids = ctl.load({ width: 4, height: 4, layers: [{ key: "art" }], frames }).frames;
+    const last = editor.doc.frames.at(-1)!;
+    const id = last.id;
+    let reads = 0;
+    Object.defineProperty(last, "id", { get() { reads++; return id; } });
+    ctl.setClips(Array.from({ length: 4 }, (_, i) => ({
+      key: String(i), name: "Loop",
+      occurrences: Array.from({ length: 8 }, (_, j) => ({ frameId: ids[String((i + j) % 4)]! })),
+    })));
+    expect(reads).toBe(0);
+  });
+
   it("bounds repeated frame searches across many short clips during installation and pruning", () => {
     const { ctl, editor } = harness();
     const frames = Array.from({ length: 128 }, (_, i) => ({ key: String(i) }));

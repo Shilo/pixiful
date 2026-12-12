@@ -548,13 +548,22 @@ export class Editor {
   clipFrameLookup(): (id: string, positions?: number) => boolean {
     const doc = this.doc;
     let lookups = 0;
+    let next = 0;
     let ids: Set<string> | undefined;
     return (id, positions = ++lookups) => {
       if (positions < 32 || doc.frames.length < 64 || doc.frame !== findFrame || doc.frames.find !== findInArray) {
         return !!doc.frame(id);
       }
-      ids ??= new Set(doc.frames.map((f) => f.id));
-      return ids.has(id);
+      // Only visit the prefix the clips need. Resume at the first unseen
+      // frame on a miss, so even a late reference costs at most one pass.
+      ids ??= new Set<string>();
+      if (ids.has(id)) return true;
+      while (next < doc.frames.length) {
+        const key = doc.frames[next++]!.id;
+        ids.add(key);
+        if (key === id) return true;
+      }
+      return false;
     };
   }
 

@@ -8,10 +8,16 @@ export async function setup(params, ctx) {
   const controller = await el.getController();
   const frames = Array.from({ length: Number(params.frames ?? 1024) }, (_, i) => ({ key: String(i) }));
   const ids = controller.load({ width: 1, height: 1, layers: [{ key: "art" }], frames }).frames;
+  const positions = Number(params.positions ?? 31);
+  const index = (i, j) => {
+    if (params.pattern === "ordered") return (i * positions + j) % frames.length;
+    if (params.pattern === "front") return (i + j) % Math.min(4, frames.length);
+    return frames.length - 1 - (i + j) % Math.min(64, frames.length);
+  };
   const clips = Array.from({ length: Number(params.clips ?? 256) }, (_, i) => ({
     key: String(i), name: "Loop",
-    occurrences: Array.from({ length: Number(params.positions ?? 31) }, (_, j) => ({
-      frameId: ids[String(frames.length - 1 - (i + j) % Math.min(64, frames.length))],
+    occurrences: Array.from({ length: positions }, (_, j) => ({
+      frameId: ids[String(index(i, j))],
     })),
   }));
   controller.setClips(clips);
