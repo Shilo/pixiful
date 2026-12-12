@@ -1,5 +1,7 @@
 # Round 1 before and after: startup, drawing, files, UI events, mobile simulation, backends
 
+[Wide brush movement and release](30-brush-frame-work.md) follows up on the Pixel frame timings with direct comparisons against the JavaScript shipped in 0.5.67 and 0.5.70.
+
 [November tag through the mirrored drawing update](29-performance-milestones.md) compares five builds on Windows and a USB-connected Pixel 8 Pro. It includes the 0.5.67 release, a separate retest of the final drawing changes, and the input mismatch found on the November build.
 
 The later editor campaigns start from the rebuilt stack and use separate release baselines. [Move incident audit](19-editor-performance-audit.md), [Pixiful 0.5.4 performance follow-up](20-performance-followup.md)

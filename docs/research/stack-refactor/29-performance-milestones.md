@@ -2,6 +2,8 @@
 
 December 12, 2026 · [Baseline tag](https://github.com/Shilo/pixiful/tree/pre-optimizations) · [Shipped library](https://github.com/Shilo/pixiful/tree/v0.5.67) · [Final editor source](https://github.com/Shilo/pixiful/tree/003987b2)
 
+The [wide brush follow-up](30-brush-frame-work.md) investigates the 21% increase in Pixel callback time reported here. It repeats the test against both published versions and separates the work of handling input from the wait for two animation ticks.
+
 ## What changes when you draw
 
 The largest everyday improvements show up when you move a selection, step through a large animation or draw with a wide brush. On a Pixel 8 Pro, a masked drag that took about 2.6 seconds in November finished in about 0.31 seconds. In the final drawing test, handling a 32 px pencil movement took under a millisecond on both devices. That leaves more of each frame available to draw the artwork.
