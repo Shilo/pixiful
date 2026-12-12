@@ -1403,3 +1403,7 @@ On the Windows development workstation, 32 px brush dispatch fell from 3.99 to 1
 ## Windows and physical Pixel follow-up from `aab63144`
 
 The [Windows and Pixel performance review](24-windows-pixel-performance.md#foreground-qualification-and-firefox-fix) compares local main against production `c5198c40`. In two verified foreground Firefox runs, skipping an unused canvas geometry read reduced median pencil release handling from .86 to .58 ms and from .84 to .61 ms. Median 32 px pencil move dispatch fell from 3.96 to 2.78 ms in warmed Windows Chromium and from 4.06 to 2.15 ms on the Pixel 8 Pro. With 1,024 populated positions, Pixel keyboard input through the frame task fell from 537.53 to 18.71 ms p95. Keep Canvas 2D first paint, deferred WebGL 2 promotion and explicit WebGPU. The report separates dispatch from frame timing, records controls and lists remaining pacing and size limits.
+
+## Windows and Pixel follow-up from `eea71658`
+
+The [foreground follow-up](25-windows-pixel-followup.md) compares masked Move, mirrored rectangles, populated host clips, standalone Save, recovery previews and startup. On `5cae8306`, median warm masked Move dispatch fell from 5.18 to 3.70 ms on Windows Chromium and 5.83 to 4.14 ms on the Pixel 8 Pro. The Pixel's first mirrored rectangle release through the frame task fell from 72.72 to 35.33 ms. Large placements and Windows WebKit still have long frames. The report separates first use from warm interaction and includes the rejected project codec split.
