@@ -560,10 +560,8 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .feedback:has(.notice:not([hidden]), .host-status:not([hidden])) .recovery-notice { display: none; }
 .exit-zen { left: 50%; top: var(--pixiful-edge-t); transform: translateX(-50%); border-radius: 999px; padding: 0 16px; font-weight: 600; }
 
-/* recede while drawing */
-.float { transition: opacity 160ms var(--pixiful-ease); }
-.app.stroking .float { opacity: 0.5; transition: opacity 240ms var(--pixiful-ease) 350ms; pointer-events: none; }
-@media (prefers-reduced-motion: reduce) { .float, .app.stroking .float { transition: none; } }
+/* A second contact during a stroke goes to the canvas, even over controls. */
+.app.stroking .float { pointer-events: none; }
 .app:not([data-chrome="minimal"]) > .exit-zen { display: none; }
 
 /* ---------------------------------------------------------------- zen mode (docs/design/zen-mode.md)

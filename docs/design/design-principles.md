@@ -2,7 +2,7 @@
 
 These come from PRODUCT.md, the live research (ux-research.md), the Apple design research (apple-design-research.md) and the Impeccable direction contract. Each one names the decision it settles. Iteration 2 ("Studio", ADR-0008) replaced the iteration-1 visual world; the principles below are written for it.
 
-1. **The artwork is the interface.** The canvas opens fitted (not a 32 px postage stamp, as in 3 of 7 editors tested) on a full-bleed neutral matte so colors read true. Controls float above it in a few quiet groups and fade back while a stroke is in progress.
+1. **The artwork is the interface.** The canvas opens fitted (not a 32 px postage stamp, as in 3 of 7 editors tested) on a full-bleed neutral matte so colors read true. Controls float above it in a few quiet groups and stay steady while you draw.
 2. **Essentials visible, the rest discoverable.** Seven tools (eight when the host or app offers AI), the color well, undo/redo, zoom and Export are always on screen. The active tool's name and options appear at the top centre; selection actions only when something is selected; Layers and Animate are named toggles, and each opens itself the first time a second layer or frame appears. Everything else lives one click away in a menu, or in the `?` shortcut sheet.
 3. **One accent, one meaning.** System blue marks what is selected or focused and the single primary action; green only means "on"; red only means danger.
 4. **Instant and exact.** Integer device-pixel zoom; no blur; strokes rasterised between samples so fast movement never gaps; the brush footprint is previewed on the canvas before you click; undo is one keystroke and never surprises.

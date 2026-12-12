@@ -116,6 +116,10 @@ export class ViewportInput {
     return this.interaction?.cursor ?? null;
   }
 
+  get drawingWithMouse(): boolean {
+    return this.drawingPointer !== null && this.drawingType === "mouse";
+  }
+
   get gestureActive(): boolean {
     return this.hostGesture !== null;
   }

@@ -767,8 +767,6 @@ export class Workspace {
       this.notify(this.say(err), "error");
     });
     this.app.addEventListener("pointerdown", (ev) => {
-      // On a hybrid device the primary pointer can differ from the one drawing.
-      if (ev.target === this.els.canvas && !this.editor.stroking) this.mouseStroke = ev.pointerType === "mouse";
       const b = (ev.composedPath()[0] as HTMLElement | undefined)?.closest?.("button");
       this.lastPressed = b instanceof HTMLButtonElement ? b : null;
     }, true);
@@ -805,9 +803,6 @@ export class Workspace {
 
   /** Parts asked for by queueRender since the queued render last ran. */
   renderParts = 0;
-  private mouseStroke = false;
-  private strokeStyleTimer = 0;
-
   hasFocus = false;
 
   /** Puts focus back on the canvas when a re-render removed the focused control. */
@@ -831,23 +826,10 @@ export class Workspace {
    */
   render(parts: number = ALL_PARTS): void {
     queueMicrotask(() => this.restoreFocus());
-    if (toggleClass(this.app, "stroking", this.editor.stroking)) {
-      if (this.strokeStyleTimer) {
-        clearTimeout(this.strokeStyleTimer);
-        this.strokeStyleTimer = 0;
-      }
-      // Restoring pointer events on all the floating controls invalidates inherited
-      // styles. Resolve them between the input task and the next paint so the
-      // viewport's theme read doesn't stall that frame. Only mouse strokes
-      // benefited in the release tests.
-      if (!this.editor.stroking && !this.destroyed && this.mouseStroke) {
-        this.mouseStroke = false;
-        this.strokeStyleTimer = window.setTimeout(() => {
-          this.strokeStyleTimer = 0;
-          if (!this.editor.stroking && !document.hidden) void getComputedStyle(this.els.rail).pointerEvents;
-        }, 0);
-      }
-    }
+    // Mouse capture already keeps the drag on the canvas. Keep the hit shield for
+    // other inputs and hybrid screens, and preserve Zen and first-mark behavior.
+    toggleClass(this.app, "stroking", this.editor.stroking &&
+      (!this.viewport.drawingWithMouse || navigator.maxTouchPoints > 0 || this.zenMode || !this.els.startHint.hidden));
     Zen.syncScreenButton(this);
     // A label or value can move a bar without changing its outer size: a host chrome change
     // always lays out and refits. Otherwise layout runs only when a layout input changed.
@@ -1530,7 +1512,6 @@ export class Workspace {
 
   destroy(): void {
     this.destroyed = true;
-    clearTimeout(this.strokeStyleTimer);
     this.dropDownload?.abort();
     Zen.disposeZen(this);
     cancelAnimationFrame(this.layerRevealFrame);

@@ -117,7 +117,7 @@ Lucide icons (ISC), 24-unit grid, 1.75 px stroke, round caps. Generated into `sr
 
 ## Motion
 
-Panels, popovers and dialogs fade and scale from 0.98 in 200 ms with `cubic-bezier(0.2, 0, 0, 1)`. Switches slide over the same duration. There is no motion on tool switches, painting or zoom. While a stroke is in progress the floating chrome fades to 50 %. In zen mode, hidden groups fade in over 180 ms and out over 240 ms, and the controls that stay rest at 35 % after 2.5 s without pointer movement. Reduced motion sets every duration to 0.
+Panels, popovers and dialogs fade and scale from 0.98 in 200 ms with `cubic-bezier(0.2, 0, 0, 1)`. Switches slide over the same duration. There is no motion on tool switches, painting or zoom. Floating controls keep their usual opacity during a stroke. In zen mode, hidden groups fade in over 180 ms and out over 240 ms, and the controls that stay rest at 35 % after 2.5 s without pointer movement. Reduced motion sets every duration to 0.
 
 ## Layout rules (container queries, not viewport)
 

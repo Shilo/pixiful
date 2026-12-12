@@ -220,7 +220,7 @@ The artwork rests on a sheet of pixel paper, framed by a full-bleed neutral matt
 Two words decide every choice:
 
 - **Minimal** means few controls at a time, not fewer features. Each moment shows what it needs. The rest is one step away and has a name and a one-line explanation when it appears.
-- **Immersive** means the artwork has a clear place on screen in both themes. The chrome recedes while a stroke is in progress. Motion answers the person; the canvas itself never animates.
+- **Immersive** means the artwork has a clear place on screen in both themes. The controls stay steady while you draw. Motion answers the person; the canvas itself never animates.
 
 The tone is casual and friendly. The craft is professional: precise geometry, real contrast, no decoration.
 
@@ -341,7 +341,7 @@ The chrome floats on soft two-layer ambient shadows and a 0.5px hairline. The ca
 ### Named Rules
 **The Near-Opaque Rule.** Floating groups are 94 to 95% opaque with no blur; sheets are solid.
 
-**The Recede Rule.** While a stroke is in progress, all floating chrome fades to 50% and stops taking pointer events.
+**Drawing over controls.** A stroke stays on the canvas when it crosses a control. Controls keep their usual opacity. Zen mode still hides controls during a stroke.
 
 ## Shapes
 
@@ -355,7 +355,6 @@ Motion answers the person and then stops. All of it is off under `prefers-reduce
 - **Pop:** the icon of a newly active tool, a picked swatch and the color well when its color changes scale to 1.22 and back (300ms).
 - **Settle:** panels, popovers, menus and dialogs fade and scale in from 0.96 with a small overshoot (`--pixiful-spring`, 200ms). A switch thumb slides with the same curve.
 - **Breathe:** the first-run cue under the paper dims twice, then rests. It is fully visible from the first frame.
-- **Recede:** the chrome fades while drawing (see the Recede Rule).
 
 **The Still Canvas Rule.** Painting, tool switches on the canvas and zoom never animate. Every pixel lands at once.
 
