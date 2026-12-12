@@ -237,31 +237,36 @@ function wandRegion(data: Uint32Array, w: number, h: number, x: number, y: numbe
       }
     }
   } else {
-    // Mark a complete horizontal run before queuing it. Two runs on the previous
-    // row can reach the same run, but only the first visit schedules its neighbors.
-    const runs: number[] = [];
-    const mark = (i: number) => {
-      const col = i % w, start = i - col, row = start / w;
-      let a = col, b = col;
-      while (a > 0 && data[start + a - 1] === target) a--;
-      while (b + 1 < w && data[start + b + 1] === target) b++;
-      mask.fill(1, start + a, start + b + 1);
-      runs.push(start + a, start + b);
-      if (a < left) left = a;
-      if (b > right) right = b;
+    // Follow floodFill's seed order. Two branches can queue the same run.
+    // Even a drained seed contributes both endpoints to the public bounds.
+    const stack = [x, y];
+    while (stack.length) {
+      const row = stack.pop()!;
+      let col = stack.pop()!;
+      let i = row * w + col;
+      while (col > 0 && !mask[i - 1] && data[i - 1] === target) {
+        col--;
+        i--;
+      }
+      const first = col;
+      let up = false, down = false;
+      for (; col < w && !mask[i] && data[i] === target; col++, i++) {
+        mask[i] = 1;
+        if (row > 0) {
+          const match = !mask[i - w] && data[i - w] === target;
+          if (match && !up) stack.push(col, row - 1);
+          up = match;
+        }
+        if (row + 1 < h) {
+          const match = !mask[i + w] && data[i + w] === target;
+          if (match && !down) stack.push(col, row + 1);
+          down = match;
+        }
+      }
+      left = Math.min(left, first, col - 1);
+      right = Math.max(right, first, col - 1);
       if (row < top) top = row;
       if (row > bottom) bottom = row;
-      return start + b;
-    };
-    mark(seed);
-    while (runs.length) {
-      const end = runs.pop()!, start = runs.pop()!;
-      if (start >= w) {
-        for (let i = start - w; i <= end - w; i++) if (!mask[i] && data[i] === target) i = mark(i);
-      }
-      if (end + w < mask.length) {
-        for (let i = start + w; i <= end + w; i++) if (!mask[i] && data[i] === target) i = mark(i);
-      }
     }
   }
   return new Selection(w, h, mask, { x: left, y: top, w: right - left + 1, h: bottom - top + 1 });

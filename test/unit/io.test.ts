@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   PixelDocument, deserializeProject, encodeGif, projectToJSON, rgba, Selection, PixelBuffer,
-  flipHorizontal, rotateClockwise, spritesheet, parsePaletteText, toHex, parseHex, medianCut,
+  flipHorizontal, rotateClockwise, floodFill, spritesheet, parsePaletteText, toHex, parseHex, medianCut,
 } from "../../src/core/index.js";
 import { decodeGif } from "./gif-decoder.js";
 
@@ -185,10 +185,17 @@ describe("selection and transforms", () => {
         }
         const sel = Selection.wand(b, start % w, Math.floor(start / w), global)!;
         expect(sel.mask).toEqual(expected);
-        expect(sel.bounds).toEqual(Selection.fromMask(w, h, expected)!.bounds);
+        expect(sel.bounds).toEqual(floodFill(b.clone(), start % w, Math.floor(start / w), 2, { global }));
         expect(data).toEqual(original);
       }
     }
+  });
+  it("preserves flood-fill bounds when both sides of a ring queue the same span", () => {
+    const b = new PixelBuffer(3, 3);
+    b.data[4] = 1;
+    const sel = Selection.wand(b, 0, 0)!;
+    expect([...sel.mask]).toEqual([1, 1, 1, 1, 0, 1, 1, 1, 1]);
+    expect(sel.bounds).toEqual({ x: -1, y: 0, w: 4, h: 3 });
   });
   it("keeps exact inverse bounds for every edge strip, corner and interior rectangle", () => {
     for (let x = 0; x < 5; x++) for (let y = 0; y < 4; y++) {
