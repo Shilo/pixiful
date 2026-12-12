@@ -355,11 +355,16 @@ export class ViewportInput {
     });
 
     on("pointermove", (e) => {
-      this.hoverClient = e.pointerType === "touch" ? null : { x: e.clientX, y: e.clientY };
+      const x = e.clientX, y = e.clientY;
+      if (e.pointerType === "touch") this.hoverClient = null;
+      else if (this.hoverClient) {
+        this.hoverClient.x = x;
+        this.hoverClient.y = y;
+      } else this.hoverClient = { x, y };
       const tracked = this.pointers.get(e.pointerId);
       if (tracked) {
-        tracked.x = e.clientX;
-        tracked.y = e.clientY;
+        tracked.x = x;
+        tracked.y = y;
       }
       if (this.pinch && this.pointers.size >= 2) {
         const [a, b] = [...this.pointers.values()].filter((q) => q.type === "touch");
@@ -390,10 +395,10 @@ export class ViewportInput {
       }
       if (this.panning) {
         const pan = this.panning;
-        if (pan.middle && !pan.moved && Math.hypot(e.clientX - pan.x, e.clientY - pan.y) < 1) return;
+        if (pan.middle && !pan.moved && Math.hypot(x - pan.x, y - pan.y) < 1) return;
         pan.moved = true;
         this.middleClick = null;
-        view.panTo(pan.px + (e.clientX - pan.x) * view.dpr, pan.py + (e.clientY - pan.y) * view.dpr);
+        view.panTo(pan.px + (x - pan.x) * view.dpr, pan.py + (y - pan.y) * view.dpr);
         return;
       }
       if (this.hostGesture && this.hostGesture.pointerId === e.pointerId) {
@@ -407,7 +412,7 @@ export class ViewportInput {
       if (this.interaction && this.editor.hostTool !== null && !this.hostGesture) {
         const binding = this.interaction;
         if (binding.hover) this.safe(() => binding.hover!(this.sample(e)));
-        this.editor.setHover(this.toDoc(e.clientX, e.clientY));
+        this.editor.setHover(this.toDoc(x, y));
         return;
       }
       if (this.drawingPointer === e.pointerId) {
@@ -422,10 +427,8 @@ export class ViewportInput {
           // Freehand strokes still use every sample to follow the actual pointer path.
           for (const sample of events) this.editor.pointerMove(this.input(sample));
         }
-      } else if (this.drawingPointer === null) {
-        this.editor.setHover(this.toDoc(e.clientX, e.clientY));
       } else {
-        this.editor.setHover(this.toDoc(e.clientX, e.clientY));
+        this.editor.setHover(this.toDoc(x, y));
       }
     });
 

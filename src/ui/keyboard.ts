@@ -13,6 +13,12 @@ import * as FramesPanel from "./frames-panel.js";
 import * as Zen from "./zen.js";
 import * as AiTool from "./ai-tool.js";
 
+function useKeyboardCursor(ws: Workspace): void {
+  if (ws.kbdCursor) return;
+  ws.kbdCursor = true;
+  ws.els.canvas.addEventListener("pointermove", () => (ws.kbdCursor = false), { once: true });
+}
+
 export function onKey(ws: Workspace, ev: KeyboardEvent): void {
   ws.lastPressed = null; // the keyboard is in use: a later dialog returns focus to the focused control
   const t = ev.composedPath()[0] as HTMLElement | undefined;
@@ -127,7 +133,7 @@ export function onKey(ws: Workspace, ev: KeyboardEvent): void {
     return handled(() => {
       const x = ed.doc.width >> 1;
       const y = ed.doc.height >> 1;
-      ws.kbdCursor = true;
+      useKeyboardCursor(ws);
       ed.setHover({ x, y });
       ws.announce(ws.t("keys.crosshair", { x, y }));
     });
@@ -177,7 +183,7 @@ export function onKey(ws: Workspace, ev: KeyboardEvent): void {
       const cur = ws.kbdCursor && ed.hover ? ed.hover : { x: Math.floor(doc.width / 2), y: Math.floor(doc.height / 2) };
       const x = Math.max(0, Math.min(doc.width - 1, cur.x + (ws.kbdCursor ? d[0]! : 0)));
       const y = Math.max(0, Math.min(doc.height - 1, cur.y + (ws.kbdCursor ? d[1]! : 0)));
-      ws.kbdCursor = true;
+      useKeyboardCursor(ws);
       ed.setHover({ x, y });
       if (ed.stroking && twoStep) ed.pointerMove({ x: x + 0.5, y: y + 0.5, button: 0, shift: ev.shiftKey, alt: false, ctrl: false });
       if (ed.tool !== "shape" || !ed.paintRejected) ws.announce(`${x}, ${y}`);
