@@ -89,10 +89,12 @@ export async function run(n, ctx) {
         throw new Error("HD stroke missed a landmark");
       }
     };
-    const afterRelease = s.releaseFrame ? (ms, fromMove) => {
+    const afterRelease = s.releaseFrame ? (ms, fromMove, refresh, finalWork) => {
       checkCommit();
       (out.metrics.releaseFrame ??= []).push(ms);
       (out.metrics.lastMoveFrame ??= []).push(fromMove);
+      (out.metrics.refresh ??= []).push(refresh);
+      (out.metrics.finalWork ??= []).push(finalWork);
     } : undefined;
     let r, restore;
     // Split history work from input routing. Only instrument this drag's edit.

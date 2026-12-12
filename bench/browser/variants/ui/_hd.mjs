@@ -105,11 +105,11 @@ export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove, 
   await nextTask();
   if (afterDown) await afterDown();
   const move = [], interval = [], work = [], writes = [];
-  let last = 0, lastDispatch = 0;
+  let last = 0, lastDispatch = 0, lastStamp;
   let firstWork, firstDrawWork, firstDrawWrites;
   await new Promise((done, reject) => {
     let i = 0;
-    const cb = () => {
+    const cb = (stamp) => {
       const t = performance.now();
       if (last) interval.push(t - last);
       last = t;
@@ -144,6 +144,7 @@ export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove, 
       else pointer(s.canvas, "pointermove", p.x, p.y, button);
       move.push(performance.now() - dispatchStart);
       lastDispatch = dispatchStart;
+      lastStamp = stamp;
       s.profiler?.begin("frame");
       nextTask().then(() => {
         work.push(performance.now() - t);
@@ -157,11 +158,15 @@ export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove, 
   pointer(s.canvas, "pointerup", releasePoint.x, releasePoint.y, 0);
   const up = performance.now() - upStart;
   if (afterRelease) {
-    await settle(1);
+    const frameStamp = await nextFrame();
+    const frameStart = performance.now();
+    await nextTask();
     // An earlier last draw can leave more time until the next refresh. Keep the
     // previous input as a second starting point for the same verified response.
     const end = performance.now();
-    afterRelease(end - upStart, end - lastDispatch);
+    // Separate the animation clock from work after the callback begins.
+    // Neither timestamp measures when a physical display presents pixels.
+    afterRelease(end - upStart, end - lastDispatch, frameStamp - lastStamp, end - frameStart);
     await settle(1);
   } else await settle(2);
   const metrics = { events: moves, interval, work, writes, down, up, firstWork, firstDrawWork, firstDrawWrites, renderer: rendererOf(s.el) };
