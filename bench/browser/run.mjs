@@ -52,6 +52,7 @@ Environment
   --touch                   Emulate a touch screen (browser context hasTouch; pointer: coarse)
   --vite                    Serve through Vite so variants can import src/**/*.ts
   --memory                  Record performance.measureUserAgentSpecificMemory after trials
+  --diagnostics             Capture Chromium CPU profiles and function coverage (untimed diagnosis only)
   --port N                  Server port (default: PE_BENCH_PORT, else a free port)
   --cdp <url>               Drive an already running Chromium over CDP instead of launching one, e.g.
                             Chrome on an Android phone: adb forward tcp:9124
@@ -94,6 +95,7 @@ const { values: opt } = parseArgs({
     touch: { type: "boolean" },
     vite: { type: "boolean" },
     memory: { type: "boolean" },
+    diagnostics: { type: "boolean" },
     port: { type: "string" },
     cdp: { type: "string" },
     alpha: { type: "string" },
@@ -137,6 +139,9 @@ const parseValue = (v) => {
 };
 
 const scenario = await loadScenario(opt.scenario);
+if (opt.diagnostics && (opt.browser !== "chromium" || opt["reuse-page"])) {
+  throw new Error("--diagnostics needs fresh Chromium pages");
+}
 const variantNames = opt.variants ? opt.variants.split(",").map((s) => s.trim()).filter(Boolean) : scenario.variants ?? [];
 if (!opt.probe && variantNames.length < 1) {
   console.error("No variants. Pass --scenario or --variants (see --list).");
@@ -337,6 +342,10 @@ function shuffle(xs, rand) {
 const server = await startServer();
 const { browser, context, args } = await launch();
 const started = new Date();
+const outDir = resolve(opt.out ?? join(repo, "bench/results"));
+await mkdir(outDir, { recursive: true });
+const stamp = started.toISOString().replace(/[:T]/g, "-").replace(/\..*$/, "");
+const base = join(outDir, `${scenario.name}-${stamp}${opt.label ? `-${opt.label}` : ""}`);
 
 const probePage = await openPage(context, server.url);
 const env = {
@@ -388,6 +397,11 @@ for (const [pi, params] of paramSets.entries()) {
       try {
         if (!p) {
           p = await openPage(context, server.url);
+          if (opt.diagnostics) {
+            await p.cdp.send("Profiler.enable");
+            await p.cdp.send("Profiler.startPreciseCoverage", { callCount: true, detailed: false });
+            await p.cdp.send("Profiler.start");
+          }
           await p.page.evaluate((u) => window.__bench.load(u), v.url);
           if (cfg.reusePage) v.page = p;
         }
@@ -401,6 +415,13 @@ for (const [pi, params] of paramSets.entries()) {
         const after = await cdpMetrics(p.cdp);
         const memory = opt.memory ? await p.page.evaluate(() => window.__bench.memory()) : null;
         await p.page.evaluate(() => window.__bench.teardown());
+        if (opt.diagnostics) {
+          const { profile } = await p.cdp.send("Profiler.stop");
+          const { result } = await p.cdp.send("Profiler.takePreciseCoverage");
+          await p.cdp.send("Profiler.stopPreciseCoverage");
+          const coverage = result.filter(s => s.url.startsWith(server.url + "/"));
+          await writeFile(`${base}-${pi}-${r}-${state.indexOf(v)}.profile.json`, JSON.stringify({ params, profile, coverage }));
+        }
         const cdp = before && after ? Object.fromEntries(CDP_KEYS.map((k) => [k, k === "JSHeapUsedSize" || k === "Nodes" ? after[k] : after[k] - before[k]])) : null;
         v.rounds.push(res.samples);
         v.roundInfo.push({ round: r, setupMs, custom: res.custom, metrics: res.metrics, loaf: res.loaf, info: res.info, cdp, memory, errors: p.errors.splice(0) });
@@ -517,11 +538,7 @@ for (const run of runs) {
   if (errs.length) lines.push("Page errors:", "", ...[...new Set(errs)].slice(0, 10).map((e) => `- ${e}`), "");
 }
 
-const outDir = resolve(opt.out ?? join(repo, "bench/results"));
-await mkdir(outDir, { recursive: true });
-const stamp = started.toISOString().replace(/[:T]/g, "-").replace(/\..*$/, "");
-const base = join(outDir, `${scenario.name}-${stamp}${opt.label ? `-${opt.label}` : ""}`);
-await writeFile(`${base}.json`, JSON.stringify({ scenario: { ...scenario }, config: cfg, env, runs }, null, 1) + "\n");
+await writeFile(`${base}.json`, JSON.stringify({ scenario: { ...scenario }, config: cfg, env, runs, diagnostics: !!opt.diagnostics }, null, 1) + "\n");
 await writeFile(`${base}.md`, lines.join("\n"));
 console.log(lines.join("\n"));
 console.log(`\nWrote ${relative(repo, base)}.json and .md`);
