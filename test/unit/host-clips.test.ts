@@ -183,6 +183,9 @@ describe("clips: validation and lifetime", () => {
     const id = first.id;
     let reads = 0;
     Object.defineProperty(first, "id", { get() { reads++; return id; } });
+    ctl.setClips([{ key: "long", name: "Loop", occurrences: clips.flatMap((c) => c.occurrences) }]);
+    expect.soft(reads).toBeLessThan(10);
+    reads = 0;
     ctl.setClips(clips);
     const installation = reads;
     reads = 0;

@@ -544,13 +544,13 @@ export class Editor {
     this.clipChanged();
   }
 
-  /** One synchronous pass over clip addresses. Count across clips, including alternates. */
-  clipFrameLookup(): (id: string) => boolean {
+  /** One synchronous pass. Use a known position count, or count lookups while pruning. */
+  clipFrameLookup(): (id: string, positions?: number) => boolean {
     const doc = this.doc;
     let lookups = 0;
     let ids: Set<string> | undefined;
-    return (id) => {
-      if (++lookups < 32 || doc.frames.length < 64 || doc.frame !== findFrame || doc.frames.find !== findInArray) {
+    return (id, positions = ++lookups) => {
+      if (positions < 32 || doc.frames.length < 64 || doc.frame !== findFrame || doc.frames.find !== findInArray) {
         return !!doc.frame(id);
       }
       ids ??= new Set(doc.frames.map((f) => f.id));

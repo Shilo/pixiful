@@ -868,10 +868,11 @@ export class HostController implements HostEditorController {
     const original = ed.doc;
     const sequence = original.history.sequence;
     const hasFrame = ed.clipFrameLookup();
+    let positions = 0;
     const checkFrame = (key: string, i: number, id: string, alternate: boolean) => {
       const doc = ed.doc;
       const stable = doc === original && doc.history.sequence === sequence && !doc.mutating;
-      if (typeof id === "string" && (stable ? hasFrame(id) : doc.frame(id))) return;
+      if (typeof id === "string" && (stable ? hasFrame(id, positions) : doc.frame(id))) return;
       const field = alternate ? "alternateFrameId" : `frame "${id}"`;
       throw refusedError({ code: "unknown-address", message: `Clip "${key}" position ${i + 1}: ${field} is not in the current document.` });
     };
@@ -880,6 +881,9 @@ export class HostController implements HostEditorController {
       if (!Array.isArray(clips)) throw refusedError(invalid("setClips() takes an array of clips or null."));
       const length = clips.length;
       if (length > MAX_CLIPS) throw refusedError(invalid(`At most ${MAX_CLIPS} clips.`));
+      // Every clip needs at least one position. Refine the lower bound in input
+      // order so we never read a later host getter ahead of a validation error.
+      positions = length;
       const keys = new Set<string>();
       copy = Object.freeze(Array.from({ length }, (_, ci): EditorClip => {
         const clip = clips[ci];
@@ -893,6 +897,7 @@ export class HostController implements HostEditorController {
         const count = Array.isArray(occurrences) ? occurrences.length : 0;
         if (!count) throw refusedError(invalid(`Clip "${key}" has no frames.`));
         if (count > MAX_FRAMES) throw refusedError(invalid(`Clip "${key}" has more than ${MAX_FRAMES} positions.`));
+        positions += count - 1;
         const at = (i: number) => `Clip "${key}" position ${i + 1}`;
         return Object.freeze({
           key,
