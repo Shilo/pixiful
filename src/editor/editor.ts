@@ -4,13 +4,14 @@
  * coordinates, and the UI renders from its state and events.
  */
 import {
-  PixelBuffer, PixelDocument, Selection, TRANSPARENT, brushFootprint, clipRect, ellipse, floodFill, isLCorner, line,
+  PixelBuffer, PixelDocument, Selection, TRANSPARENT, clipRect, ellipse, floodFill, isLCorner, line,
   rectangle, rectFromPoints, snapLine, flipHorizontal, flipVertical, rotateClockwise, DEFAULT_FOREGROUND, DEFAULT_BACKGROUND,
   type CelEdit, type Color, type Rect, type DocChange, type CelAddress, type LayerPropertyChange, type FrameStructureChange,
 } from "../core/index.js";
 import { EditRefusedError, keyed, type Keyed, type Refusal } from "../index.js";
 import { refusedError } from "../core/session.js";
 import { alignedMaskWords, unionRect } from "../core/buffer.js";
+import { brushRows, stampRows, type BrushRow } from "../core/raster.js";
 import { Emitter } from "./emitter.js";
 
 const findFrame = PixelDocument.prototype.frame;
@@ -181,7 +182,9 @@ export class Editor {
   private edit: CelEdit | null = null;
   private start: { x: number; y: number } | null = null;
   private last: { x: number; y: number } | null = null;
-  private trail: Array<[number, number]> = [];
+  /** Point before the last retained pencil stamp, for Clean lines. */
+  private previous?: [number, number];
+  private spans?: Uint16Array;
   /** Pixel-perfect bookkeeping: how many retained stamps of this stroke cover each destination pixel. */
   private ink = new Map<number, number>();
   private strokeColor: Color = 0;
@@ -778,37 +781,20 @@ export class Editor {
     return this.hostTool === null && t !== "hand" && t !== "move" && t !== "select";
   }
 
-  private tip?: {
-    size: number;
-    shape: ToolSettings["shape"];
-    points: Array<[number, number]>;
-    rows: Array<[y: number, left: number, right: number]>;
-  };
+  private tip?: { shape: ToolSettings["shape"]; rows: BrushRow[] };
 
   private get tipSize(): number {
-    return this.tool === "pencil" ? this.settings.size : this.settings.eraserSize;
+    return this.tool === "pencil" ? this.settings.size : this.tool === "eraser" ? this.settings.eraserSize : 1;
   }
 
-  /** The cursor and stamps share one footprint until the brush changes. */
-  footprint(): Array<[number, number]> | null {
-    if (this.tool === "pencil" || this.tool === "eraser") {
-      const { shape } = this.settings;
-      const size = this.tipSize;
-      if (size !== this.tip?.size || shape !== this.tip.shape) {
-        const points = brushFootprint(size, shape);
-        // Both brush shapes are solid, in row order, with no holes.
-        const rows: Array<[number, number, number]> = [];
-        for (const [x, y] of points) {
-          const last = rows[rows.length - 1];
-          if (last && last[0] === y) last[2] = x + 1;
-          else rows.push([y, x, x + 1]);
-        }
-        this.tip = { size, shape, points, rows };
-      }
-      return this.tip.points;
+  /** Stamps and cursor share solid rows, with an exclusive right edge. */
+  brushRows(): BrushRow[] {
+    const { shape } = this.settings;
+    const size = this.tipSize;
+    if (size !== this.tip?.rows.length || shape !== this.tip.shape) {
+      this.tip = { shape, rows: brushRows(size, shape) };
     }
-    if (this.tool === "shape" || this.tool === "fill" || this.tool === "picker") return [[0, 0]];
-    return null;
+    return this.tip.rows;
   }
 
   /** Built-in input is inert while a host tool owns the canvas or playback runs, and for disallowed tools. */
@@ -896,10 +882,9 @@ export class Editor {
         this.commitFloating();
         this.edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, this.tool === "pencil" && !erasing ? "Draw" : "Erase");
         if (this.tipSize >= 8 && !this.mirroring && !this.doc.host && !this.selection) this.edit._prepareStroke();
-        this.trail = [[x, y]];
         this.ink.clear();
         this.stroking = true;
-        if (!this.previewPaint(this.edit, () => this.stamp(x, y, this.footprint() ?? [[0, 0]], this.paintLocked))) {
+        if (!this.previewPaint(this.edit, () => this.paintSample(x, y))) {
           this.cancelStroke();
           return;
         }
@@ -974,19 +959,7 @@ export class Editor {
       case "eraser": {
         if (x === this.last.x && y === this.last.y) return;
         const from = this.last;
-        let skipFirst = true;
-        this.previewPaint(this.edit!, () => {
-          const footprint = this.footprint() ?? [[0, 0]];
-          // Resolve the layer once inside this sample, before the host sees its proposal.
-          const locked = this.paintLocked;
-          line(from.x, from.y, x, y, (px, py) => {
-            if (skipFirst) {
-              skipFirst = false;
-              return;
-            }
-            this.continueStroke(px, py, footprint, locked);
-          });
-        });
+        this.previewPaint(this.edit!, () => this.paintSample(x, y, from));
         break;
       }
       case "shape":
@@ -1034,7 +1007,6 @@ export class Editor {
     }
     this.dragOffset = null;
     this.start = null;
-    this.trail = [];
     if (this.releasePending) this.releaseTool();
     this.events.emit("state", "stroke");
   }
@@ -1130,43 +1102,118 @@ export class Editor {
     this.stroking = false;
     this.dragOffset = null;
     this.start = null;
-    this.trail = [];
     if (this.releasePending) this.releaseTool();
     if (was) this.events.emit("state", "stroke");
   }
 
-  private continueStroke(x: number, y: number, footprint: Array<[number, number]>, locked: boolean): void {
-    const t = this.trail;
-    // Only a pencil can remove an elbow. Keep its last three retained points
-    // even when Clean lines is switched on partway through a stroke.
-    if (this.tool === "pencil") t.push([x, y]);
-    // Pixel-perfect: a 1px pencil drops the elbow pixel of L-shaped steps.
-    if (this.tool === "pencil" && this.settings.pixelPerfect && this.settings.size === 1 && t.length >= 3) {
-      const a = t[t.length - 3]!;
-      const b = t[t.length - 2]!;
-      const c = t[t.length - 1]!;
-      if (isLCorner(a, b, c)) {
-        // Remove the elbow stamp's contribution; a pixel goes back to its original
-        // value only when no other retained stamp (including mirror images and
-        // revisits) still covers it.
-        const e = this.edit!;
-        for (const j of this.destinations(b[0], b[1], locked)) {
-          const n = (this.ink.get(j) ?? 1) - 1;
-          if (n > 0) {
-            this.ink.set(j, n);
-            continue;
-          }
-          this.ink.delete(j);
-          e.buffer.data[j] = e.original[j]!;
-          const mx = j % e.buffer.width;
-          const my = (j - mx) / e.buffer.width;
-          e.touch({ x: mx, y: my, w: 1, h: 1 });
-        }
-        t.splice(t.length - 2, 1);
-      }
+  private paintSample(x: number, y: number, from?: { x: number; y: number }): void {
+    const e = this.edit!;
+    const { data, width, height } = e.buffer;
+    const rows = this.brushRows();
+    const pencil = this.tool === "pencil";
+    const color = pencil ? this.strokeColor : TRANSPARENT;
+    const locked = this.paintLocked;
+    const solid = !locked && !this.selection && !this.mirroring;
+    // Combining wide stamps pays for longer moves. Keep short moves direct
+    // and honor a host's write boundary at every stamp.
+    if (from && solid && rows.length > 1 && !this.doc.host &&
+        Math.max(Math.abs(x - from.x), Math.abs(y - from.y)) >= 8) {
+      this.sweep(e, rows, color, from, x, y);
+      return;
     }
-    if (t.length > 3) t.shift();
-    this.stamp(x, y, footprint, locked);
+    let last: [number, number] | undefined = from && [from.x, from.y];
+    const stamp = (cx: number, cy: number) => {
+      if (pencil) {
+        const next: [number, number] = [cx, cy];
+        if (last && this.previous && this.settings.pixelPerfect && rows.length === 1 && isLCorner(this.previous, last, next)) {
+          // Keep contributions from revisits and overlapping mirror images.
+          for (const j of this.destinations(last[0], last[1], locked)) {
+            const n = (this.ink.get(j) ?? 1) - 1;
+            if (n > 0) this.ink.set(j, n);
+            else {
+              this.ink.delete(j);
+              data[j] = e.original[j]!;
+              e.touch({ x: j % width, y: Math.floor(j / width), w: 1, h: 1 });
+            }
+          }
+        } else this.previous = last;
+        last = next;
+      }
+      let minX = width, minY = height, maxX = -1, maxY = -1;
+      if (solid && Number.isInteger(cx) && Number.isInteger(cy)) {
+        stampRows(rows, cx, cy, width, height, (row, a, b) => {
+          if (rows.length === 1) {
+            const j = row * width + a;
+            data[j] = color;
+            if (pencil) this.ink.set(j, (this.ink.get(j) ?? 0) + 1);
+          } else data.fill(color, row * width + a, row * width + b);
+          minX = Math.min(minX, a);
+          maxX = Math.max(maxX, b - 1);
+          minY = Math.min(minY, row);
+          maxY = row;
+        });
+      } else {
+        const plot = this.symmetricPlot((px, py) => {
+          if (!e.buffer.inBounds(px, py) || this.selectionBlocks(px, py, locked)) return;
+          data[py * width + px] = color;
+          minX = Math.min(minX, px);
+          maxX = Math.max(maxX, px);
+          minY = Math.min(minY, py);
+          maxY = Math.max(maxY, py);
+        });
+        for (const [dy, left, right] of rows) for (let dx = left; dx < right; dx++) plot(cx + dx, cy + dy);
+        if (rows.length === 1 && pencil) {
+          for (const j of this.destinations(cx, cy, locked)) this.ink.set(j, (this.ink.get(j) ?? 0) + 1);
+        }
+      }
+      if (maxX >= minX) e.touch({ x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 });
+    };
+    if (!from) return stamp(x, y);
+    let first = true;
+    line(from.x, from.y, x, y, (px, py) => {
+      if (!first) stamp(px, py);
+      first = false;
+    });
+  }
+
+  /** A Bresenham segment visits adjacent columns and moves monotonically in y.
+   * Each tip row includes its center, so the covered pixels on any given row
+   * form one span. Zero as the exclusive end means the row is empty. */
+  private sweep(e: CelEdit, rows: BrushRow[], color: Color, from: { x: number; y: number }, x: number, y: number): void {
+    const { data, width, height } = e.buffer;
+    if (!this.spans || this.spans.length < 2 * height) this.spans = new Uint16Array(2 * height);
+    const spans = this.spans;
+    spans.fill(0);
+    let top = height, bottom = -1;
+    let start: number | undefined, lastX = from.x, lastY = from.y;
+    const extend = (row: number, a: number, b: number) => {
+      const i = row * 2;
+      if (!spans[i + 1] || a < spans[i]!) spans[i] = a;
+      if (b > spans[i + 1]!) spans[i + 1] = b;
+      top = Math.min(top, row);
+      bottom = Math.max(bottom, row);
+    };
+    const flush = () => {
+      if (start !== undefined) stampRows(rows, Math.min(start, lastX), lastY, width, height, extend, Math.max(start, lastX));
+    };
+    line(from.x, from.y, x, y, (cx, cy) => {
+      if (cx === from.x && cy === from.y) return;
+      if (cy !== lastY) {
+        flush();
+        start = undefined;
+      }
+      start ??= cx;
+      if (cx === x && cy === y) this.previous = [lastX, lastY];
+      lastX = cx;
+      lastY = cy;
+    });
+    flush();
+    for (let row = top; row <= bottom; row++) {
+      const i = row * 2, a = spans[i]!, b = spans[i + 1]!;
+      if (!b) continue;
+      data.fill(color, row * width + a, row * width + b);
+      e.touch({ x: a, y: row, w: b - a, h: 1 });
+    }
   }
 
   /** Distinct in-bounds, unmasked destination indices of a 1px stamp at (x, y), with symmetry. */
@@ -1219,44 +1266,6 @@ export class Editor {
     return this.settings.mirrorX || this.settings.mirrorY;
   }
 
-  private stamp(cx: number, cy: number, footprint: Array<[number, number]>, locked: boolean): void {
-    const e = this.edit;
-    if (!e) return;
-    const color = this.tool === "eraser" ? TRANSPARENT : this.strokeColor;
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    if (footprint.length > 1 && this.tip?.points === footprint && !locked && !this.selection && !this.mirroring &&
-        Number.isInteger(cx) && Number.isInteger(cy)) {
-      const { data, width, height } = e.buffer;
-      for (const [dy, left, right] of this.tip.rows) {
-        const y = cy + dy;
-        if (y < 0 || y >= height) continue;
-        const x = Math.max(0, cx + left), end = Math.min(width, cx + right);
-        if (x >= end) continue;
-        data.fill(color, y * width + x, y * width + end);
-        minX = Math.min(minX, x);
-        maxX = Math.max(maxX, end - 1);
-        minY = Math.min(minY, y);
-        maxY = y;
-      }
-    } else {
-      const plot = this.symmetricPlot((x, y) => {
-        if (!e.buffer.inBounds(x, y) || this.selectionBlocks(x, y, locked)) return;
-        e.buffer.data[y * e.buffer.width + x] = color;
-        if (x < minX) minX = x;
-        if (y < minY) minY = y;
-        if (x > maxX) maxX = x;
-        if (y > maxY) maxY = y;
-      });
-      for (const [dx, dy] of footprint) plot(cx + dx, cy + dy);
-    }
-    if (maxX >= minX) e.touch({ x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 });
-    if (footprint.length === 1 && this.tool === "pencil") {
-      for (const j of this.destinations(cx, cy, locked)) this.ink.set(j, (this.ink.get(j) ?? 0) + 1);
-    }
-  }
 
   private drawShape(x: number, y: number, p: PointerInput): void {
     const e = this.edit;

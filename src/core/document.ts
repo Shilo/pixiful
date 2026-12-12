@@ -1287,7 +1287,7 @@ export class CelEdit {
   private readonly tilesX: number;
   private tiles = new Set<number>();
   private stroke?: {
-    tiles: Map<number, { r: Rect; before: Uint32Array; after: Uint32Array<ArrayBuffer> }>;
+    tiles: Map<number, { r: Rect; before: Uint32Array; after: Uint32Array<ArrayBuffer>; changed: boolean }>;
     pending: Set<number>;
   };
   private bounds: Rect | null = null;
@@ -1415,10 +1415,11 @@ export class CelEdit {
       let patch = tiles.get(t);
       if (!patch) {
         const r = this.tileRect(t);
-        patch = { r, before: copyRows(this.before, width, r), after: new Uint32Array(r.w * r.h) };
+        patch = { r, before: copyRows(this.before, width, r), after: new Uint32Array(r.w * r.h), changed: false };
         tiles.set(t, patch);
       }
       copyRows(data, width, patch.r, patch.after);
+      patch.changed = changedTile(patch.r, width, this.before, data);
     }
     pending.clear();
   }
@@ -1541,15 +1542,16 @@ export class CelEdit {
     const prepared = this.stroke?.tiles;
     // History owns these arrays once committed. A stale edit must not refill them.
     this.stroke = undefined;
-    for (const t of prepared ? this.tiles : [...this.tiles].sort((a, b) => a - b)) {
-      const patch = prepared?.get(t);
-      const r = patch?.r ?? this.tileRect(t);
-      if (!changedTile(r, w, this.before, data)) continue;
-      if (patch) {
+    if (prepared) {
+      // The last flush checked each pending tile against the original.
+      for (const patch of prepared.values()) {
+        if (!patch.changed) continue;
         patches.push(patch);
-        bounds = unionRect(bounds, r);
-        continue;
+        bounds = unionRect(bounds, patch.r);
       }
+    } else for (const t of [...this.tiles].sort((a, b) => a - b)) {
+      const r = this.tileRect(t);
+      if (!changedTile(r, w, this.before, data)) continue;
       // Keep sparse changes as tiles, but copy adjacent changed tiles in one strip.
       // Large edits then need one copy per strip row instead of a copy per tile row.
       const last = rects.at(-1);

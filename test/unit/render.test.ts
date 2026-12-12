@@ -9,8 +9,43 @@ import {
 import { FrameSource, sliceBudget } from "../../src/ui/render/frame-source.js";
 import { Canvas2DBackend, StripMap, stripZoom, useStrips } from "../../src/ui/render/canvas2d.js";
 import { VectorPass } from "../../src/ui/render/vector.js";
-import { PixelDocument, Selection } from "../../src/core/index.js";
+import { brushFootprint, PixelDocument, Selection } from "../../src/core/index.js";
 import { Editor } from "../../src/editor/editor.js";
+
+describe("brush cursor", () => {
+  it.each([false, true])("fills the clipped footprint one row at a time (reflected: %s)", reflected => {
+    const ed = new Editor(new PixelDocument({ width: 48, height: 48 }));
+    if (reflected) ed.displayReflection = { x: 0, width: 48 };
+    const pass = new VectorPass(ed);
+    const view = { zoom: 0.25, dpr: 2, panX: 2, panY: -1, width: 48, height: 48, insetX: 0, insetY: 0, showRulers: false };
+    const style = { token: (_: string, fallback: string) => fallback, fontFamily: () => "sans-serif" };
+    for (const shape of ["round", "square"] as const) for (const size of [1, 7, 32]) {
+      ed.updateSettings({ size, shape });
+      for (const x of [-40, 0, 23, 47]) {
+        ed.setHover({ x, y: 11 });
+        const covered: number[] = [];
+        let calls = 0, outlines = 0;
+        const ctx = {
+          fillRect(u: number, v: number, w: number, h: number) {
+            calls++;
+            expect(h).toBe(view.zoom);
+            const index = ((v - view.panY) * 48 + u - view.panX) / view.zoom;
+            for (let i = 0; i < w / view.zoom; i++) covered.push(index + i);
+          },
+          strokeRect() { outlines++; },
+        } as unknown as CanvasRenderingContext2D;
+        pass.draw(ctx, view, style);
+        const expected = brushFootprint(size, shape)
+          .map(([dx, dy]) => [x + (reflected ? -dx : dx), 11 + dy] as const)
+          .filter(([a, b]) => a >= 0 && a < 48 && b >= 0 && b < 48)
+          .map(([a, b]) => b * 48 + a);
+        expect(covered).toEqual(expected.sort((a, b) => a - b));
+        expect(calls).toBeLessThanOrEqual(size);
+        expect(outlines).toBe(expected.length ? 2 : 0);
+      }
+    }
+  });
+});
 
 describe("rectangle selection outline", () => {
   it.each([false, true])("matches the original mask path without materializing the selection (reflected: %s)", (reflected) => {

@@ -4,4 +4,5 @@
  * Node and tests.
  */
 export * from "./engine.js";
+export * from "./points.js";
 export * from "./gif.js";

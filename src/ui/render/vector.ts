@@ -4,6 +4,7 @@
  * mirror axes, host overlays (ascending order, then registration), tool cursor, rulers.
  */
 import { alpha, toHex } from "../../core/index.js";
+import { stampRows } from "../../core/raster.js";
 import type { Editor } from "../../editor/editor.js";
 
 export interface ViewportOverlayEntry {
@@ -262,40 +263,27 @@ export class VectorPass {
     const ed = this.editor;
     const h = ed.hover;
     if (!h || !ed.brushCursor) return;
-    const sourceFootprint = ed.footprint();
-    if (!sourceFootprint) return;
-    const fp = ed.displayReflection ? sourceFootprint.map(([dx, dy]) => [ed.rasterDeltaX(dx), dy] as const) : sourceFootprint;
-    // Off the paper there is nothing to preview: no stray outline follows the pointer across the matte.
-    if (!fp.some(([dx, dy]) => h.x + dx >= 0 && h.y + dy >= 0 && h.x + dx < ed.doc.width && h.y + dy < ed.doc.height)) return;
+    const rows = ed.brushRows();
     const z = v.zoom;
-    // Proof of effect: show exactly which pixels the next click will paint.
-    const paintColor = ed.tool === "eraser" ? null : ed.primary;
-    if (paintColor !== null && alpha(paintColor) > 0 && ed.tool !== "picker" && ed.tool !== "fill") {
-      ctx.fillStyle = toHex(paintColor);
+    const paint = ed.tool === "pencil" || ed.tool === "shape";
+    const fill = paint && alpha(ed.primary) > 0;
+    let visible = false;
+    if (fill) {
+      ctx.fillStyle = toHex(ed.primary);
       ctx.globalAlpha = 0.85;
-      for (const [dx, dy] of fp) {
-        const x = h.x + dx;
-        const y = h.y + dy;
-        if (x < 0 || y < 0 || x >= ed.doc.width || y >= ed.doc.height) continue;
-        ctx.fillRect(v.panX + x * z, v.panY + y * z, z, z);
-      }
-      ctx.globalAlpha = 1;
     }
-    // Outline of the footprint, two-tone so it reads on any color.
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const [dx, dy] of fp) {
-      minX = Math.min(minX, dx);
-      minY = Math.min(minY, dy);
-      maxX = Math.max(maxX, dx);
-      maxY = Math.max(maxY, dy);
-    }
-    const rx = v.panX + (h.x + minX) * z;
-    const ry = v.panY + (h.y + minY) * z;
-    const rw = (maxX - minX + 1) * z;
-    const rh = (maxY - minY + 1) * z;
+    const cx = ed.displayReflection && rows.length % 2 === 0 ? h.x - 1 : h.x;
+    stampRows(rows, cx, h.y, ed.doc.width, ed.doc.height, (y, x, end) => {
+      visible = true;
+      if (fill) ctx.fillRect(v.panX + x * z, v.panY + y * z, (end - x) * z, z);
+    });
+    if (fill) ctx.globalAlpha = 1;
+    if (!visible) return;
+    // Both tips span the full diameter on each axis.
+    const rx = v.panX + (cx + rows[0]![0]) * z;
+    const ry = v.panY + (h.y + rows[0]![0]) * z;
+    const rw = rows.length * z;
+    const rh = rw;
     const lw = Math.max(1, Math.round(v.dpr));
     ctx.lineWidth = lw;
     ctx.strokeStyle = "rgba(0,0,0,0.8)";

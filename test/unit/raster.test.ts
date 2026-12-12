@@ -66,6 +66,19 @@ describe("ellipse", () => {
 });
 
 describe("brushFootprint", () => {
+  it("keeps the centered pixel coverage and order for all brush sizes", () => {
+    for (const shape of ["round", "square"] as const) {
+      for (let size = 1; size <= 64; size++) {
+        const c = (size - 1) / 2, origin = Math.floor(c);
+        const expected = [];
+        for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+          const inside = (x - c) ** 2 + (y - c) ** 2 <= size ** 2 / 4 - 0.25 + (size <= 4 ? 0.5 : 0);
+          if (shape === "square" || size <= 2 || inside) expected.push([x - origin, y - origin]);
+        }
+        expect(brushFootprint(size, shape)).toEqual(expected);
+      }
+    }
+  });
   it("size 1 is a single pixel at the origin", () => {
     expect(brushFootprint(1, "square")).toEqual([[0, 0]]);
   });
