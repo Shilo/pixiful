@@ -12,7 +12,7 @@ December 12, 2026 · [Original historical comparison](26-historical-comparison.m
 
 **Brush movement is faster on both devices.** With a 32 px brush over four full HD layers, Windows Chromium handled a movement in 3.37 ms versus 4.21 ms in the V run. The Pixel took 1.68 ms versus 5.56 ms. The size of the Windows gain varied. Firefox improved on every brush measure in the final engine check. The wait after release was sometimes longer in Windows WebKit and in a separate Windows Chromium test at quarter zoom. See the [release timing repeats](#release-timing-repeats). No comparison here establishes a guaranteed frame rate.
 
-**Moving a selection is much faster than in the November build.** With a masked selection, the time through placement fell from 68.52 to 4.04 ms on Windows Chromium and from 158.09 to 6.44 ms on the Pixel. The November build is tagged so the comparison can be repeated.
+**Moving a selection is much faster than in the November build.** In the R comparison, a full 12-move drag through placement fell from 1,029 to 293 ms on Windows Chromium and from 2,390 to 359 ms on the Pixel. One movement took 68.52 → 4.04 ms and 158.09 → 6.44 ms respectively. The November build is tagged so the comparison can be repeated.
 
 **Hosts can replace large sets of animation clips faster.** With 256 clips of 31 positions referencing frames in document order, installation fell from 16.80 to 0.82 ms on Windows and from 39.45 to 1.35 ms on the Pixel. When all the clips pointed to the first four frames, the installation difference was inconclusive. This isolates the public API call between two December 12 builds. It excludes drawing the filmstrip.
 
@@ -36,7 +36,7 @@ December 12, 2026 · [Original historical comparison](26-historical-comparison.m
 | Chromium | HD rapid step (K vs Nov) | 102.08 / 133.84 | 31.66 / 67.49 | 0.31 [0.239, 0.358] | 0.002 | 105.56 / 0.495 | faster |
 | Chromium | HD rapid step gap (K vs Nov) | 102.06 / 133.83 | 21.43 / 25.62 | 0.21 [0.174, 0.231] | <.001 | 105.55 / 0.495 | faster |
 | Chromium | Last move to frame task (K vs Nov) | 34.44 / 34.84 | 41.6 / 44.54 | 1.21 [1.18, 1.26] | <.001 | 34.33 / 0.958 | slower |
-| Chromium | Masked Move (K vs Nov) | 69.52 / 81.58 | 4.92 / 9.51 | 0.071 [0.067, 0.083] | 0.004 | 68.95 / 0.277 | faster |
+| Chromium | Masked Move dispatch (K vs Nov) | 69.52 / 81.58 | 4.92 / 9.51 | 0.071 [0.067, 0.083] | 0.004 | 68.95 / 0.277 | faster |
 | Chromium | Release to frame task (K vs Nov) | 17.7 / 18.16 | 24.71 / 27.34 | 1.4 [1.34, 1.51] | <.001 | 17.55 / 0.713 | slower |
 | Pixel | Brush release (K vs Nov) | 3.07 / 3.96 | 3.32 / 3.7 | 1.08 [0.795, 1.35] | 0.793 | 3.08 / 0.674 | unclear |
 | Pixel | Cold library (K vs Nov) | 645.64 / 661.68 | 521.34 / 541.22 | 0.807 [0.8, 0.84] | 0.004 | 644.97 / 0.898 | faster |
@@ -44,7 +44,7 @@ December 12, 2026 · [Original historical comparison](26-historical-comparison.m
 | Pixel | HD rapid step (K vs Nov) | 78.43 / 89.23 | 48.79 / 73.9 | 0.622 [0.588, 0.688] | 0.004 | 76.66 / 0.495 | faster |
 | Pixel | HD rapid step gap (K vs Nov) | 78.38 / 89.2 | 18.54 / 26.44 | 0.237 [0.216, 0.275] | <.001 | 76.63 / 0.495 | faster |
 | Pixel | Last move to frame task (K vs Nov) | 35.71 / 39.66 | 35.81 / 36.8 | 1 [0.962, 1.03] | 0.875 | 36.37 / 0.318 | unclear |
-| Pixel | Masked Move (K vs Nov) | 156.52 / 184.7 | 6.35 / 16.5 | 0.041 [0.04, 0.043] | 0.004 | 155.95 / 1.000 | faster |
+| Pixel | Masked Move dispatch (K vs Nov) | 156.52 / 184.7 | 6.35 / 16.5 | 0.041 [0.04, 0.043] | 0.004 | 155.95 / 1.000 | faster |
 | Pixel | Release to frame task (K vs Nov) | 18.71 / 22.33 | 19.13 / 20.55 | 1.02 [0.934, 1.09] | 0.713 | 19.22 / 0.494 | unclear |
 
 ### R against the same tag
@@ -59,7 +59,8 @@ The November build and R used identical geometry and one sample per move at 0.25
 | Chromium | HD rapid step (R vs Nov) | 102.96 / 136.12 | 24.42 / 42.77 | 0.237 [0.217, 0.306] | 0.002 | 104.45 / 0.875 | faster |
 | Chromium | HD rapid step gap (R vs Nov) | 102.95 / 136.1 | 17.94 / 26.35 | 0.174 [0.162, 0.179] | <.001 | 104.44 / 0.875 | faster |
 | Chromium | Last move to frame task (R vs Nov) | 34.41 / 35.65 | 35.89 / 37.31 | 1.04 [1.01, 1.07] | 0.013 | 34.48 / 0.885 | slower |
-| Chromium | Masked Move (R vs Nov) | 68.52 / 79.49 | 4.04 / 7.49 | 0.059 [0.049, 0.064] | 0.004 | 67.88 / 0.201 | faster |
+| Chromium | Masked Move dispatch (R vs Nov) | 68.52 / 79.49 | 4.04 / 7.49 | 0.059 [0.049, 0.064] | 0.004 | 67.88 / 0.201 | faster |
+| Chromium | Full masked drag (R vs Nov) | 1029.47 / 1036.61 | 292.80 / 294.42 | 0.284 [0.281, 0.286] | 0.002 | 1030.20 / 1.000 | faster |
 | Chromium | Release to frame task (R vs Nov) | 17.63 / 18.8 | 18.76 / 20.46 | 1.06 [0.998, 1.12] | 0.035 | 17.79 / 0.436 | unclear |
 | Pixel | Brush release (R vs Nov) | 3.13 / 4.59 | 3.15 / 3.95 | 1.01 [0.774, 1.37] | 0.977 | 2.74 / 0.436 | unclear |
 | Pixel | Cold library (R vs Nov) | 637.47 / 682.35 | 538.45 / 551.81 | 0.845 [0.774, 0.859] | 0.004 | 652.5 / 0.523 | faster |
@@ -67,8 +68,42 @@ The November build and R used identical geometry and one sample per move at 0.25
 | Pixel | HD rapid step (R vs Nov) | 82.36 / 106.99 | 47.95 / 85.63 | 0.582 [0.55, 0.663] | 0.004 | 85.38 / 0.875 | faster |
 | Pixel | HD rapid step gap (R vs Nov) | 82.3 / 106.83 | 18.42 / 30.16 | 0.224 [0.206, 0.251] | <.001 | 85.22 / 0.875 | faster |
 | Pixel | Last move to frame task (R vs Nov) | 37.75 / 42.44 | 35.69 / 37.44 | 0.945 [0.893, 1.02] | 0.237 | 35.2 / 0.126 | unclear |
-| Pixel | Masked Move (R vs Nov) | 158.09 / 191.71 | 6.44 / 14.3 | 0.041 [0.039, 0.042] | 0.004 | 157.16 / 0.201 | faster |
+| Pixel | Masked Move dispatch (R vs Nov) | 158.09 / 191.71 | 6.44 / 14.3 | 0.041 [0.039, 0.042] | 0.004 | 157.16 / 0.201 | faster |
+| Pixel | Full masked drag (R vs Nov) | 2389.74 / 2451.70 | 359.14 / 363.10 | 0.150 [0.146, 0.152] | 0.002 | 2362.49 / 0.371 | faster |
 | Pixel | Release to frame task (R vs Nov) | 20.67 / 24.93 | 18.64 / 20.67 | 0.902 [0.818, 1.03] | 0.175 | 18.19 / 0.069 | unclear |
+
+### Final production code against the November tag
+
+These runs compare `c861684c` with `e885eea2`, the production code at `70e1ae67`. The latter commit changed documentation only. A full drag uses [the gesture timer](../../../bench/browser/variants/ui/image-move.mjs) from lift through 12 paced movements, placement and presentation. The default Move sample measures one pointer-move dispatch. The first Pixel drag had a split between the two copies of November, so use the independent repeat. The cell hashes matched across builds in every measured drag and brush run.
+
+| Device | Workflow | Before | Candidate | Ratio [95% CI] | p | Control / p | Result |
+|---|---|---:|---:|---:|---:|---:|---|
+| Chromium | Full masked drag | 1031.48 / 1039.25 | 292.38 / 294.67 | 0.283 [0.282, 0.285] | .002 | 1037.46 / .701 | faster |
+| Pixel | Full masked drag | 1554.34 / 1589.37 | 329.29 / 335.21 | 0.212 [0.209, 0.214] | .002 | 1529.52 / .015 | control split |
+| Pixel | Full masked drag repeat | 1548.10 / 1644.02 | 323.01 / 338.62 | 0.209 [0.204, 0.211] | <.001 | 1566.09 / .536 | faster |
+| Chromium | HD rapid step | 101.77 / 124.51 | 27.96 / 53.65 | 0.275 [0.233, 0.306] | .002 | 102.35 / .875 | faster |
+| Pixel | HD rapid step | 68.73 / 74.98 | 46.75 / 51.19 | 0.680 [0.668, 0.695] | .002 | 69.54 / .128 | faster |
+| Chromium | Brush move at 25% zoom | 5.89 / 10.20 | 3.61 / 4.93 | 0.614 [0.375, 0.662] | .001 | 5.70 / .564 | faster |
+| Pixel | Brush move at 25% zoom | 6.79 / 11.05 | 2.19 / 6.94 | 0.322 [0.302, 0.340] | <.001 | 7.29 / .100 | faster |
+| Chromium | Last move to frame task | 34.55 / 34.73 | 36.41 / 37.22 | 1.05 [1.02, 1.06] | .004 | 34.41 / .564 | slower |
+| Pixel | Last move to frame task | 34.95 / 44.00 | 35.54 / 36.53 | 1.02 [0.917, 1.04] | .061 | 35.16 / 1.000 | unclear |
+
+On Windows, animation timestamps from the last move to the post-release frame spanned 33.29 → 33.34 ms. The time from that frame's callback to the next task rose from 0.86 to 2.42 ms. Three separate Chromium trace rounds showed paint work on the floating controls in both builds. The trace alone cannot separate the effects of browser scheduling, processor speed and application changes. The gap is real in this test. It does not establish a missed refresh or a change in physical display latency.
+
+Forcing layout in the style timer gave 36.42 ms versus 36.38 ms without the change. Removing the fade or disabling the pointer lockout separately gave no clear improvement. In another run, removing both shortened the interval from 36.48 to 34.66 ms but changed the way the controls work. Adding `will-change: opacity` on every floating control gave 35.88 ms, still above the 34.34 ms baseline, and could keep more compositor layers allocated. None of these experiments shipped.
+
+### Rechecking the original layer visibility result
+
+The original chart's **20% longer** Pixel visibility change was measured against December 6. This repeat put the same two builds and the final build in one randomized run per device. The earlier Pixel slowdown reproduced. The final code showed the updated artwork sooner than December 6 on both devices. Compare times within each row because the phone's speed varied between runs.
+
+| Eight-layer HD visibility, median / p95 ms | Dec 6 (`ca0823cd`) | Original chart candidate (`520b8016`) | Final (`e885eea2`) | Dec 6 control | Final / Dec 6 [95% CI] | Adjusted p / control p |
+|---|---:|---:|---:|---:|---:|---:|
+| Windows Chromium | 161.90 / 210.44 | 112.06 / 157.87 | 68.53 / 99.58 | 161.39 / 208.63 | 0.423 [0.392, 0.429] | .003 / .431 |
+| Pixel Chrome | 98.45 / 150.13 | 140.08 / 158.84 | 81.82 / 105.85 | 98.68 / 158.12 | 0.831 [0.791, 0.861] | .003 / .958 |
+
+The original candidate's Pixel ratio in this repeat was 1.42 [1.17, 1.44], adjusted p = .003. The final result corresponds to **17% less waiting on the Pixel** and **58% less on Windows** relative to December 6. These results apply to completing the visibility change, not the duration of the longest individual task.
+
+To reproduce the final comparisons, use the N settings below with seeds 2917 for Move, 3011 for its nine-round Pixel repeat, 2927 for rapid step, 2939 for the Pixel brush and 2791 for the Windows brush. Both brush runs used 12 rounds. On Windows, record the last move and post-release animation callback timestamps in `rafDrag` and retain the same frame and task wait. The uninstrumented Windows control run with the extra layout arm used seed 2701 and ten rounds. The two CSS diagnostics used seeds 2771 and 2803, nine rounds each. Visibility used the J settings, seed 2953 and the four builds in table order.
 
 ## Compared with the December 6 baseline
 
@@ -400,7 +435,8 @@ The standalone startup graph fell from six scripts to five. For a host that load
 
 ## Verification and limits
 
-- The follow-up data audit covered 2,875 measured page runs, including 1,270 on the USB Pixel. All passed focus and page-error checks, with zero misses across 111,451 sampled Windows foreground checks. All 1,280 whole-cel SHA-256 observations agreed within their respective comparisons. The counts include controls and diagnostic arms. They are not independent users or sessions.
+- The follow-up data audit covered 3,267 measured page runs, including 1,410 on the USB Pixel. All passed focus and page-error checks, with zero misses across 129,246 sampled Windows foreground checks. All 1,560 whole-cel SHA-256 observations agreed within their respective comparisons. The counts include controls and diagnostic arms. They are not independent users or sessions.
+- Six additional independent probes passed on the final frame lookup, including 400 randomized comparisons with a reference index, edits during validation, unknown references and pruning after undo.
 - The final code passed TypeScript, locale checks, both production builds, strict size checks, 1,548 unit tests with 17 skipped and 24 independent review probes. The probes include 400 randomized comparisons with linear validation and pruning near both indexing thresholds, plus grouped edits and getters that change the document. The final three-browser host and PixelDoll rerun passed 109 tests with two skipped. All 24 clean-install tests passed. Both devices passed the host, mixed-pointer and WebGL 2 recovery journeys. No public entry point changed its runtime exports.
 - Y passed TypeScript, locale checks, both production builds, strict size checks, 1,547 unit tests with 17 skipped, 109 host and PixelDoll browser tests with two skipped, and 24 clean-install integration tests. R passed 205 affected browser tests with 35 skipped and the device matrix with 261 passed and 36 skipped. The history and fill benchmarks completed. They compare algorithms in isolation.
 - On Y, both Windows and the USB Pixel passed the production WebGL 2 recovery journey and the host control and dialog checks. A separate mixed-input probe dispatched mouse, touch, pen, mouse and touch strokes in quick succession twice per device. Only the two mouse releases scheduled the extra style read. This verifies event handling with synthetic pointer types. A physical pen and a hybrid laptop remain untested.
@@ -412,7 +448,8 @@ The standalone startup graph fell from six scripts to five. For a host that load
 - R passed TypeScript, locale checks, production builds, strict bundle checks and 1,546 unit tests with 17 skipped. The Aseprite snapshot test exceeded five seconds twice during parallel browser work and passed in the full unit run with the browsers closed. Four independent Node probes passed when rerun, including 600 generated PNGs against the earlier decoder, 200 mask sequences and 3,000 wand cases.
 - The full three-engine run on Q recorded 1,438 passes, 557 skips and three timeouts. Two Firefox contexts timed out during teardown and a WebKit menu test ran out of time. All three passed with one worker and unchanged limits. The device-layout suite passed 261 cases with 36 skipped. Both forced Canvas 2D and WebGL 2 passed 37 with 14 skipped. Edge with WebGPU requested passed 49 and skipped one. A PNG fallback test timed out before opening its file menu and passed alone. All 24 clean-install host tests passed.
 - The first forced-backend pass on Windows included 24 clean-install integration passes. With the installed Edge build one Canvas 2D mapping test reached its 30 second timeout after 27.3 seconds in navigation. It passed in isolation with the same timeout. The tests use the actual WebGPU option where available, without changing automatic selection.
-- The measurements cover the named hardware, browsers, fixtures and public flows. Paid providers, physical iOS and Safari, and other GPUs were outside this run. No comparison against a native editor or another product was made.
+- The four live PixelLab SDK checks passed. In a separate foreground Chromium session on the locally served production app, a temporary PixelLab key verified, a 32 × 32 generation was kept and Undo restored the blank artwork. Undo also restored the preview. The first script missed that step and tried to draw a box while results were still open. After explicitly discarding the preview, the script confirmed a 20 × 20 selection before sending the edit. All 277 changed pixels were inside it. The browser contacted PixelLab directly, with no key in request URLs or CORS errors, and the temporary key was removed. Testing the deployed origin remains a separate release check.
+- The measurements cover the named hardware, browsers, fixtures and public flows. Physical iOS and Safari, other GPUs and live OpenAI and Gemini requests were outside this run. No comparison against a native editor or another product was made.
 
 ## Reproducing the comparisons
 

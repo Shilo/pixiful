@@ -24,6 +24,10 @@ The parent of production WebGL 2 (`6eea2c51`, before `35ebb007`) already include
 
 ## How to read the measurements
 
+The original chart compares `ca0823cd` with `520b8016`. Each vertical tick represents the December 6 median for that action on that device. The bar shows the time the second build took on the same scale. Compare each bar with its own tick. Two equally long bars can represent very different numbers of milliseconds.
+
+The percentage is `100 × (new time − old time) / old time`. A shorter bar means less waiting. The Pixel brush took 5.45 → 1.72 ms per move, or **68% less time**. A bar extending past the tick means more waiting. Pixel layer visibility took 99.82 → 119.90 ms, or **20% longer**. These percentages describe elapsed time, not a change in refresh rate. A [later comparison with both builds](27-performance-regression-review.md#rechecking-the-original-layer-visibility-result) tested the fix.
+
 Windows 10.0.26300 x64, i7-13700K, 31.7 GiB, RTX 3070 Ti, Node 24.22.1. Headed Chromium 159.0.8154.6 used hardware D3D11 at 1280 × 800, DPR 1. The physical Pixel 8 Pro used Android 17, Chrome 158.0.8127.125 on Mali-G715 at 448 × 867 CSS pixels, DPR 2.25, over USB CDP. Chrome ran the work on the phone. No CPU throttling. Only the two cold cases use the reference link (80 ms, 10 Mbps down, 2 Mbps up, HTTP cache disabled). These are fresh iframe loads without service worker startup. The app and library tests both include a first pencil action.
 
 Each round interleaved a fresh page for A, K and a duplicate A in seeded random order. Only one timed run per device at a time. Page visibility and focus were required, with a separate Windows foreground-window monitor for every local run. Interrupted Windows attempts were discarded. A longer pre-run focus wait never excuses lost focus during measurement. Phone runs check the page, with no Windows monitor. The test gestures use synthetic mouse or touch input. Frame timestamps and post-frame tasks approximate presentation. They don't measure physical touch or display latency.
@@ -50,7 +54,7 @@ The tables and diagnostic repeats cover 1,643 foreground page runs across both d
 | Cold element mount | 568.52 / 589.92 | 394.5 / 410.83 | 0.694 [0.667, 0.733] | 0.002 | 550.84 / 0.104 | faster |
 | 32 px pencil move | 4.56 / 7.56 | 2.56 / 3.08 | 0.562 [0.248, 0.617] | 0.002 | 3.6 / 0.270 | faster |
 | Mirrored rectangle preview | 5.32 / 11.2 | 0.7 / 1.82 | 0.132 [0.086, 0.184] | 0.002 | 5.29 / 0.713 | faster |
-| Masked Move | 70.24 / 79.09 | 4.09 / 8.12 | 0.058 [0.052, 0.061] | 0.002 | 70.17 / 0.495 | faster |
+| Masked Move dispatch | 70.24 / 79.09 | 4.09 / 8.12 | 0.058 [0.052, 0.061] | 0.002 | 70.17 / 0.495 | faster |
 | HD visibility to shown | 163.46 / 212.69 | 108.02 / 151.7 | 0.661 [0.642, 0.663] | 0.002 | 163.73 / 0.793 | faster |
 | HD rapid step to shown | 94.78 / 107.42 | 57.11 / 72.23 | 0.603 [0.587, 0.616] | 0.002 | 95.18 / 0.495 | faster |
 | HD step after 400 ms idle | 108.76 / 114.95 | 7.39 / 15.64 | 0.068 [0.067, 0.1] | 0.004 | 108.31 / 0.798 | faster |
@@ -80,8 +84,8 @@ The tables and diagnostic repeats cover 1,643 foreground page runs across both d
 | Cold mount repeat | 680.17 / 711.91 | 545.13 / 564.86 | 0.801 [0.767, 0.817] | 0.002 | 677.66 / 0.713 | faster |
 | 32 px pencil move | 5.45 / 7.93 | 1.72 / 5.35 | 0.315 [0.292, 0.352] | 0.002 | 5.48 / 0.875 | faster |
 | Mirrored rectangle preview | 11.51 / 22.99 | 0.915 / 1.72 | 0.079 [0.076, 0.084] | 0.002 | 11.57 / 0.431 | faster |
-| Masked Move | 99.65 / 111.44 | 4.29 / 6.16 | 0.043 [0.041, 0.045] | 0.002 | 101.24 / 0.041 | control split |
-| Masked Move repeat | 158.37 / 173.18 | 5.1 / 6.87 | 0.032 [0.03, 0.038] | <.001 | 160.5 / 1.000 | faster |
+| Masked Move dispatch | 99.65 / 111.44 | 4.29 / 6.16 | 0.043 [0.041, 0.045] | 0.002 | 101.24 / 0.041 | control split |
+| Masked Move dispatch repeat | 158.37 / 173.18 | 5.1 / 6.87 | 0.032 [0.03, 0.038] | <.001 | 160.5 / 1.000 | faster |
 | HD visibility to shown | 99.82 / 154.94 | 119.9 / 156.04 | 1.2 [1.08, 1.44] | 0.003 | 98.84 / 0.156 | slower |
 | HD rapid step to shown | 66.39 / 69.93 | 82.88 / 86.52 | 1.25 [1.23, 1.29] | 0.002 | 64.19 / 0.104 | slower |
 | HD step after 400 ms idle | 111.28 / 117.91 | 16.37 / 23.08 | 0.147 [0.123, 0.159] | 0.004 | 114.31 / 0.898 | faster |
