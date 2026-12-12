@@ -24,7 +24,7 @@ The parent of production WebGL 2 (`6eea2c51`, before `35ebb007`) already include
 
 ## How to read the measurements
 
-The six actions below compare `ca0823cd` (December 6) with `520b8016` (the first candidate in this report). Each percentage uses the December 6 median for that specific action and device as its baseline. Calculate it as `100 × (new time − old time) / old time`. A negative change means less waiting. A positive change means more waiting.
+The six actions below compare `ca0823cd` (December 6) with `520b8016` (build K in this report). Each percentage uses the December 6 median for that specific action and device as its baseline. Calculate it as `100 × (new time − old time) / old time`. A negative change means less waiting. A positive change means more waiting.
 
 | Action | Windows Chromium, median ms | Time change | Pixel 8 Pro Chrome, median ms | Time change |
 |---|---:|---:|---:|---:|
