@@ -186,6 +186,8 @@ We reran the off-center case after changing which undo tiles the editor records.
 
 The targeted line test uses the same two mirrored paths and the same HD fixture. The first three baselines are November, the early PR and 0.5.67. The fourth is the first candidate `5b317991`. The candidate in these tables is **`003987b2`**. Both line drawings match on Windows. On the Pixel, the first line on the November build differed, so the table includes only the second, off-center line. That line matched on every run.
 
+Both candidates send one notification covering the rectangle around all reflected marks. The frame source can still composite the space between them. The final change reduces work on preview restoration and undo history. The frame-work column includes dispatch, drawing and browser scheduling, so it cannot isolate a rendering gain. On the Pixel, the off-center frame-work comparison against 0.5.67 was inconclusive.
+
 ### Windows Chromium · mirrored line check
 
 | Action | Nov | Early PR | Release | First candidate | Candidate | Nov repeat | Verdicts in baseline order |
@@ -350,6 +352,7 @@ The timings of mismatched gestures remain excluded. Only the independently verif
 
 ## Correctness and limits
 
+- The final independent review replayed 1,500 mirrored-shape cases against both the release and first candidate. It checked 12,000 samples for pixel equality and event coverage, including off-canvas endpoints, selections, overlapping reflections, cancellation and history. Deliberately omitting the diagonal reflection from tile tracking broke the probe on case 17.
 - The mirrored line, rectangle and ellipse bounds tests failed before the edit and passed afterward. A separate host test keeps the original full-size preview and verifies rollback on refusal. The Clean lines test preserves the previous behavior when enabled partway through a stroke.
 - In a separate Node comparison, 1,400 deterministic edit sequences on each candidate against `5dcc237d` gave 12,600 identical whole-cel comparisons, covering previews, cancellation, commit, undo and redo. An independent review also checked 1,500 random preview sequences against the emitted dirty regions, 1,500 drawings against a separate raster oracle and 300 pencil and eraser paths.
 - Type checking, locale validation, both production builds and the size checks passed. The candidate's editor chunk measured 119,647 bytes gzip and first interaction 145,327 bytes against targets of 119,808 and 145,408. The unit run passed 1,559 tests with 17 skips. Five focused editing tests ran in each of Chromium, Firefox and WebKit on Windows. On the first candidate, fourteen passed initially. The WebKit drawing test exhausted 30 seconds during a mouse move after spending over 20 seconds before the first press. It passed unchanged in 2.8 seconds on a focused rerun. The cause of that timeout is unresolved. All 15 passed together on the final build. All 54 JavaScript files in that build matched the revised library used in the targeted benchmarks.
