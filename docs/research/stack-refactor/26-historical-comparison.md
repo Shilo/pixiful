@@ -24,9 +24,18 @@ The parent of production WebGL 2 (`6eea2c51`, before `35ebb007`) already include
 
 ## How to read the measurements
 
-The original chart compares `ca0823cd` with `520b8016`. Each vertical tick represents the December 6 median for that action on that device. The bar shows the time the second build took on the same scale. Compare each bar with its own tick. Two equally long bars can represent very different numbers of milliseconds.
+The six actions below compare `ca0823cd` (December 6) with `520b8016` (the first candidate in this report). Each percentage uses the December 6 median for that specific action and device as its baseline. Calculate it as `100 × (new time − old time) / old time`. A negative change means less waiting. A positive change means more waiting.
 
-The percentage is `100 × (new time − old time) / old time`. A shorter bar means less waiting. The Pixel brush took 5.45 → 1.72 ms per move, or **68% less time**. A bar extending past the tick means more waiting. Pixel layer visibility took 99.82 → 119.90 ms, or **20% longer**. These percentages describe elapsed time, not a change in refresh rate. A [later comparison with both builds](27-performance-regression-review.md#rechecking-the-original-layer-visibility-result) tested the fix.
+| Action | Windows Chromium, median ms | Time change | Pixel 8 Pro Chrome, median ms | Time change |
+|---|---:|---:|---:|---:|
+| Cold app to first mark | 456.54 → 392.43 | −14% | 593.93 → 495.76 | −17% |
+| One 32 px brush move dispatch | 4.56 → 2.56 | −44% | 5.45 → 1.72 | −68% |
+| Full masked drag through placement | 1,017.31 → 283.96 | −72% | 2,125.95 → 338.64 | −84% |
+| HD frame step after 400 ms idle | 108.76 → 7.39 | −93% | 111.28 → 16.37 | −85% |
+| Aseprite Save to memory | 447.78 → 126.16 | −72% | 1,014.71 → 313.45 | −69% |
+| HD layer visibility through redraw | 163.46 → 108.02 | −34% | 99.82 → 119.90 | +20% |
+
+For example, the Pixel spent **68% less time** processing one brush move. This measures input handling, not refresh rate. The Pixel took **20% longer** to show the layer visibility change in this build. A [later comparison](27-performance-regression-review.md#rechecking-the-original-layer-visibility-result) reproduced that slowdown and tested the fix alongside both original builds.
 
 Windows 10.0.26300 x64, i7-13700K, 31.7 GiB, RTX 3070 Ti, Node 24.22.1. Headed Chromium 159.0.8154.6 used hardware D3D11 at 1280 × 800, DPR 1. The physical Pixel 8 Pro used Android 17, Chrome 158.0.8127.125 on Mali-G715 at 448 × 867 CSS pixels, DPR 2.25, over USB CDP. Chrome ran the work on the phone. No CPU throttling. Only the two cold cases use the reference link (80 ms, 10 Mbps down, 2 Mbps up, HTTP cache disabled). These are fresh iframe loads without service worker startup. The app and library tests both include a first pencil action.
 

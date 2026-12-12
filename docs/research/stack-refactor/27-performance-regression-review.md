@@ -12,7 +12,7 @@ December 12, 2026 · [Original historical comparison](26-historical-comparison.m
 
 **Brush movement is faster on both devices.** With a 32 px brush over four full HD layers, Windows Chromium handled a movement in 3.37 ms versus 4.21 ms in the V run. The Pixel took 1.68 ms versus 5.56 ms. The size of the Windows gain varied. Firefox improved on every brush measure in the final engine check. The wait after release was sometimes longer in Windows WebKit and in a separate Windows Chromium test at quarter zoom. See the [release timing repeats](#release-timing-repeats). No comparison here establishes a guaranteed frame rate.
 
-**Moving a selection is much faster than in the November build.** In the R comparison, a full 12-move drag through placement fell from 1,029 to 293 ms on Windows Chromium and from 2,390 to 359 ms on the Pixel. One movement took 68.52 → 4.04 ms and 158.09 → 6.44 ms respectively. The November build is tagged so the comparison can be repeated.
+**Moving a selection takes less time than in the November build.** With the final production code, a full 12-move drag through placement fell from 1,031 to 292 ms on Windows Chromium and from 1,548 to 323 ms on the Pixel. That means 72% and 79% less waiting respectively. The [final comparison](#final-production-code-against-the-november-tag) uses the independent Pixel repeat because the first run’s two baseline measurements differed.
 
 **Hosts can replace large sets of animation clips faster.** With 256 clips of 31 positions referencing frames in document order, installation fell from 16.80 to 0.82 ms on Windows and from 39.45 to 1.35 ms on the Pixel. When all the clips pointed to the first four frames, the installation difference was inconclusive. This isolates the public API call between two December 12 builds. It excludes drawing the filmstrip.
 
@@ -22,30 +22,32 @@ December 12, 2026 · [Original historical comparison](26-historical-comparison.m
 - **A** is the previously frozen December 6 editor `ca0823cd`. It is the parent of the first production optimization in the December campaign. Starting at the introduction of WebGL 2 would miss earlier work.
 - **B** is this PR before follow-up fixes, `d8ca61ab`. **G** is an intermediate local build with the input and startup changes before the final blending loop. **J** is `e2f65054`. **K** is `73b6367f`, which also skips a redundant layout when the unsaved dot changes. **M** is `d3e696eb` with the review fixes for clip validation and layout reuse. **P** is the local prototype applying a deferred style read to all input devices. **Q** is `b421aa92`, restricted to a fine primary pointer with hover. **R** is `92f0ee21`, which uses the pointer that started the stroke and restores clip validation order. Letters are local to this report.
 - Same Windows machine, Pixel 8 Pro and [harness and statistical method](26-historical-comparison.md#how-to-read-the-measurements) as the first comparison. Windows ran headed with native foreground checks. Android Chrome ran on the phone via USB with page focus checks. No timed run overlapped another on the same device. The phone reported both normal and light thermal status during the campaign. Clock speed varied. Compare within a row only.
-- In the tables, **before** and **candidate** are median / p95 milliseconds. The ratio divides the candidate by the first baseline, with a round-clustered 95% bootstrap interval. The next column is the adjusted Mann–Whitney p value. The last numeric column gives the duplicate baseline median and its adjusted p. Holm adjustment is within each run and metric. A win requires p below .05, an interval wholly below one and no split between the controls. A split calls for a repeat. Unclear results do not establish equality. Small runs give imprecise tails.
+- In the tables, **before** and **candidate** are median / p95 milliseconds. The ratio divides the candidate by the first baseline, with a round-clustered 95% bootstrap interval. The next column is the adjusted Mann–Whitney p value. The last numeric column gives the duplicate baseline median and its adjusted p. For each metric in a run, the Holm correction covers all comparisons against the first baseline, including the duplicate baseline and all parameter combinations. Direct comparisons between two candidates use a separate correction for the candidate pair and the duplicate baseline pair. The confidence intervals describe individual ratios. A win requires p below .05, an interval wholly below one and no split between the controls. A split calls for a repeat. Unclear results do not establish equality. Small runs give imprecise tails.
 - A step or visibility change ends after the new artwork is presented by the editor. The gap is the longest observed interval between tasks during that change. Brush move and release measure synchronous dispatch. The frame task includes the wait for the next animation frame and task. None measures physical display latency. The brush harness verifies landmarks, exact whole-cel digests across builds, one history entry and exact undo.
 
+
+**Correction to this follow-up.** An earlier version of these tables sometimes used raw p values for secondary timings. Recomputing the comparisons changed two table verdicts. The Windows pan task in G (adjusted p = .054) and the Pixel last move to frame task in Q (adjusted p = .105) are both inconclusive. The correction leaves the measured times, ratios and conclusions about the final build unchanged.
 
 ## Compared with the tagged November build
 
 | Device | Workflow | Before | Candidate | Ratio [95% CI] | p | Control / p | Result |
 |---|---|---:|---:|---:|---:|---:|---|
-| Chromium | Brush release (K vs Nov) | 3.69 / 5.98 | 2.32 / 3.01 | 0.629 [0.363, 1.22] | 0.052 | 3.52 / 0.637 | unclear |
+| Chromium | Brush release (K vs Nov) | 3.69 / 5.98 | 2.32 / 3.01 | 0.629 [0.363, 1.22] | 0.104 | 3.52 / 0.637 | unclear |
 | Chromium | Cold library (K vs Nov) | 540.79 / 542.83 | 378.59 / 392.73 | 0.7 [0.698, 0.71] | 0.004 | 534.81 / 1.000 | faster |
 | Chromium | HD brush move (K vs Nov) | 4.99 / 8.93 | 3.5 / 5.15 | 0.702 [0.314, 1.26] | 0.081 | 4.95 / 0.793 | unclear |
 | Chromium | HD rapid step (K vs Nov) | 102.08 / 133.84 | 31.66 / 67.49 | 0.31 [0.239, 0.358] | 0.002 | 105.56 / 0.495 | faster |
-| Chromium | HD rapid step gap (K vs Nov) | 102.06 / 133.83 | 21.43 / 25.62 | 0.21 [0.174, 0.231] | <.001 | 105.55 / 0.495 | faster |
-| Chromium | Last move to frame task (K vs Nov) | 34.44 / 34.84 | 41.6 / 44.54 | 1.21 [1.18, 1.26] | <.001 | 34.33 / 0.958 | slower |
+| Chromium | HD rapid step gap (K vs Nov) | 102.06 / 133.83 | 21.43 / 25.62 | 0.21 [0.174, 0.231] | 0.002 | 105.55 / 0.495 | faster |
+| Chromium | Last move to frame task (K vs Nov) | 34.44 / 34.84 | 41.6 / 44.54 | 1.21 [1.18, 1.26] | 0.002 | 34.33 / 0.958 | slower |
 | Chromium | Masked Move dispatch (K vs Nov) | 69.52 / 81.58 | 4.92 / 9.51 | 0.071 [0.067, 0.083] | 0.004 | 68.95 / 0.277 | faster |
-| Chromium | Release to frame task (K vs Nov) | 17.7 / 18.16 | 24.71 / 27.34 | 1.4 [1.34, 1.51] | <.001 | 17.55 / 0.713 | slower |
-| Pixel | Brush release (K vs Nov) | 3.07 / 3.96 | 3.32 / 3.7 | 1.08 [0.795, 1.35] | 0.793 | 3.08 / 0.674 | unclear |
+| Chromium | Release to frame task (K vs Nov) | 17.7 / 18.16 | 24.71 / 27.34 | 1.4 [1.34, 1.51] | 0.002 | 17.55 / 0.713 | slower |
+| Pixel | Brush release (K vs Nov) | 3.07 / 3.96 | 3.32 / 3.7 | 1.08 [0.795, 1.35] | 1.000 | 3.08 / 1.000 | unclear |
 | Pixel | Cold library (K vs Nov) | 645.64 / 661.68 | 521.34 / 541.22 | 0.807 [0.8, 0.84] | 0.004 | 644.97 / 0.898 | faster |
 | Pixel | HD brush move (K vs Nov) | 8.82 / 12.09 | 2.02 / 8.42 | 0.228 [0.215, 0.242] | 0.002 | 8.83 / 0.713 | faster |
 | Pixel | HD rapid step (K vs Nov) | 78.43 / 89.23 | 48.79 / 73.9 | 0.622 [0.588, 0.688] | 0.004 | 76.66 / 0.495 | faster |
-| Pixel | HD rapid step gap (K vs Nov) | 78.38 / 89.2 | 18.54 / 26.44 | 0.237 [0.216, 0.275] | <.001 | 76.63 / 0.495 | faster |
-| Pixel | Last move to frame task (K vs Nov) | 35.71 / 39.66 | 35.81 / 36.8 | 1 [0.962, 1.03] | 0.875 | 36.37 / 0.318 | unclear |
+| Pixel | HD rapid step gap (K vs Nov) | 78.38 / 89.2 | 18.54 / 26.44 | 0.237 [0.216, 0.275] | 0.002 | 76.63 / 0.495 | faster |
+| Pixel | Last move to frame task (K vs Nov) | 35.71 / 39.66 | 35.81 / 36.8 | 1 [0.962, 1.03] | 0.875 | 36.37 / 0.636 | unclear |
 | Pixel | Masked Move dispatch (K vs Nov) | 156.52 / 184.7 | 6.35 / 16.5 | 0.041 [0.04, 0.043] | 0.004 | 155.95 / 1.000 | faster |
-| Pixel | Release to frame task (K vs Nov) | 18.71 / 22.33 | 19.13 / 20.55 | 1.02 [0.934, 1.09] | 0.713 | 19.22 / 0.494 | unclear |
+| Pixel | Release to frame task (K vs Nov) | 18.71 / 22.33 | 19.13 / 20.55 | 1.02 [0.934, 1.09] | 0.987 | 19.22 / 0.987 | unclear |
 
 ### R against the same tag
 
@@ -57,40 +59,42 @@ The November build and R used identical geometry and one sample per move at 0.25
 | Chromium | Cold library (R vs Nov) | 527.15 / 551.8 | 380.3 / 384.65 | 0.721 [0.698, 0.732] | 0.004 | 532.96 / 0.798 | faster |
 | Chromium | HD brush move (R vs Nov) | 5.55 / 9.19 | 3.05 / 5.03 | 0.55 [0.392, 0.667] | <.001 | 5.34 / 0.214 | faster |
 | Chromium | HD rapid step (R vs Nov) | 102.96 / 136.12 | 24.42 / 42.77 | 0.237 [0.217, 0.306] | 0.002 | 104.45 / 0.875 | faster |
-| Chromium | HD rapid step gap (R vs Nov) | 102.95 / 136.1 | 17.94 / 26.35 | 0.174 [0.162, 0.179] | <.001 | 104.44 / 0.875 | faster |
-| Chromium | Last move to frame task (R vs Nov) | 34.41 / 35.65 | 35.89 / 37.31 | 1.04 [1.01, 1.07] | 0.013 | 34.48 / 0.885 | slower |
+| Chromium | HD rapid step gap (R vs Nov) | 102.95 / 136.1 | 17.94 / 26.35 | 0.174 [0.162, 0.179] | 0.002 | 104.44 / 0.875 | faster |
+| Chromium | Last move to frame task (R vs Nov) | 34.41 / 35.65 | 35.89 / 37.31 | 1.04 [1.01, 1.07] | 0.026 | 34.48 / 0.885 | slower |
 | Chromium | Masked Move dispatch (R vs Nov) | 68.52 / 79.49 | 4.04 / 7.49 | 0.059 [0.049, 0.064] | 0.004 | 67.88 / 0.201 | faster |
-| Chromium | Full masked drag (R vs Nov) | 1029.47 / 1036.61 | 292.80 / 294.42 | 0.284 [0.281, 0.286] | 0.002 | 1030.20 / 1.000 | faster |
-| Chromium | Release to frame task (R vs Nov) | 17.63 / 18.8 | 18.76 / 20.46 | 1.06 [0.998, 1.12] | 0.035 | 17.79 / 0.436 | unclear |
-| Pixel | Brush release (R vs Nov) | 3.13 / 4.59 | 3.15 / 3.95 | 1.01 [0.774, 1.37] | 0.977 | 2.74 / 0.436 | unclear |
+| Chromium | Full masked drag (R vs Nov) | 1029.47 / 1036.61 | 292.80 / 294.42 | 0.284 [0.281, 0.286] | 0.004 | 1030.20 / 1.000 | faster |
+| Chromium | Release to frame task (R vs Nov) | 17.63 / 18.8 | 18.76 / 20.46 | 1.06 [0.998, 1.12] | 0.070 | 17.79 / 0.436 | unclear |
+| Pixel | Brush release (R vs Nov) | 3.13 / 4.59 | 3.15 / 3.95 | 1.01 [0.774, 1.37] | 0.977 | 2.74 / 0.871 | unclear |
 | Pixel | Cold library (R vs Nov) | 637.47 / 682.35 | 538.45 / 551.81 | 0.845 [0.774, 0.859] | 0.004 | 652.5 / 0.523 | faster |
 | Pixel | HD brush move (R vs Nov) | 7.37 / 10.88 | 2.12 / 6.39 | 0.288 [0.265, 0.313] | <.001 | 6.93 / 0.470 | faster |
 | Pixel | HD rapid step (R vs Nov) | 82.36 / 106.99 | 47.95 / 85.63 | 0.582 [0.55, 0.663] | 0.004 | 85.38 / 0.875 | faster |
-| Pixel | HD rapid step gap (R vs Nov) | 82.3 / 106.83 | 18.42 / 30.16 | 0.224 [0.206, 0.251] | <.001 | 85.22 / 0.875 | faster |
-| Pixel | Last move to frame task (R vs Nov) | 37.75 / 42.44 | 35.69 / 37.44 | 0.945 [0.893, 1.02] | 0.237 | 35.2 / 0.126 | unclear |
+| Pixel | HD rapid step gap (R vs Nov) | 82.3 / 106.83 | 18.42 / 30.16 | 0.224 [0.206, 0.251] | 0.002 | 85.22 / 0.875 | faster |
+| Pixel | Last move to frame task (R vs Nov) | 37.75 / 42.44 | 35.69 / 37.44 | 0.945 [0.893, 1.02] | 0.252 | 35.2 / 0.252 | unclear |
 | Pixel | Masked Move dispatch (R vs Nov) | 158.09 / 191.71 | 6.44 / 14.3 | 0.041 [0.039, 0.042] | 0.004 | 157.16 / 0.201 | faster |
-| Pixel | Full masked drag (R vs Nov) | 2389.74 / 2451.70 | 359.14 / 363.10 | 0.150 [0.146, 0.152] | 0.002 | 2362.49 / 0.371 | faster |
-| Pixel | Release to frame task (R vs Nov) | 20.67 / 24.93 | 18.64 / 20.67 | 0.902 [0.818, 1.03] | 0.175 | 18.19 / 0.069 | unclear |
+| Pixel | Full masked drag (R vs Nov) | 2389.74 / 2451.70 | 359.14 / 363.10 | 0.150 [0.146, 0.152] | 0.004 | 2362.49 / 0.371 | faster |
+| Pixel | Release to frame task (R vs Nov) | 20.67 / 24.93 | 18.64 / 20.67 | 0.902 [0.818, 1.03] | 0.175 | 18.19 / 0.138 | unclear |
 
 ### Final production code against the November tag
 
-These runs compare `c861684c` with `e885eea2`, the production code at `70e1ae67`. The latter commit changed documentation only. A full drag uses [the gesture timer](../../../bench/browser/variants/ui/image-move.mjs) from lift through 12 paced movements, placement and presentation. The default Move sample measures one pointer-move dispatch. The first Pixel drag had a split between the two copies of November, so use the independent repeat. The cell hashes matched across builds in every measured drag and brush run.
+These runs compare `c861684c` with `e885eea2`, the production code at `70e1ae67`. The latter commit changed documentation only. A full drag uses [the gesture timer](../../../bench/browser/variants/ui/image-move.mjs) from lift through 12 paced movements, placement and presentation. The default Move sample measures one pointer-move dispatch. The first Pixel drag had a split between the two copies of November, so use the independent repeat. The cel hashes matched across builds in every measured drag and brush run.
 
 | Device | Workflow | Before | Candidate | Ratio [95% CI] | p | Control / p | Result |
 |---|---|---:|---:|---:|---:|---:|---|
-| Chromium | Full masked drag | 1031.48 / 1039.25 | 292.38 / 294.67 | 0.283 [0.282, 0.285] | .002 | 1037.46 / .701 | faster |
-| Pixel | Full masked drag | 1554.34 / 1589.37 | 329.29 / 335.21 | 0.212 [0.209, 0.214] | .002 | 1529.52 / .015 | control split |
+| Chromium | Full masked drag | 1031.48 / 1039.25 | 292.38 / 294.67 | 0.283 [0.282, 0.285] | 0.004 | 1037.46 / 0.701 | faster |
+| Pixel | Full masked drag | 1554.34 / 1589.37 | 329.29 / 335.21 | 0.212 [0.209, 0.214] | 0.004 | 1529.52 / 0.015 | control split |
 | Pixel | Full masked drag repeat | 1548.10 / 1644.02 | 323.01 / 338.62 | 0.209 [0.204, 0.211] | <.001 | 1566.09 / .536 | faster |
 | Chromium | HD rapid step | 101.77 / 124.51 | 27.96 / 53.65 | 0.275 [0.233, 0.306] | .002 | 102.35 / .875 | faster |
 | Pixel | HD rapid step | 68.73 / 74.98 | 46.75 / 51.19 | 0.680 [0.668, 0.695] | .002 | 69.54 / .128 | faster |
-| Chromium | Brush move at 25% zoom | 5.89 / 10.20 | 3.61 / 4.93 | 0.614 [0.375, 0.662] | .001 | 5.70 / .564 | faster |
+| Chromium | Brush move at 25% zoom | 5.89 / 10.20 | 3.61 / 4.93 | 0.614 [0.375, 0.662] | <.001 | 5.70 / 0.564 | faster |
 | Pixel | Brush move at 25% zoom | 6.79 / 11.05 | 2.19 / 6.94 | 0.322 [0.302, 0.340] | <.001 | 7.29 / .100 | faster |
-| Chromium | Last move to frame task | 34.55 / 34.73 | 36.41 / 37.22 | 1.05 [1.02, 1.06] | .004 | 34.41 / .564 | slower |
-| Pixel | Last move to frame task | 34.95 / 44.00 | 35.54 / 36.53 | 1.02 [0.917, 1.04] | .061 | 35.16 / 1.000 | unclear |
+| Chromium | Last move to frame task | 34.55 / 34.73 | 36.41 / 37.22 | 1.05 [1.02, 1.06] | 0.007 | 34.41 / 0.564 | slower |
+| Pixel | Last move to frame task | 34.95 / 44.00 | 35.54 / 36.53 | 1.02 [0.917, 1.04] | 0.121 | 35.16 / 1.000 | unclear |
 
-On Windows, animation timestamps from the last move to the post-release frame spanned 33.29 → 33.34 ms. The time from that frame's callback to the next task rose from 0.86 to 2.42 ms. Three separate Chromium trace rounds showed paint work on the floating controls in both builds. The trace alone cannot separate the effects of browser scheduling, processor speed and application changes. The gap is real in this test. It does not establish a missed refresh or a change in physical display latency.
+On Windows the median span between animation timestamps was 33.29 ms on the tag and 33.34 ms on the final build. All 36 observations across the three arms were between 33.18 and 33.45 ms, about two refresh intervals. No extra animation frame elapsed in this test. From the final callback to the next task, the median rose from 0.86 to 2.42 ms. Three separate Chromium trace rounds showed paint work on the floating controls in both builds. These timestamps cannot measure when the physical display changed.
 
-Forcing layout in the style timer gave 36.42 ms versus 36.38 ms without the change. Removing the fade or disabling the pointer lockout separately gave no clear improvement. In another run, removing both shortened the interval from 36.48 to 34.66 ms but changed the way the controls work. Adding `will-change: opacity` on every floating control gave 35.88 ms, still above the 34.34 ms baseline, and could keep more compositor layers allocated. None of these experiments shipped.
+The floating controls account for most of the measured gap in the combined diagnostic. With both the fade and pointer lockout removed, the last interval fell from 36.48 to 34.66 ms (ratio 0.950 [0.938, 0.966], adjusted p = .019). The two November controls took 34.34 and 34.67 ms. The time after the callback fell from 2.50 to 0.715 ms. Removing both behaviors would change how the controls look and respond while drawing. The test does not establish how much each behavior costs on its own.
+
+Removing just the fade or just the pointer lockout gave no clear improvement after correction (adjusted p = .315 and .127 respectively). Forcing layout in the style timer gave 36.42 ms versus 36.38 ms unchanged. Adding `will-change: opacity` to every floating control gave 35.88 ms and could keep more compositor layers allocated. None of these experiments shipped. Each five-arm CSS diagnostic compares the two experiments with the final build and the duplicate November controls with each other, with Holm correction across those three comparisons per metric.
 
 ### Rechecking the original layer visibility result
 
@@ -103,7 +107,7 @@ The original chart's **20% longer** Pixel visibility change was measured against
 
 The original candidate's Pixel ratio in this repeat was 1.42 [1.17, 1.44], adjusted p = .003. The final result corresponds to **17% less waiting on the Pixel** and **58% less on Windows** relative to December 6. These results apply to completing the visibility change, not the duration of the longest individual task.
 
-To reproduce the final comparisons, use the N settings below with seeds 2917 for Move, 3011 for its nine-round Pixel repeat, 2927 for rapid step, 2939 for the Pixel brush and 2791 for the Windows brush. Both brush runs used 12 rounds. On Windows, record the last move and post-release animation callback timestamps in `rafDrag` and retain the same frame and task wait. The uninstrumented Windows control run with the extra layout arm used seed 2701 and ten rounds. The two CSS diagnostics used seeds 2771 and 2803, nine rounds each. Visibility used the J settings, seed 2953 and the four builds in table order.
+To reproduce the final comparisons, use the N settings below with seeds 2917 for Move, 3011 for its nine-round Pixel repeat, 2927 for rapid step, 2939 for the Pixel brush and 2791 for the Windows brush. Both brush runs used 12 rounds. On Windows, record the last move and post-release animation callback timestamps in `rafDrag` and retain the same frame and task wait. The uninstrumented Windows control run with the extra layout arm used seed 2701 and ten rounds. The two CSS diagnostics used seeds 2771 and 2803, nine rounds each. Seed 2803 used the same instrumented frame timestamps as seed 2791. Visibility used the J settings, seed 2953 and the four builds in table order.
 
 ## Compared with the December 6 baseline
 
@@ -114,11 +118,11 @@ The same workload can appear several times. The letter identifies the exact cand
 | Device | Workflow | Before | Candidate | Ratio [95% CI] | p | Control / p | Result |
 |---|---|---:|---:|---:|---:|---:|---|
 | Chromium | 4K pan (G) | 0.08 / 0.155 | 0.08 / 0.165 | 1 [0.941, 1.06] | 0.962 | 0.075 / 0.417 | unclear |
-| Chromium | Brush release (J) | 3.25 / 3.52 | 1.86 / 2.66 | 0.575 [0.331, 1.17] | 0.017 | 2.86 / 0.930 | unclear |
-| Chromium | Brush release (K) | 3.51 / 5.59 | 2.15 / 2.63 | 0.611 [0.393, 0.993] | 0.021 | 2.42 / 0.212 | faster |
-| Chromium | Brush release (M) | 2.5 / 4.03 | 2.55 / 2.86 | 1.02 [0.399, 1.65] | 0.659 | 2.83 / 0.860 | unclear |
-| Chromium | Brush release (P) | 3.01 / 4.55 | 2.21 / 3.03 | 0.735 [0.244, 1.24] | 0.035 | 3.41 / 1.000 | unclear |
-| Chromium | Brush release (Q) | 3.08 / 4.81 | 2.27 / 3.54 | 0.736 [0.363, 0.883] | 0.015 | 3.06 / 0.544 | faster |
+| Chromium | Brush release (J) | 3.25 / 3.52 | 1.86 / 2.66 | 0.575 [0.331, 1.17] | 0.034 | 2.86 / 0.930 | unclear |
+| Chromium | Brush release (K) | 3.51 / 5.59 | 2.15 / 2.63 | 0.611 [0.393, 0.993] | 0.042 | 2.42 / 0.212 | faster |
+| Chromium | Brush release (M) | 2.5 / 4.03 | 2.55 / 2.86 | 1.02 [0.399, 1.65] | 1.000 | 2.83 / 1.000 | unclear |
+| Chromium | Brush release (P) | 3.01 / 4.55 | 2.21 / 3.03 | 0.735 [0.244, 1.24] | 0.070 | 3.41 / 1.000 | unclear |
+| Chromium | Brush release (Q) | 3.08 / 4.81 | 2.27 / 3.54 | 0.736 [0.363, 0.883] | 0.046 | 3.06 / 0.544 | faster |
 | Chromium | Cold app (M) | 465.69 / 475.03 | 401.95 / 407.84 | 0.863 [0.838, 0.878] | 0.004 | 468.09 / 1.000 | faster |
 | Chromium | Cold library (M) | 542.43 / 565.54 | 383.98 / 393.26 | 0.708 [0.684, 0.72] | 0.004 | 549.11 / 0.798 | faster |
 | Chromium | HD brush move (J) | 4.3 / 8.13 | 2.68 / 3.83 | 0.623 [0.405, 0.698] | 0.005 | 4.4 / 0.791 | faster |
@@ -129,21 +133,21 @@ The same workload can appear several times. The letter identifies the exact cand
 | Chromium | HD PNG shown (J) | 63.44 / 65.45 | 56.87 / 82.67 | 0.896 [0.865, 1.12] | 0.104 | 63.44 / 0.536 | unclear |
 | Chromium | HD rapid step (J) | 99.09 / 109.56 | 32.1 / 62.23 | 0.324 [0.263, 0.357] | 0.002 | 95.49 / 0.004 | control split |
 | Chromium | HD rapid step (K) | 94.41 / 101.83 | 28.3 / 50.49 | 0.3 [0.253, 0.394] | <.001 | 94.52 / 0.480 | faster |
-| Chromium | HD rapid step gap (J) | 99.07 / 109.54 | 20.12 / 27.12 | 0.203 [0.172, 0.245] | <.001 | 95.48 / 0.004 | control split |
+| Chromium | HD rapid step gap (J) | 99.07 / 109.54 | 20.12 / 27.12 | 0.203 [0.172, 0.245] | 0.002 | 95.48 / 0.004 | control split |
 | Chromium | HD rapid step gap (K) | 94.39 / 101.82 | 17.05 / 27.96 | 0.181 [0.17, 0.217] | <.001 | 94.51 / 0.480 | faster |
 | Chromium | HD visibility (J) | 164.27 / 211.36 | 65.12 / 86.11 | 0.396 [0.368, 0.413] | 0.002 | 163.89 / 0.564 | faster |
-| Chromium | HD visibility gap (J) | 164.26 / 211.35 | 20.53 / 28.91 | 0.125 [0.113, 0.14] | <.001 | 163.87 / 0.564 | faster |
-| Chromium | Last move to frame task (J) | 35.31 / 36.75 | 41.71 / 43.31 | 1.18 [1.03, 1.21] | 0.005 | 34.78 / 0.724 | slower |
-| Chromium | Last move to frame task (K) | 35.41 / 38.8 | 40.9 / 43.68 | 1.15 [1.08, 1.22] | 0.003 | 35.97 / 1.000 | slower |
-| Chromium | Last move to frame task (M) | 34.61 / 37.14 | 41 / 43.21 | 1.18 [1.03, 1.24] | 0.003 | 35.54 / 0.133 | slower |
-| Chromium | Last move to frame task (P) | 34.54 / 36.64 | 36.41 / 36.71 | 1.05 [1, 1.06] | 0.089 | 34.64 / 0.665 | unclear |
-| Chromium | Last move to frame task (Q) | 35.39 / 36.49 | 36.12 / 37.17 | 1.02 [0.98, 1.04] | 0.436 | 35.35 / 0.665 | unclear |
-| Chromium | Pan task (G) | 0.625 / 2.71 | 0.565 / 1.62 | 0.904 [0.728, 0.95] | 0.018 | 0.61 / 0.798 | faster |
-| Chromium | Release to frame task (J) | 18.31 / 19.63 | 23.45 / 25.86 | 1.28 [1.06, 1.38] | 0.006 | 17.75 / 0.596 | slower |
-| Chromium | Release to frame task (K) | 17.95 / 21.18 | 23.26 / 25.71 | 1.3 [1.15, 1.43] | 0.002 | 19.05 / 0.521 | slower |
-| Chromium | Release to frame task (M) | 17.68 / 20.03 | 23.53 / 25.38 | 1.33 [1.03, 1.44] | 0.005 | 18.62 / 0.077 | slower |
-| Chromium | Release to frame task (P) | 17.48 / 19.65 | 18.65 / 19.15 | 1.07 [0.986, 1.08] | 0.603 | 17.57 / 0.751 | unclear |
-| Chromium | Release to frame task (Q) | 18.4 / 19.33 | 18.26 / 19.45 | 0.992 [0.935, 1.02] | 0.237 | 18.06 / 0.470 | unclear |
+| Chromium | HD visibility gap (J) | 164.26 / 211.35 | 20.53 / 28.91 | 0.125 [0.113, 0.14] | 0.002 | 163.87 / 0.564 | faster |
+| Chromium | Last move to frame task (J) | 35.31 / 36.75 | 41.71 / 43.31 | 1.18 [1.03, 1.21] | 0.009 | 34.78 / 0.724 | slower |
+| Chromium | Last move to frame task (K) | 35.41 / 38.8 | 40.9 / 43.68 | 1.15 [1.08, 1.22] | 0.008 | 35.97 / 1.000 | slower |
+| Chromium | Last move to frame task (M) | 34.61 / 37.14 | 41 / 43.21 | 1.18 [1.03, 1.24] | 0.005 | 35.54 / 0.133 | slower |
+| Chromium | Last move to frame task (P) | 34.54 / 36.64 | 36.41 / 36.71 | 1.05 [1, 1.06] | 0.177 | 34.64 / 0.665 | unclear |
+| Chromium | Last move to frame task (Q) | 35.39 / 36.49 | 36.12 / 37.17 | 1.02 [0.98, 1.04] | 0.871 | 35.35 / 0.871 | unclear |
+| Chromium | Pan task (G) | 0.625 / 2.71 | 0.565 / 1.62 | 0.904 [0.728, 0.95] | 0.054 | 0.61 / 0.798 | unclear |
+| Chromium | Release to frame task (J) | 18.31 / 19.63 | 23.45 / 25.86 | 1.28 [1.06, 1.38] | 0.012 | 17.75 / 0.596 | slower |
+| Chromium | Release to frame task (K) | 17.95 / 21.18 | 23.26 / 25.71 | 1.3 [1.15, 1.43] | 0.007 | 19.05 / 0.521 | slower |
+| Chromium | Release to frame task (M) | 17.68 / 20.03 | 23.53 / 25.38 | 1.33 [1.03, 1.44] | 0.009 | 18.62 / 0.077 | slower |
+| Chromium | Release to frame task (P) | 17.48 / 19.65 | 18.65 / 19.15 | 1.07 [0.986, 1.08] | 1.000 | 17.57 / 1.000 | unclear |
+| Chromium | Release to frame task (Q) | 18.4 / 19.33 | 18.26 / 19.45 | 0.992 [0.935, 1.02] | 0.473 | 18.06 / 0.473 | unclear |
 | Chromium | Replace clip (M) | 7.79 / 10.25 | 2.66 / 6.05 | 0.341 [0.269, 0.448] | 0.009 | 7.52 / 0.250 | faster |
 | Chromium | Shortcut (J) | 3.64 / 7.71 | 2.04 / 4.79 | 0.56 [0.281, 1.68] | 0.055 | 4.38 / 0.724 | unclear |
 | Chromium | Shortcut (M) | 2.4 / 6.63 | 3.04 / 5.18 | 1.27 [0.422, 1.97] | 0.769 | 4.18 / 0.769 | unclear |
@@ -155,11 +159,11 @@ The same workload can appear several times. The letter identifies the exact cand
 | Device | Workflow | Before | Candidate | Ratio [95% CI] | p | Control / p | Result |
 |---|---|---:|---:|---:|---:|---:|---|
 | Pixel | 4K pan (G) | 0.095 / 0.205 | 0.095 / 0.195 | 1 [0.9, 1.11] | 1.000 | 0.095 / 1.000 | unclear |
-| Pixel | Brush release (J) | 3.16 / 4.55 | 3.39 / 4.45 | 1.07 [0.787, 1.75] | 0.331 | 4.14 / 0.310 | unclear |
-| Pixel | Brush release (K) | 3.4 / 4.87 | 4.32 / 5.27 | 1.27 [1.03, 1.52] | 0.089 | 3.85 / 0.385 | unclear |
-| Pixel | Brush release (M) | 4.14 / 5.28 | 3.55 / 4.96 | 0.857 [0.7, 1.78] | 0.596 | 3.63 / 0.724 | unclear |
-| Pixel | Brush release (P) | 3 / 4.66 | 3.15 / 5.05 | 1.05 [0.72, 1.45] | 0.931 | 2.77 / 0.436 | unclear |
-| Pixel | Brush release (Q) | 3.04 / 4.75 | 3.24 / 5.25 | 1.06 [0.802, 1.4] | 0.583 | 3.66 / 0.194 | unclear |
+| Pixel | Brush release (J) | 3.16 / 4.55 | 3.39 / 4.45 | 1.07 [0.787, 1.75] | 0.619 | 4.14 / 0.619 | unclear |
+| Pixel | Brush release (K) | 3.4 / 4.87 | 4.32 / 5.27 | 1.27 [1.03, 1.52] | 0.267 | 3.85 / 0.769 | unclear |
+| Pixel | Brush release (M) | 4.14 / 5.28 | 3.55 / 4.96 | 0.857 [0.7, 1.78] | 1.000 | 3.63 / 1.000 | unclear |
+| Pixel | Brush release (P) | 3 / 4.66 | 3.15 / 5.05 | 1.05 [0.72, 1.45] | 1.000 | 2.77 / 1.000 | unclear |
+| Pixel | Brush release (Q) | 3.04 / 4.75 | 3.24 / 5.25 | 1.06 [0.802, 1.4] | 0.583 | 3.66 / 0.582 | unclear |
 | Pixel | Cold app (M) | 593.99 / 617.83 | 496.11 / 520.34 | 0.835 [0.792, 0.884] | 0.004 | 584.93 / 1.000 | faster |
 | Pixel | Cold library (M) | 660.12 / 698.43 | 508.11 / 514.4 | 0.77 [0.747, 0.782] | 0.004 | 654.08 / 0.371 | faster |
 | Pixel | HD brush move (J) | 5.68 / 8.01 | 1.69 / 5.91 | 0.298 [0.269, 0.317] | <.001 | 6.12 / 0.022 | control split |
@@ -170,21 +174,21 @@ The same workload can appear several times. The letter identifies the exact cand
 | Pixel | HD PNG shown (J) | 166.01 / 171.81 | 158.48 / 170.27 | 0.955 [0.925, 0.991] | 0.187 | 166.65 / 0.216 | unclear |
 | Pixel | HD rapid step (J) | 74.08 / 100.13 | 48.76 / 59.3 | 0.658 [0.551, 0.682] | 0.002 | 74.97 / 0.875 | faster |
 | Pixel | HD rapid step (K) | 80.36 / 90.01 | 57.84 / 87.35 | 0.72 [0.554, 0.82] | 0.012 | 80.81 / 0.930 | faster |
-| Pixel | HD rapid step gap (J) | 74.06 / 100.1 | 17.63 / 25.36 | 0.238 [0.192, 0.254] | <.001 | 74.96 / 0.875 | faster |
+| Pixel | HD rapid step gap (J) | 74.06 / 100.1 | 17.63 / 25.36 | 0.238 [0.192, 0.254] | 0.002 | 74.96 / 0.875 | faster |
 | Pixel | HD rapid step gap (K) | 80.29 / 90 | 18.97 / 30.01 | 0.236 [0.226, 0.252] | <.001 | 80.69 / 0.930 | faster |
 | Pixel | HD visibility (J) | 152.38 / 219.86 | 119.85 / 146.79 | 0.787 [0.762, 0.859] | 0.002 | 151.51 / 0.793 | faster |
-| Pixel | HD visibility gap (J) | 152.24 / 219.83 | 25.53 / 34.13 | 0.168 [0.152, 0.201] | <.001 | 151.43 / 0.793 | faster |
-| Pixel | Last move to frame task (J) | 35.39 / 36.56 | 35.45 / 37.22 | 1 [0.978, 1.01] | 0.860 | 35.86 / 0.480 | unclear |
-| Pixel | Last move to frame task (K) | 34.89 / 40.12 | 35.62 / 37.78 | 1.02 [0.952, 1.04] | 0.910 | 35.83 / 0.226 | unclear |
-| Pixel | Last move to frame task (M) | 35.7 / 41.63 | 36.29 / 36.85 | 1.02 [0.919, 1.04] | 0.659 | 35.84 / 1.000 | unclear |
-| Pixel | Last move to frame task (P) | 35.15 / 36.25 | 36.09 / 40.67 | 1.03 [1.01, 1.05] | 0.006 | 34.81 / 0.840 | slower |
-| Pixel | Last move to frame task (Q) | 35.15 / 38.23 | 36.7 / 40.57 | 1.04 [1.01, 1.1] | 0.035 | 35.12 / 0.840 | slower |
-| Pixel | Pan task (G) | 1.47 / 3.01 | 1.2 / 2.66 | 0.81 [0.678, 0.861] | 0.005 | 1.46 / 0.201 | faster |
-| Pixel | Release to frame task (J) | 17.65 / 18.03 | 17.3 / 19.78 | 0.98 [0.97, 1.06] | 0.377 | 18.53 / 0.185 | unclear |
-| Pixel | Release to frame task (K) | 16.92 / 22.48 | 17.58 / 19.43 | 1.04 [0.898, 1.09] | 0.521 | 17.78 / 0.307 | unclear |
-| Pixel | Release to frame task (M) | 18.22 / 22.31 | 18.48 / 19.34 | 1.01 [0.872, 1.07] | 0.860 | 18.3 / 1.000 | unclear |
-| Pixel | Release to frame task (P) | 17.26 / 17.99 | 18.03 / 19.36 | 1.04 [0.995, 1.1] | 0.017 | 17.67 / 0.112 | unclear |
-| Pixel | Release to frame task (Q) | 17.64 / 19.99 | 17.88 / 19.87 | 1.01 [0.969, 1.08] | 0.312 | 17.21 / 0.665 | unclear |
+| Pixel | HD visibility gap (J) | 152.24 / 219.83 | 25.53 / 34.13 | 0.168 [0.152, 0.201] | 0.002 | 151.43 / 0.793 | faster |
+| Pixel | Last move to frame task (J) | 35.39 / 36.56 | 35.45 / 37.22 | 1 [0.978, 1.01] | 0.960 | 35.86 / 0.960 | unclear |
+| Pixel | Last move to frame task (K) | 34.89 / 40.12 | 35.62 / 37.78 | 1.02 [0.952, 1.04] | 0.910 | 35.83 / 0.558 | unclear |
+| Pixel | Last move to frame task (M) | 35.7 / 41.63 | 36.29 / 36.85 | 1.02 [0.919, 1.04] | 1.000 | 35.84 / 1.000 | unclear |
+| Pixel | Last move to frame task (P) | 35.15 / 36.25 | 36.09 / 40.67 | 1.03 [1.01, 1.05] | 0.018 | 34.81 / 1.000 | slower |
+| Pixel | Last move to frame task (Q) | 35.15 / 38.23 | 36.7 / 40.57 | 1.04 [1.01, 1.1] | 0.105 | 35.12 / 1.000 | unclear |
+| Pixel | Pan task (G) | 1.47 / 3.01 | 1.2 / 2.66 | 0.81 [0.678, 0.861] | 0.010 | 1.46 / 0.201 | faster |
+| Pixel | Release to frame task (J) | 17.65 / 18.03 | 17.3 / 19.78 | 0.98 [0.97, 1.06] | 0.377 | 18.53 / 0.371 | unclear |
+| Pixel | Release to frame task (K) | 16.92 / 22.48 | 17.58 / 19.43 | 1.04 [0.898, 1.09] | 0.945 | 17.78 / 0.922 | unclear |
+| Pixel | Release to frame task (M) | 18.22 / 22.31 | 18.48 / 19.34 | 1.01 [0.872, 1.07] | 1.000 | 18.3 / 1.000 | unclear |
+| Pixel | Release to frame task (P) | 17.26 / 17.99 | 18.03 / 19.36 | 1.04 [0.995, 1.1] | 0.050 | 17.67 / 0.225 | unclear |
+| Pixel | Release to frame task (Q) | 17.64 / 19.99 | 17.88 / 19.87 | 1.01 [0.969, 1.08] | 0.937 | 17.21 / 1.000 | unclear |
 | Pixel | Replace clip (M) | 39.12 / 44.4 | 15.83 / 19.75 | 0.405 [0.355, 0.475] | 0.009 | 36.64 / 0.742 | faster |
 | Pixel | Shortcut (J) | 12.39 / 19.8 | 6.39 / 12.16 | 0.516 [0.461, 0.56] | <.001 | 12.29 / 0.659 | faster |
 | Pixel | Shortcut (M) | 13.37 / 20.97 | 6.26 / 12.24 | 0.468 [0.417, 0.515] | <.001 | 12.85 / 0.734 | faster |
@@ -197,36 +201,36 @@ Local cold loads here use the unthrottled loopback connection. A simulated phone
 
 | Device | Workflow | Before | Candidate | Ratio [95% CI] | p | Control / p | Result |
 |---|---|---:|---:|---:|---:|---:|---|
-| Firefox | Brush release (J) | 0.84 / 0.996 | 0.66 / 0.782 | 0.786 [0.511, 0.902] | 0.003 | 0.86 / 0.443 | faster |
-| Firefox | Brush release (K) | 0.84 / 1.21 | 0.56 / 0.772 | 0.667 [0.522, 0.857] | 0.001 | 0.83 / 0.528 | faster |
-| Firefox | Brush release (P) | 0.82 / 1 | 0.74 / 1.01 | 0.902 [0.75, 1.25] | 0.337 | 0.86 / 1.000 | unclear |
+| Firefox | Brush release (J) | 0.84 / 0.996 | 0.66 / 0.782 | 0.786 [0.511, 0.902] | 0.006 | 0.86 / 0.443 | faster |
+| Firefox | Brush release (K) | 0.84 / 1.21 | 0.56 / 0.772 | 0.667 [0.522, 0.857] | 0.003 | 0.83 / 0.528 | faster |
+| Firefox | Brush release (P) | 0.82 / 1 | 0.74 / 1.01 | 0.902 [0.75, 1.25] | 0.674 | 0.86 / 1.000 | unclear |
 | Firefox | Cold library (J) | 45.32 / 57.28 | 48.28 / 60.79 | 1.07 [0.879, 1.08] | 0.887 | 46.12 / 0.887 | unclear |
 | Firefox | HD brush move (J) | 4.74 / 8.65 | 2.48 / 5.28 | 0.523 [0.327, 0.639] | 0.004 | 4.73 / 0.609 | faster |
 | Firefox | HD brush move (K) | 4.6 / 7.98 | 1.33 / 4.1 | 0.289 [0.271, 0.321] | 0.002 | 4.45 / 0.834 | faster |
 | Firefox | HD brush move (P) | 4.8 / 7.61 | 2.38 / 5.27 | 0.496 [0.361, 0.585] | 0.004 | 4.64 / 0.371 | faster |
 | Firefox | HD rapid step (J) | 84.83 / 97.5 | 49.54 / 59.15 | 0.584 [0.547, 0.635] | 0.004 | 83.85 / 0.443 | faster |
-| Firefox | HD rapid step gap (J) | 84.83 / 97.48 | 18.6 / 27.28 | 0.219 [0.2, 0.238] | 0.002 | 83.83 / 0.443 | faster |
-| Firefox | Last move to frame task (J) | 38.54 / 39.95 | 39.34 / 46.08 | 1.02 [0.971, 1.19] | 0.307 | 37.68 / 0.307 | unclear |
-| Firefox | Last move to frame task (K) | 38 / 38.68 | 36.78 / 39.62 | 0.968 [0.956, 1.01] | 0.318 | 38.46 / 0.431 | unclear |
-| Firefox | Last move to frame task (P) | 39.04 / 41.4 | 38.1 / 39.25 | 0.976 [0.868, 1.02] | 0.125 | 38.72 / 0.798 | unclear |
-| Firefox | Release to frame task (J) | 21.66 / 23.09 | 27.32 / 29.66 | 1.26 [0.95, 1.36] | 0.201 | 20.94 / 0.337 | unclear |
-| Firefox | Release to frame task (K) | 21.21 / 21.9 | 19.98 / 22.93 | 0.942 [0.917, 1] | 0.052 | 21.73 / 0.400 | unclear |
-| Firefox | Release to frame task (P) | 22.84 / 24.58 | 21.4 / 22.49 | 0.937 [0.781, 1.03] | 0.041 | 21.82 / 0.371 | unclear |
-| WebKit | Brush release (J) | 1.42 / 3.05 | 2.56 / 6.38 | 1.8 [0.704, 2.78] | 0.523 | 2.32 / 0.443 | unclear |
-| WebKit | Brush release (K) | 1.87 / 3.64 | 2.52 / 4 | 1.35 [0.652, 2.74] | 0.227 | 1.86 / 0.674 | unclear |
-| WebKit | Brush release (P) | 1.28 / 2.98 | 2.06 / 2.69 | 1.61 [0.585, 2.7] | 0.443 | 2.1 / 0.443 | unclear |
+| Firefox | HD rapid step gap (J) | 84.83 / 97.48 | 18.6 / 27.28 | 0.219 [0.2, 0.238] | 0.004 | 83.83 / 0.443 | faster |
+| Firefox | Last move to frame task (J) | 38.54 / 39.95 | 39.34 / 46.08 | 1.02 [0.971, 1.19] | 0.613 | 37.68 / 0.613 | unclear |
+| Firefox | Last move to frame task (K) | 38 / 38.68 | 36.78 / 39.62 | 0.968 [0.956, 1.01] | 0.637 | 38.46 / 0.637 | unclear |
+| Firefox | Last move to frame task (P) | 39.04 / 41.4 | 38.1 / 39.25 | 0.976 [0.868, 1.02] | 0.250 | 38.72 / 0.798 | unclear |
+| Firefox | Release to frame task (J) | 21.66 / 23.09 | 27.32 / 29.66 | 1.26 [0.95, 1.36] | 0.403 | 20.94 / 0.403 | unclear |
+| Firefox | Release to frame task (K) | 21.21 / 21.9 | 19.98 / 22.93 | 0.942 [0.917, 1] | 0.104 | 21.73 / 0.400 | unclear |
+| Firefox | Release to frame task (P) | 22.84 / 24.58 | 21.4 / 22.49 | 0.937 [0.781, 1.03] | 0.082 | 21.82 / 0.371 | unclear |
+| WebKit | Brush release (J) | 1.42 / 3.05 | 2.56 / 6.38 | 1.8 [0.704, 2.78] | 0.887 | 2.32 / 0.887 | unclear |
+| WebKit | Brush release (K) | 1.87 / 3.64 | 2.52 / 4 | 1.35 [0.652, 2.74] | 0.454 | 1.86 / 0.674 | unclear |
+| WebKit | Brush release (P) | 1.28 / 2.98 | 2.06 / 2.69 | 1.61 [0.585, 2.7] | 0.887 | 2.1 / 0.887 | unclear |
 | WebKit | Cold library (J) | 138.4 / 139.54 | 123.58 / 124 | 0.893 [0.785, 0.898] | 0.021 | 125.68 / 0.609 | faster |
 | WebKit | HD brush move (J) | 2.98 / 7.77 | 0.96 / 2.85 | 0.322 [0.307, 0.336] | 0.004 | 3.05 / 0.307 | faster |
 | WebKit | HD brush move (K) | 3.04 / 8.82 | 0.98 / 2.95 | 0.322 [0.312, 0.329] | 0.002 | 3.1 / 0.226 | faster |
 | WebKit | HD brush move (P) | 3.14 / 9.56 | 1 / 3.58 | 0.318 [0.282, 0.333] | 0.004 | 3.13 / 0.848 | faster |
 | WebKit | HD rapid step (J) | 201.12 / 208.59 | 76.62 / 83.42 | 0.381 [0.314, 0.383] | 0.004 | 200.82 / 0.798 | faster |
-| WebKit | HD rapid step gap (J) | 201.09 / 208.56 | 75.48 / 78.36 | 0.375 [0.311, 0.383] | 0.002 | 200.8 / 0.898 | faster |
-| WebKit | Last move to frame task (J) | 107.2 / 108.43 | 107.36 / 124.41 | 1 [0.863, 1.16] | 1.000 | 108.12 / 0.443 | unclear |
-| WebKit | Last move to frame task (K) | 108.35 / 123.41 | 107.74 / 117.01 | 0.994 [0.762, 1.01] | 0.189 | 107.44 / 0.431 | unclear |
-| WebKit | Last move to frame task (P) | 107.02 / 122.66 | 106 / 124.38 | 0.99 [0.759, 1.15] | 0.201 | 108.1 / 0.609 | unclear |
-| WebKit | Release to frame task (J) | 31.16 / 31.96 | 45.94 / 62.71 | 1.47 [1.05, 2] | 0.015 | 30.7 / 0.898 | slower |
-| WebKit | Release to frame task (K) | 31.97 / 46.95 | 46.3 / 56.29 | 1.45 [0.685, 1.53] | 0.318 | 31.06 / 0.431 | unclear |
-| WebKit | Release to frame task (P) | 31.36 / 45.68 | 31.5 / 61.99 | 1 [0.688, 2.02] | 0.307 | 30.4 / 0.159 | unclear |
+| WebKit | HD rapid step gap (J) | 201.09 / 208.56 | 75.48 / 78.36 | 0.375 [0.311, 0.383] | 0.004 | 200.8 / 0.898 | faster |
+| WebKit | Last move to frame task (J) | 107.2 / 108.43 | 107.36 / 124.41 | 1 [0.863, 1.16] | 1.000 | 108.12 / 0.887 | unclear |
+| WebKit | Last move to frame task (K) | 108.35 / 123.41 | 107.74 / 117.01 | 0.994 [0.762, 1.01] | 0.379 | 107.44 / 0.431 | unclear |
+| WebKit | Last move to frame task (P) | 107.02 / 122.66 | 106 / 124.38 | 0.99 [0.759, 1.15] | 0.403 | 108.1 / 0.609 | unclear |
+| WebKit | Release to frame task (J) | 31.16 / 31.96 | 45.94 / 62.71 | 1.47 [1.05, 2] | 0.030 | 30.7 / 0.898 | slower |
+| WebKit | Release to frame task (K) | 31.97 / 46.95 | 46.3 / 56.29 | 1.45 [0.685, 1.53] | 0.637 | 31.06 / 0.637 | unclear |
+| WebKit | Release to frame task (P) | 31.36 / 45.68 | 31.5 / 61.99 | 1 [0.688, 2.02] | 0.319 | 30.4 / 0.319 | unclear |
 
 ## Why the results changed
 
@@ -254,7 +258,7 @@ Removing the pointer lockout or suppressing the fade changed the interaction, so
 
 The Q repeat on Windows reduced release to frame task from 24.63 ms for M to 18.26 ms for Q, ratio 0.741 [0.693, 0.786], adjusted p < .001. From the last move, it fell from 41.98 to 36.12 ms, ratio 0.860 [0.817, 0.888], p = .001. For those direct comparisons the two tests per metric are M against Q and the duplicate A against A. Neither control split. This changes when styles resolve. It does not eliminate the style work and can spend several milliseconds in a task between inputs.
 
-On the Pixel, Q took 36.70 ms from the last move versus 35.15 ms for A. A second 14-round A/M/Q/A run with seed 1937 gave 35.48 versus 35.24 ms, ratio 1.01 [0.989, 1.07], p = .206. The repeat did show a slower release-to-frame task, 18.10 versus 17.11 ms, ratio 1.06 [1.01, 1.11], p = .018. Its duplicate A was 17.06 ms, p = .597. Synchronous release was 3.02 versus 3.21 ms, p = .696. These windows overlap and the signals differ between runs. A small end-of-stroke delay remains possible. The repeat used the phone while the desktop ran functional tests. Only one phone benchmark ran at a time.
+On the Pixel, Q took 36.70 ms from the last move versus 35.15 ms for A (adjusted p = .105). A second 14-round A/M/Q/A run with seed 1937 gave 35.48 versus 35.24 ms, ratio 1.01 [0.989, 1.07], adjusted p = .413. The release-to-frame task took 18.10 versus 17.11 ms, ratio 1.06 [1.01, 1.11], adjusted p = .054. Its duplicate A was 17.06 ms, p = .597. Synchronous release was 3.02 versus 3.21 ms, adjusted p = .924. These results are inconclusive. The repeat used the phone while the desktop ran functional tests. Only one phone benchmark ran at a time.
 
 **Isolating the change on the phone.** The Pixel's primary pointer is coarse. Q checks a media query but leaves the timer off. Comparing Q with M within the same trials isolates this change. Comparing Q with A also includes six days of other changes. The two direct runs disagree on the direction of the longer interval. Neither isolates a reliable slowdown from Q.
 
@@ -275,16 +279,16 @@ Both devices stepped through and replaced hosted clips faster after restoring va
 
 | Browser | Workload | A median / p95 | R median / p95 | Ratio [95% CI] | Adjusted p | Control / p | Result |
 |---|---|---:|---:|---:|---:|---:|---|
-| Chromium | Brush release (R) | 1.9 / 4.09 | 1.24 / 2.59 | 0.649 [0.381, 1.35] | 0.157 | 2.38 / 0.237 | unclear |
+| Chromium | Brush release (R) | 1.9 / 4.09 | 1.24 / 2.59 | 0.649 [0.381, 1.35] | 0.471 | 2.38 / 0.473 | unclear |
 | Chromium | HD brush move (R) | 3.29 / 8.85 | 2.03 / 3.79 | 0.617 [0.313, 1.08] | 0.139 | 3.23 / 0.931 | unclear |
-| Chromium | Last move to frame task (R) | 34.59 / 36.45 | 35.85 / 37.05 | 1.04 [0.989, 1.05] | 0.470 | 35.28 / 0.237 | unclear |
-| Chromium | Release to frame task (R) | 17.69 / 19.82 | 18.35 / 19.58 | 1.04 [0.971, 1.07] | 0.977 | 17.88 / 0.312 | unclear |
+| Chromium | Last move to frame task (R) | 34.59 / 36.45 | 35.85 / 37.05 | 1.04 [0.989, 1.05] | 0.473 | 35.28 / 0.473 | unclear |
+| Chromium | Release to frame task (R) | 17.69 / 19.82 | 18.35 / 19.58 | 1.04 [0.971, 1.07] | 0.977 | 17.88 / 0.625 | unclear |
 | Chromium | Replace clip (R) | 8.04 / 16.55 | 2.96 / 4.38 | 0.369 [0.26, 0.456] | 0.009 | 7.99 / 0.499 | faster |
 | Chromium | Step clip (R) | 2.93 / 6.49 | 0.585 / 1.53 | 0.2 [0.158, 0.202] | 0.009 | 3.07 / 0.654 | faster |
-| Pixel | Brush release (R) | 2.75 / 4.12 | 3 / 4.78 | 1.09 [0.915, 1.39] | 0.175 | 3.41 / 0.006 | control split |
+| Pixel | Brush release (R) | 2.75 / 4.12 | 3 / 4.78 | 1.09 [0.915, 1.39] | 0.175 | 3.41 / 0.018 | control split |
 | Pixel | HD brush move (R) | 5.53 / 8.21 | 1.69 / 4.39 | 0.306 [0.289, 0.319] | <.001 | 5.62 / 0.885 | faster |
-| Pixel | Last move to frame task (R) | 35.16 / 37.43 | 35.19 / 36.31 | 1 [0.965, 1.02] | 0.885 | 35.64 / 0.470 | unclear |
-| Pixel | Release to frame task (R) | 17.83 / 19.87 | 17.64 / 18.53 | 0.99 [0.92, 1.03] | 0.285 | 17.58 / 0.544 | unclear |
+| Pixel | Last move to frame task (R) | 35.16 / 37.43 | 35.19 / 36.31 | 1 [0.965, 1.02] | 1.000 | 35.64 / 1.000 | unclear |
+| Pixel | Release to frame task (R) | 17.83 / 19.87 | 17.64 / 18.53 | 0.99 [0.92, 1.03] | 0.856 | 17.58 / 0.856 | unclear |
 | Pixel | Replace clip (R) | 29.61 / 45.05 | 8.24 / 13.04 | 0.278 [0.253, 0.416] | 0.009 | 29.12 / 1.000 | faster |
 | Pixel | Step clip (R) | 10.74 / 37.43 | 1.69 / 6.42 | 0.157 [0.151, 0.229] | 0.009 | 11.59 / 0.193 | faster |
 
@@ -294,37 +298,37 @@ Both devices stepped through and replaced hosted clips faster after restoring va
 
 | Browser | Workload | December 6 | Candidate | Ratio [95% CI] | Adjusted p | Control / p | Result |
 |---|---|---:|---:|---:|---:|---:|---|
-| Chromium | Brush release (V) | 2.93 / 4.77 | 2.09 / 2.62 | 0.713 [0.213, 1.02] | 0.014 | 3.05 / 0.840 | unclear |
+| Chromium | Brush release (V) | 2.93 / 4.77 | 2.09 / 2.62 | 0.713 [0.213, 1.02] | 0.028 | 3.05 / 0.840 | unclear |
 | Chromium | HD brush move (V) | 4.21 / 9.19 | 3.37 / 3.82 | 0.8 [0.654, 0.885] | 0.033 | 4.8 / 0.194 | faster |
-| Chromium | Last move to frame task (V) | 35.81 / 37.64 | 36.42 / 37.15 | 1.02 [0.969, 1.05] | 1.000 | 35.93 / 0.795 | unclear |
-| Chromium | Release to frame task (V) | 18.44 / 20.94 | 18.79 / 19.81 | 1.02 [0.908, 1.05] | 0.624 | 18.94 / 0.977 | unclear |
-| Firefox | Brush release (R) | 0.76 / 1.19 | 0.62 / 0.992 | 0.816 [0.5, 0.943] | 0.005 | 0.76 / 0.929 | faster |
+| Chromium | Last move to frame task (V) | 35.81 / 37.64 | 36.42 / 37.15 | 1.02 [0.969, 1.05] | 1.000 | 35.93 / 1.000 | unclear |
+| Chromium | Release to frame task (V) | 18.44 / 20.94 | 18.79 / 19.81 | 1.02 [0.908, 1.05] | 1.000 | 18.94 / 1.000 | unclear |
+| Firefox | Brush release (R) | 0.76 / 1.19 | 0.62 / 0.992 | 0.816 [0.5, 0.943] | 0.009 | 0.76 / 0.929 | faster |
 | Firefox | HD brush move (R) | 4.52 / 7.8 | 2.6 / 5.25 | 0.575 [0.52, 0.616] | <.001 | 4.53 / 0.691 | faster |
-| Firefox | Last move to frame task (R) | 38.36 / 39.32 | 35.32 / 37.68 | 0.921 [0.889, 0.97] | 0.001 | 38.9 / 0.691 | faster |
-| Firefox | Release to frame task (R) | 21.38 / 22.64 | 18.58 / 20.99 | 0.869 [0.81, 0.957] | 0.001 | 21.68 / 0.930 | faster |
-| Pixel | Brush release (R repeat) | 3.28 / 4.69 | 3.59 / 5.09 | 1.09 [0.647, 1.5] | 0.662 | 3.07 / 0.597 | unclear |
-| Pixel | Brush release (V) | 3.27 / 4.89 | 3.1 / 5.26 | 0.949 [0.775, 1.37] | 0.977 | 2.96 / 0.507 | unclear |
+| Firefox | Last move to frame task (R) | 38.36 / 39.32 | 35.32 / 37.68 | 0.921 [0.889, 0.97] | 0.003 | 38.9 / 0.691 | faster |
+| Firefox | Release to frame task (R) | 21.38 / 22.64 | 18.58 / 20.99 | 0.869 [0.81, 0.957] | 0.002 | 21.68 / 0.930 | faster |
+| Pixel | Brush release (R repeat) | 3.28 / 4.69 | 3.59 / 5.09 | 1.09 [0.647, 1.5] | 1.000 | 3.07 / 1.000 | unclear |
+| Pixel | Brush release (V) | 3.27 / 4.89 | 3.1 / 5.26 | 0.949 [0.775, 1.37] | 1.000 | 2.96 / 1.000 | unclear |
 | Pixel | HD brush move (R repeat) | 5.41 / 8.14 | 1.75 / 4.78 | 0.323 [0.299, 0.353] | <.001 | 5.48 / 0.566 | faster |
 | Pixel | HD brush move (V) | 5.56 / 8.14 | 1.68 / 4.9 | 0.302 [0.286, 0.314] | <.001 | 5.59 / 0.751 | faster |
-| Pixel | Last move to frame task (R repeat) | 34.97 / 39.1 | 35.77 / 37.65 | 1.02 [0.977, 1.06] | 0.113 | 34.92 / 1.000 | unclear |
-| Pixel | Last move to frame task (V) | 34.96 / 38.72 | 36.2 / 38.5 | 1.04 [1.01, 1.06] | 0.069 | 35.15 / 0.564 | unclear |
-| Pixel | Release to frame task (R repeat) | 17.36 / 21.05 | 17.67 / 19.35 | 1.02 [0.96, 1.05] | 0.476 | 17.73 / 1.000 | unclear |
-| Pixel | Release to frame task (V) | 17.26 / 20.8 | 17.95 / 19.28 | 1.04 [1.01, 1.07] | 0.065 | 17.6 / 0.419 | unclear |
-| WebKit | Brush release (R) | 1.78 / 2.3 | 2.9 / 5.88 | 1.63 [0.613, 5.98] | 0.070 | 1.92 / 0.251 | unclear |
+| Pixel | Last move to frame task (R repeat) | 34.97 / 39.1 | 35.77 / 37.65 | 1.02 [0.977, 1.06] | 0.226 | 34.92 / 1.000 | unclear |
+| Pixel | Last move to frame task (V) | 34.96 / 38.72 | 36.2 / 38.5 | 1.04 [1.01, 1.06] | 0.138 | 35.15 / 0.564 | unclear |
+| Pixel | Release to frame task (R repeat) | 17.36 / 21.05 | 17.67 / 19.35 | 1.02 [0.96, 1.05] | 0.953 | 17.73 / 1.000 | unclear |
+| Pixel | Release to frame task (V) | 17.26 / 20.8 | 17.95 / 19.28 | 1.04 [1.01, 1.07] | 0.129 | 17.6 / 0.419 | unclear |
+| WebKit | Brush release (R) | 1.78 / 2.3 | 2.9 / 5.88 | 1.63 [0.613, 5.98] | 0.140 | 1.92 / 0.251 | unclear |
 | WebKit | HD brush move (R) | 2.94 / 7.14 | 0.96 / 3.27 | 0.327 [0.311, 0.336] | <.001 | 2.98 / 0.353 | faster |
-| WebKit | Last move to frame task (R) | 107.44 / 131.3 | 108.32 / 133.87 | 1.01 [0.855, 1.16] | 0.659 | 106.72 / 0.480 | unclear |
-| WebKit | Release to frame task (R) | 30.78 / 45.51 | 47.18 / 63.23 | 1.53 [1.01, 2.06] | 0.017 | 30.82 / 0.895 | slower |
+| WebKit | Last move to frame task (R) | 107.44 / 131.3 | 108.32 / 133.87 | 1.01 [0.855, 1.16] | 0.959 | 106.72 / 0.959 | unclear |
+| WebKit | Release to frame task (R) | 30.78 / 45.51 | 47.18 / 63.23 | 1.53 [1.01, 2.06] | 0.034 | 30.82 / 0.895 | slower |
 
 The [drag driver](../../../bench/browser/variants/ui/_hd.mjs) normally lets the last move draw before dispatching release. On WebKit the median wait **before** dispatch was 76.08 ms in A and 61.52 ms in R. This changes where the release stopwatch starts. During the stroke the median interval fell from 32.10 to 30.72 ms. These intervals are still long for a drawing app.
 
-On Windows Chromium, the comparison with November reproduced the longer last frame. The wait before dispatch was similar, 16.70 and 17.01 ms. The median time doing work during the stroke fell from 5.92 to 4.45 ms, p = .002. The interval was 16.69 versus 16.68 ms. The release penalty is specific to the end of the stroke in this workload.
+On Windows Chromium, the comparison with November reproduced the longer last frame. The wait before dispatch was similar, 16.70 and 17.01 ms. The median time doing work during the stroke fell from 5.92 to 4.45 ms, adjusted p = .004. The interval was 16.69 versus 16.68 ms. The release penalty is specific to the end of the stroke in this workload.
 
 | Browser | Workload | November | V | Ratio [95% CI] | Adjusted p | Control / p | Result |
 |---|---|---:|---:|---:|---:|---:|---|
-| Chromium | Brush release (V vs Nov) | 3.12 / 4.2 | 2.5 / 2.58 | 0.801 [0.658, 0.924] | 0.003 | 3.54 / 0.312 | faster |
+| Chromium | Brush release (V vs Nov) | 3.12 / 4.2 | 2.5 / 2.58 | 0.801 [0.658, 0.924] | 0.005 | 3.54 / 0.312 | faster |
 | Chromium | HD brush move (V vs Nov) | 5.54 / 10.94 | 3.92 / 5.09 | 0.708 [0.639, 0.789] | 0.005 | 5.79 / 0.535 | faster |
-| Chromium | Last move to frame task (V vs Nov) | 34.62 / 37.6 | 37.42 / 37.73 | 1.08 [1.07, 1.09] | 0.001 | 34.59 / 0.872 | slower |
-| Chromium | Release to frame task (V vs Nov) | 17.91 / 20.75 | 20.37 / 20.74 | 1.14 [1.12, 1.16] | 0.003 | 17.8 / 0.696 | slower |
+| Chromium | Last move to frame task (V vs Nov) | 34.62 / 37.6 | 37.42 / 37.73 | 1.08 [1.07, 1.09] | 0.003 | 34.59 / 0.872 | slower |
+| Chromium | Release to frame task (V vs Nov) | 17.91 / 20.75 | 20.37 / 20.74 | 1.14 [1.12, 1.16] | 0.006 | 17.8 / 0.696 | slower |
 
 ### Does switching the renderer address the delay?
 
@@ -339,9 +343,9 @@ On Windows Chromium the quarter-zoom test ran the November tag, Y forced to Canv
 | Release to frame task | 17.71 | 19.62 | 18.64 | 17.91 |
 | Last move to frame task | 34.50 | 36.65 | 35.53 | 34.63 |
 
-Against November, the automatic path's last interval increased by 1.03 ms, ratio 1.03 [1.01, 1.06], adjusted p = .010. The direct comparison of WebGL 2 to Canvas 2D on Y was inconclusive, ratio 0.969 [0.939, 1.05], p = .682. Falling back to Canvas 2D would not resolve this result. Automatic selection stays unchanged.
+Against November, the automatic path's last interval increased by 1.03 ms, ratio 1.03 [1.01, 1.06], adjusted p = .031. The direct comparison of WebGL 2 to Canvas 2D on Y was inconclusive, ratio 0.969 [0.939, 1.05], p = .682. Falling back to Canvas 2D would not resolve this result. Automatic selection stays unchanged.
 
-To isolate the draw, a separate ten-round diagnostic postponed the viewport draw from pointer-up until immediately after the timing window, then drew and checked the result. This is an artificial diagnostic, never a shipping path. The median last interval changed from 36.74 to 36.15 ms, ratio 0.984 [0.964, 1.02], adjusted p = .051. The two November controls took 34.46 and 34.74 ms. Even moving the entire draw outside the window left a gap. This test used seed 2543 with the same four-arm layout, replacing the middle pair with normal Y and delayed-draw Y. The remaining cost has not been isolated.
+To isolate the draw, a separate ten-round diagnostic postponed the viewport draw from pointer-up until immediately after the timing window, then drew and checked the result. This is an artificial diagnostic, never a shipping path. The median last interval changed from 36.74 to 36.15 ms, ratio 0.984 [0.964, 1.02], adjusted p = .051. The two November controls took 34.46 and 34.74 ms. Even moving the entire draw outside the window left a gap. This test used seed 2543 with the same four-arm layout, replacing the middle pair with normal Y and delayed-draw Y. The [later control experiments](#final-production-code-against-the-november-tag) isolated the combined effect of fading and disabling the floating controls.
 
 ### What happens if the pointer lifts sooner?
 
@@ -349,14 +353,14 @@ In this diagnostic the driver dispatched release in the task immediately after t
 
 | Browser and reference | Workflow | Reference | V | Ratio [95% CI] | Adjusted p | Control / p | Result |
 |---|---|---:|---:|---:|---:|---:|---|
-| Chromium vs November | Brush release (V) | 2.23 / 3.92 | 2 / 2.71 | 0.897 [0.696, 1.34] | 0.646 | 2.41 / 0.743 | unclear |
+| Chromium vs November | Brush release (V) | 2.23 / 3.92 | 2 / 2.71 | 0.897 [0.696, 1.34] | 1.000 | 2.41 / 1.000 | unclear |
 | Chromium vs November | HD brush move (V) | 5.28 / 10.15 | 3.99 / 5.11 | 0.757 [0.674, 0.953] | 0.043 | 5.56 / 0.358 | faster |
-| Chromium vs November | Last move to frame task (V) | 19.01 / 29.65 | 18.49 / 19.92 | 0.973 [0.837, 1.08] | 0.896 | 19.79 / 0.555 | unclear |
-| Chromium vs November | Release to frame task (V) | 12.25 / 18.02 | 12.39 / 14.54 | 1.01 [0.892, 1.25] | 1.000 | 13.32 / 0.325 | unclear |
-| WebKit vs December 6 | Brush release (V) | 0.9 / 0.956 | 2.3 / 3.27 | 2.56 [0.864, 3.62] | 0.051 | 0.94 / 0.423 | unclear |
+| Chromium vs November | Last move to frame task (V) | 19.01 / 29.65 | 18.49 / 19.92 | 0.973 [0.837, 1.08] | 1.000 | 19.79 / 1.000 | unclear |
+| Chromium vs November | Release to frame task (V) | 12.25 / 18.02 | 12.39 / 14.54 | 1.01 [0.892, 1.25] | 1.000 | 13.32 / 0.649 | unclear |
+| WebKit vs December 6 | Brush release (V) | 0.9 / 0.956 | 2.3 / 3.27 | 2.56 [0.864, 3.62] | 0.103 | 0.94 / 0.423 | unclear |
 | WebKit vs December 6 | HD brush move (V) | 3.39 / 11.6 | 1.01 / 3.97 | 0.298 [0.281, 0.337] | <.001 | 3.42 / 0.508 | faster |
-| WebKit vs December 6 | Last move to frame task (V) | 78.68 / 79.75 | 62.84 / 108.78 | 0.799 [0.782, 1.38] | 0.331 | 78.88 / 0.536 | unclear |
-| WebKit vs December 6 | Release to frame task (V) | 32.3 / 47.79 | 31.74 / 63.03 | 0.983 [0.653, 1.95] | 0.216 | 47.06 / 0.377 | unclear |
+| WebKit vs December 6 | Last move to frame task (V) | 78.68 / 79.75 | 62.84 / 108.78 | 0.799 [0.782, 1.38] | 0.663 | 78.88 / 0.663 | unclear |
+| WebKit vs December 6 | Release to frame task (V) | 32.3 / 47.79 | 31.74 / 63.03 | 0.983 [0.653, 1.95] | 0.433 | 47.06 / 0.433 | unclear |
 
 The diagnostic used seed 2489, one warmup and one timed stroke per round. Chromium ran 11 rounds with the November parameters and WebKit ran nine with the December parameters. To reproduce it in a disposable copy of `rafDrag`, omit the final extra animation frame. Resolve the movement promise in the last move's `nextTask()` callback after recording its work and writes. Keep the original release path, including the presentation wait, pixel checks and undo. The normal benchmark retains the extra frame.
 
@@ -370,15 +374,15 @@ In the table, **install** is the synchronous public `setClips` call. **Check** i
 
 | Browser | Clips × positions | R median / p95 | Y median / p95 | Ratio [95% CI] | Adjusted p | Control / p | Result |
 |---|---|---:|---:|---:|---:|---:|---|
-| Chromium | Check 1 × 1024 (Y) | 4.12 / 4.4 | 0.175 / 0.29 | 0.043 [0.041, 0.043] | 0.002 | 4.13 / 0.159 | faster |
-| Chromium | Check 1 × 8 (Y) | 0.04 / 0.05 | 0.035 / 0.06 | 0.875 [0.875, 1.07] | 0.841 | 0.035 / 0.116 | unclear |
-| Chromium | Check 256 × 31 (Y) | 32.19 / 33.61 | 0.475 / 0.49 | 0.015 [0.014, 0.015] | 0.002 | 31.84 / 0.160 | faster |
+| Chromium | Check 1 × 1024 (Y) | 4.12 / 4.4 | 0.175 / 0.29 | 0.043 [0.041, 0.043] | 0.008 | 4.13 / 0.347 | faster |
+| Chromium | Check 1 × 8 (Y) | 0.04 / 0.05 | 0.035 / 0.06 | 0.875 [0.875, 1.07] | 0.841 | 0.035 / 0.347 | unclear |
+| Chromium | Check 256 × 31 (Y) | 32.19 / 33.61 | 0.475 / 0.49 | 0.015 [0.014, 0.015] | 0.004 | 31.84 / 0.160 | faster |
 | Chromium | Install 1 × 1024 (Y) | 0.098 / 0.265 | 0.095 / 0.275 | 0.974 [0.905, 1] | 0.705 | 0.1 / 1.000 | unclear |
 | Chromium | Install 1 × 8 (Y) | 0.055 / 0.125 | 0.055 / 0.135 | 1 [0.909, 1.1] | 1.000 | 0.055 / 1.000 | unclear |
 | Chromium | Install 256 × 31 (Y) | 32.64 / 34.38 | 0.755 / 0.806 | 0.023 [0.022, 0.025] | 0.004 | 32.75 / 0.701 | faster |
-| Pixel | Check 1 × 1024 (Y) | 9.12 / 9.33 | 0.36 / 0.453 | 0.039 [0.039, 0.041] | 0.002 | 9.14 / 0.701 | faster |
-| Pixel | Check 1 × 8 (Y) | 0.085 / 0.095 | 0.085 / 0.1 | 1 [0.882, 1.19] | 0.797 | 0.085 / 0.366 | unclear |
-| Pixel | Check 256 × 31 (Y) | 72.53 / 75.43 | 1.06 / 1.72 | 0.015 [0.013, 0.023] | 0.002 | 72.39 / 0.798 | faster |
+| Pixel | Check 1 × 1024 (Y) | 9.12 / 9.33 | 0.36 / 0.453 | 0.039 [0.039, 0.041] | 0.009 | 9.14 / 1.000 | faster |
+| Pixel | Check 1 × 8 (Y) | 0.085 / 0.095 | 0.085 / 0.1 | 1 [0.882, 1.19] | 1.000 | 0.085 / 1.000 | unclear |
+| Pixel | Check 256 × 31 (Y) | 72.53 / 75.43 | 1.06 / 1.72 | 0.015 [0.013, 0.023] | 0.004 | 72.39 / 0.798 | faster |
 | Pixel | Install 1 × 1024 (Y) | 0.217 / 0.366 | 0.217 / 0.417 | 1 [0.913, 1.07] | 1.000 | 0.22 / 1.000 | unclear |
 | Pixel | Install 1 × 8 (Y) | 0.13 / 0.239 | 0.125 / 0.323 | 0.962 [0.814, 1.11] | 1.000 | 0.13 / 1.000 | unclear |
 | Pixel | Install 256 × 31 (Y) | 75.2 / 80.91 | 1.83 / 5.32 | 0.024 [0.016, 0.035] | 0.004 | 76.3 / 1.000 | faster |
@@ -393,24 +397,24 @@ The final checks compare `92f0ee21` and `e885eea2` on the same 1,024-frame docum
 
 | Browser | Clips × positions | R median / p95 | Final median / p95 | Ratio [95% CI] | Adjusted p | Control / p | Result |
 |---|---|---:|---:|---:|---:|---:|---|
-| Chromium | Check 1 × 1024 late | 4.12 / 4.68 | 0.17 / 0.31 | 0.041 [0.041, 0.043] | 0.002 | 4.13 / 0.898 | faster |
-| Chromium | Check 1 × 8 late | 0.035 / 0.055 | 0.035 / 0.055 | 1 [1, 1] | 0.722 | 0.035 / 0.180 | unclear |
-| Chromium | Check 256 × 31 front | 0.365 / 0.379 | 0.28 / 0.29 | 0.767 [0.74, 0.795] | 0.002 | 0.36 / 0.562 | faster |
-| Chromium | Check 256 × 31 late | 32.09 / 32.54 | 0.47 / 0.483 | 0.015 [0.014, 0.015] | 0.002 | 31.8 / 0.199 | faster |
-| Chromium | Check 256 × 31 ordered | 16.24 / 16.32 | 0.35 / 0.354 | 0.022 [0.021, 0.022] | 0.002 | 16.21 / 0.798 | faster |
-| Chromium | Check 4 × 8 front | 0.005 / 0.005 | 0.005 / 0.01 | 1 [1, 2] | 0.523 | 0.005 / 0.891 | unclear |
+| Chromium | Check 1 × 1024 late | 4.12 / 4.68 | 0.17 / 0.31 | 0.041 [0.041, 0.043] | 0.009 | 4.13 / 1.000 | faster |
+| Chromium | Check 1 × 8 late | 0.035 / 0.055 | 0.035 / 0.055 | 1 [1, 1] | 1.000 | 0.035 / 0.541 | unclear |
+| Chromium | Check 256 × 31 front | 0.365 / 0.379 | 0.28 / 0.29 | 0.767 [0.74, 0.795] | 0.013 | 0.36 / 1.000 | faster |
+| Chromium | Check 256 × 31 late | 32.09 / 32.54 | 0.47 / 0.483 | 0.015 [0.014, 0.015] | 0.013 | 31.8 / 0.598 | faster |
+| Chromium | Check 256 × 31 ordered | 16.24 / 16.32 | 0.35 / 0.354 | 0.022 [0.021, 0.022] | 0.013 | 16.21 / 1.000 | faster |
+| Chromium | Check 4 × 8 front | 0.005 / 0.005 | 0.005 / 0.01 | 1 [1, 2] | 1.000 | 0.005 / 1.000 | unclear |
 | Chromium | Install 1 × 1024 late | 0.1 / 0.25 | 0.1 / 0.27 | 1 [0.95, 1.05] | 1.000 | 0.098 / 1.000 | unclear |
 | Chromium | Install 1 × 8 late | 0.055 / 0.139 | 0.055 / 0.135 | 1 [1, 1.1] | 1.000 | 0.05 / 0.711 | unclear |
 | Chromium | Install 256 × 31 front | 0.82 / 1 | 0.785 / 0.792 | 0.957 [0.935, 1] | 0.765 | 0.795 / 1.000 | unclear |
 | Chromium | Install 256 × 31 late | 32.48 / 32.93 | 0.775 / 0.811 | 0.024 [0.023, 0.024] | 0.013 | 32.49 / 1.000 | faster |
 | Chromium | Install 256 × 31 ordered | 16.8 / 16.88 | 0.82 / 0.832 | 0.049 [0.048, 0.049] | 0.013 | 16.82 / 1.000 | faster |
 | Chromium | Install 4 × 8 front | 0.02 / 0.08 | 0.02 / 0.09 | 1 [0.8, 1.25] | 1.000 | 0.02 / 1.000 | unclear |
-| Pixel | Check 1 × 1024 late | 9.14 / 9.37 | 0.35 / 0.394 | 0.038 [0.038, 0.039] | 0.002 | 9.09 / 0.074 | faster |
-| Pixel | Check 1 × 8 late | 0.098 / 0.165 | 0.107 / 0.19 | 1.1 [0.621, 1.94] | 0.249 | 0.09 / 0.798 | unclear |
-| Pixel | Check 256 × 31 front | 1.11 / 2.36 | 0.745 / 1.19 | 0.671 [0.46, 0.876] | 0.084 | 0.99 / 0.898 | unclear |
-| Pixel | Check 256 × 31 late | 73.11 / 76.58 | 1.07 / 1.19 | 0.015 [0.014, 0.016] | 0.002 | 72.48 / 0.074 | faster |
-| Pixel | Check 256 × 31 ordered | 36.13 / 36.43 | 0.855 / 1.01 | 0.024 [0.022, 0.025] | 0.002 | 37.48 / 0.160 | faster |
-| Pixel | Check 4 × 8 front | 0.008 / 0.02 | 0.01 / 0.02 | 1.33 [1, 2] | 0.286 | 0.005 / 0.793 | unclear |
+| Pixel | Check 1 × 1024 late | 9.14 / 9.37 | 0.35 / 0.394 | 0.038 [0.038, 0.039] | 0.008 | 9.09 / 0.221 | faster |
+| Pixel | Check 1 × 8 late | 0.098 / 0.165 | 0.107 / 0.19 | 1.1 [0.621, 1.94] | 0.498 | 0.09 / 0.798 | unclear |
+| Pixel | Check 256 × 31 front | 1.11 / 2.36 | 0.745 / 1.19 | 0.671 [0.46, 0.876] | 0.295 | 0.99 / 0.898 | unclear |
+| Pixel | Check 256 × 31 late | 73.11 / 76.58 | 1.07 / 1.19 | 0.015 [0.014, 0.016] | 0.013 | 72.48 / 0.295 | faster |
+| Pixel | Check 256 × 31 ordered | 36.13 / 36.43 | 0.855 / 1.01 | 0.024 [0.022, 0.025] | 0.013 | 37.48 / 0.320 | faster |
+| Pixel | Check 4 × 8 front | 0.008 / 0.02 | 0.01 / 0.02 | 1.33 [1, 2] | 0.572 | 0.005 / 0.793 | unclear |
 | Pixel | Install 1 × 1024 late | 0.225 / 0.314 | 0.2 / 0.324 | 0.889 [0.867, 0.967] | 0.217 | 0.23 / 0.912 | unclear |
 | Pixel | Install 1 × 8 late | 0.185 / 0.324 | 0.213 / 0.409 | 1.15 [0.698, 1.81] | 1.000 | 0.135 / 1.000 | unclear |
 | Pixel | Install 256 × 31 front | 2.22 / 7.07 | 1.37 / 2.65 | 0.617 [0.2, 1.18] | 0.501 | 3.23 / 0.750 | unclear |
@@ -453,7 +457,7 @@ The standalone startup graph fell from six scripts to five. For a host that load
 
 ## Reproducing the comparisons
 
-Use the [original build and run instructions](26-historical-comparison.md#reproduction) with the revisions above. Build both outputs in isolation, copy them to ignored `bench/browser/builds/<label>` and `<label>-app`, and interleave the earlier build, candidate and duplicate earlier build. Use the same browser and foreground checks in every arm. The exception for the diagnostic four-arm runs is listed below. Check every round for errors and visibility. For pencil and Move, require matching SHA-256 digests and geometry where recorded. Use [compare-metrics](../../../bench/browser/compare-metrics.mjs) for the secondary timings.
+Use the [original build and run instructions](26-historical-comparison.md#reproduction) with the revisions above. Build both outputs in isolation, copy them to ignored `bench/browser/builds/<label>` and `<label>-app`, and interleave the earlier build, candidate and duplicate earlier build. Use the same browser and foreground checks in every arm. The exception for the diagnostic four-arm runs is listed below. Check every round for errors and visibility. For pencil and Move, require matching SHA-256 digests and geometry where recorded. For each secondary timing, use the round samples extracted by [compare-metrics](../../../bench/browser/compare-metrics.mjs). To reproduce the adjustment in these tables, collect `compare(baseline, arm).mannWhitney.p` for every comparison of that metric within the run, then apply [holm](../../../bench/browser/stats.mjs) once to that list. The default command groups different metrics together within a parameter set, so its adjusted values can differ. The `pAdjusted` field from a standalone `compare()` call defaults to the raw p value.
 
 R/T/W/I are rounds, timed trials, warmups and iterations per trial. Pass each parameter separately using `--param key=value`. On Android use `pointer=touch`, with the focus and loopback setup from the original report. Do not compare wall times from different runs as paired observations.
 
