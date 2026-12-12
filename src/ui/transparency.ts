@@ -35,6 +35,10 @@ export function paintChecker(
   }
 }
 
+// A long filmstrip can have thousands of tiny CPU-written canvases. On Android
+// the default backing can stall subsequent frame steps for hundreds of ms.
+const frameOptions: CanvasRenderingContext2DSettings = { willReadFrequently: true };
+
 /** Keep preview pixels transparent. CSS scales the checker with the original artwork, even when sampled. */
 export function paintArtworkPreview(
   canvas: HTMLCanvasElement, image: ImageData | { width: number; height: number }, artworkWidth: number, artworkHeight: number,
@@ -46,6 +50,9 @@ export function paintArtworkPreview(
     canvas.width = image.width;
     if (canvas.height !== image.height) canvas.height = image.height;
   }
-  if ("data" in image) canvas.getContext("2d")!.putImageData(image, 0, 0);
+  if ("data" in image) {
+    const ctx = canvas.hasAttribute("data-frame") ? canvas.getContext("2d", frameOptions) : canvas.getContext("2d");
+    ctx!.putImageData(image, 0, 0);
+  }
   canvas.style.setProperty("--pixiful-checker-size", artworkCheckerSize(artworkWidth, artworkHeight, cell));
 }
