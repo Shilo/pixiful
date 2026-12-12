@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Editor } from "../../src/editor/editor.js";
 import { PixelBuffer, PixelDocument, rgba, Selection } from "../../src/core/index.js";
 
@@ -631,6 +631,25 @@ describe("Editor tools", () => {
     expect(cel().isEmpty()).toBe(true);
     ed.redo();
     expect(cel().data).toEqual(pixels);
+  });
+
+  it("restores only the four marked corner tiles while sending one mirrored preview", () => {
+    const { ed, cel } = setup(256, 256);
+    ed.setTool("shape");
+    ed.updateSettings({ shapeKind: "line", mirrorX: true, mirrorY: true });
+    ed.pointerDown(P(2, 2));
+    ed.pointerMove(P(10, 2));
+    const copy = vi.spyOn(cel().data, "set");
+    const rects: unknown[] = [];
+    ed.doc.subscribe(c => { if (c.type === "pixels") rects.push(c.rect); });
+    ed.pointerMove(P(2, 10));
+    const restored = copy.mock.calls.reduce((n, [words]) => n + words.length, 0);
+    copy.mockRestore();
+    expect(restored).toBeLessThanOrEqual(4 * 32 * 32);
+    expect(rects).toEqual([{ x: 2, y: 2, w: 252, h: 252 }]);
+    for (const x of [10, 245]) for (const y of [2, 253]) expect(cel().get(x, y)).toBe(0);
+    ed.cancelStroke();
+    expect(cel().isEmpty()).toBe(true);
   });
 
   it("moves a floating paste to the Select release position", () => {

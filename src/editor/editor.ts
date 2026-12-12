@@ -1310,21 +1310,18 @@ export class Editor {
       else if (kind === "rect") rectangle(x0, y0, x1, y1, this.settings.shapeFilled, plot);
       else ellipse(x0, y0, x1, y1, this.settings.shapeFilled, plot);
     }
-    // Preserve whole-document host proposals. For local previews the union
-    // of the shape and its reflections covers every affected pixel.
+    // Keep the host proposal intact. Locally, previewPaint batches the
+    // notifications but restore and history need only the reflected tiles.
     if (this.mirroring && this.doc.host) {
       e.touch({ x: 0, y: 0, w, h: height });
       return;
     }
-    if (this.settings.mirrorX) {
-      r.w += Math.abs(mx - r.x);
-      r.x = Math.min(mx, r.x);
-    }
-    if (this.settings.mirrorY) {
-      r.h += Math.abs(my - r.y);
-      r.y = Math.min(my, r.y);
-    }
     e.touch(r);
+    if (this.settings.mirrorX) e.touch({ ...r, x: mx });
+    if (this.settings.mirrorY) {
+      e.touch({ ...r, y: my });
+      if (this.settings.mirrorX) e.touch({ ...r, x: mx, y: my });
+    }
   }
 
   private pickSecondary = false;
