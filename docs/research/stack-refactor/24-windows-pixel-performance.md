@@ -1,8 +1,8 @@
 # Windows and Pixel performance review, 12 December 2026
 
-**Status — measured on Windows and the physical Pixel 8 Pro.** The combined production build improved drawing and long host clips. A reproducible Firefox pointer-release increase leaves [release qualification open](#release-decision).
+**Status — Firefox release fixed and verified on K.** See [the foreground qualification](#foreground-qualification-and-firefox-fix) for the final build, fresh USB comparison, Windows focus controls and remaining limits. Earlier desktop runs did not verify native window focus.
 
-The reference is **local main `aab63144e495eef4b3a53a5eade95767708ea672`**, 0.5.34-dev (A). The timed combined build D is **`63e1248035125c14cf37ec8236c3e7b2f645c846`**, 0.5.40-dev. The combined build E is `089fed80c774330b33529e7e3d26ad27c38a2dbc`, 0.5.41-dev. E adds the recovery attention fix below. Final production F is `77d14adb24f553973af6a0653f613af5027dd70c`, 0.5.42-dev. Its only shipping difference from E is the context hint for populated filmstrip canvases. Intermediate C is `b00ba5f5` with selection and clip changes, before the drawing and thumbnail work. B and earlier prototypes are exploratory only. Both app and library were built with Node 24.22.1, the project lockfile and production Vite config. Each frozen pair contains 389 files in the ignored `bench/browser/builds/{A,D,E,F}` and `{A,D,E,F}-app` directories. The local raw archive is `test-results/round4/` including per-file SHA-256 manifests. The manifests themselves hash to `2859713dd133a74a5a102da6363446ac535b0e39e8b24033c0cda181045d6639` (A) and `3b4c39f4790451d4d59d37a99c1ab26838a4002ecd2815191237fc0fc8423031` (D) and `690c0eb8092171d934b8a870489d4caf4e0ac1f751bebf597d69ba389b02d9a6` (E). F hashes to `bd1d009f030ef04aa013cc9c24b9deb45c46338a911219b7b3c397cf6d31f44a`.
+The reference is **local main `aab63144e495eef4b3a53a5eade95767708ea672`**, 0.5.34-dev (A). The timed combined build D is **`63e1248035125c14cf37ec8236c3e7b2f645c846`**, 0.5.40-dev. The combined build E is `089fed80c774330b33529e7e3d26ad27c38a2dbc`, 0.5.41-dev. E adds the recovery attention fix below. Production F is `77d14adb24f553973af6a0653f613af5027dd70c`, 0.5.42-dev. Its only shipping difference from E is the context hint for populated filmstrip canvases. Intermediate C is `b00ba5f5` with selection and clip changes, before the drawing and thumbnail work. B and earlier prototypes are exploratory only. Both app and library were built with Node 24.22.1, the project lockfile and production Vite config. Each frozen pair contains 389 files in the ignored `bench/browser/builds/{A,D,E,F}` and `{A,D,E,F}-app` directories. The local raw archive is `test-results/round4/` including per-file SHA-256 manifests. The manifests themselves hash to `2859713dd133a74a5a102da6363446ac535b0e39e8b24033c0cda181045d6639` (A) and `3b4c39f4790451d4d59d37a99c1ab26838a4002ecd2815191237fc0fc8423031` (D) and `690c0eb8092171d934b8a870489d4caf4e0ac1f751bebf597d69ba389b02d9a6` (E). F hashes to `bd1d009f030ef04aa013cc9c24b9deb45c46338a911219b7b3c397cf6d31f44a`.
 
 ## Decision rule and environment
 
@@ -128,7 +128,7 @@ After USB reconnected, Chrome 158.0.8127.125 on the Mali-G715 ran the same froze
 
 - **Ten-minute session on E.** `stress-2026-12-12-09-55-21.json` logged 274 CDP touch strokes with 200 moves each on 4K × eight layers. Revision and history length went from 7 to 281. Retained undo storage rose from 448 bytes to 315.9 MiB. Across 69,547 rAF intervals in 20 windows, 116 exceeded 25 ms and 9 exceeded 50 ms. The maximum was 125 ms. Window p95 ranged between 8.4 and 16.7 ms. There were no context losses, page errors or nonzero thermal readings. JS heap was 4.1 MiB at start, 16.8 sampled peak and 15.9 at end. Shared Chrome browser PSS went from 433.6 to 401.4 MiB, privileged process 348.8 to 333.6 MiB. Renderer PSS was unavailable. This is a stability observation, with no paired energy, leak or throughput claim.
 
-### Final filmstrip fix on F
+### Filmstrip fix on F
 
 The E change removed uploads for empty frames. On **populated** clips, E reduced median time through the next task from 22.43 to 5.49 ms, but the frame-task p95 was 626.43 → 644.18 ms (repeat A 652.12). In one E round all five steps together consumed 29 ms of script time while a single frame waited 645 ms. The initial JS batch alone could not account for the delay.
 
@@ -179,7 +179,7 @@ On E, Firefox wide-pencil dispatch fell from 5.01 / 9.28 to 2.95 / 5.89 ms, rati
 
 WebKit wide-pencil dispatch was 2.18 / 4.45 → 1.08 / 3.15. The repeated A (2.24 / 4.53) differed significantly, so this failed the control rule. Work through the frame task took 31.16 / 47.57 → 31.38 / 47.55, with 104, 93 and 108 gaps above 25 ms per 168 intervals for A, E and A respectively. The wide-pencil digests matched within each engine. Different stage geometry and input coordinates preclude treating the hashes as interchangeable across engines.
 
-**Firefox pointer release** took 1.94 / 2.29 → 2.68 / 3.39 in the seven-round run. A 12-round repeat (`E-up-firefox`) found 1.69 / 2.35 → 3.00 / 3.49, ratio 1.775 [1.131, 2.110], adjusted p = .030. Move dispatch in that run was 4.90 / 9.72 → 2.18 / 5.69. No intervals exceeded 25 ms. The pencil's release handler still commits the edit with the original tile scan and patch copies. In `rev-up`, nine rounds on frozen E/A/E paths, the release medians were 1.48, 1.46 and 1.50. With one warmup and two strokes per page over eight frozen A/E/A rounds (`matched-warm-up`, seed 513), release took 1.35 / 2.04 → 1.78 / 2.78, adjusted p = .144. Work through the frame task while moving fell from 6.04 / 15.39 to 3.83 / 14.08. Those controls do not explain the fresh-page release increase. Keep it open for per-phase commit and CPU-frequency tracing.
+**Firefox pointer release** took 1.94 / 2.29 → 2.68 / 3.39 in the seven-round run. A 12-round repeat (`E-up-firefox`) found 1.69 / 2.35 → 3.00 / 3.49, ratio 1.775 [1.131, 2.110], adjusted p = .030. Move dispatch in that run was 4.90 / 9.72 → 2.18 / 5.69. No intervals exceeded 25 ms. The pencil's release handler still commits the edit with the original tile scan and patch copies. In `rev-up`, nine rounds on frozen E/A/E paths, the release medians were 1.48, 1.46 and 1.50. With one warmup and two strokes per page over eight frozen A/E/A rounds (`matched-warm-up`, seed 513), release took 1.35 / 2.04 → 1.78 / 2.78, adjusted p = .144. Work through the frame task while moving fell from 6.04 / 15.39 to 3.83 / 14.08. Those controls do not explain the fresh-page release increase. The foreground investigation below isolates the unnecessary layout read.
 
 ### Desktop repeats on F
 
@@ -257,10 +257,98 @@ F passed typecheck, locale checks, production builds, size gates, Node benchmark
 
 During extra unit attribution with V8 instrumentation in five workers, the 4096² AI normalization case took 4.3 s against a 3 s limit. Its full file (104 tests) passed in isolation both normally and with instrumentation. The normal full suite passed. No time limit or assertion changed.
 
+## Foreground qualification and Firefox fix
+
+**Build K** is `c5198c40f9c5d3199ec18c60308cd8bd68c6a613` (0.5.43-dev). Its only shipping change from F is [release routing](../../../src/ui/render/input.ts). The 389 production files in the K and K-app directories match the live output. SHA-256 of `K.sha256` is `2c284c593409be1d092a0ee48df168a15d7e4c4212510fb40a5220fb142f5a11`. Results below supersede the corresponding A–F desktop timings. Those earlier sessions used headed browsers. They did not log the active Windows window. The effect of focus on those samples cannot be reconstructed.
+
+### What changed
+
+[Editor.pointerUp](../../../src/editor/editor.ts) commits freehand strokes from the last sampled position. The router nevertheless called `getBoundingClientRect()` to construct a release point that the pencil and eraser discarded. The [two new tests](../../../test/unit/safari.test.ts) observed one unnecessary read each on F and zero on K. The three endpoint controls still receive coordinates and modifiers for shape, Move and selection. Host gesture callbacks, cancellation, coalesced samples and history logic are unchanged.
+
+Five diagnostic rounds with Windows focus verified gave median patch copy times of 0.23 and 0.24 ms on matched original and optimized paint paths. Both scanned 118 tiles and built 12 history strips. These were instrumented builds (`H-focus-phases`), with the original editor source inserted into F for the control. Testing three tile corners before a full scan reduced scan time but left the complete handler at 1.13 ms versus 0.86 in A (`H-foreground-ff`). Removing just the release projection measured 0.63 versus 0.94 ms in the pilot (`J-foreground-ff`). Both pilots informed the design. Neither qualifies the final change. The history alternatives were dropped.
+
+### Measurement controls
+
+The [runner](../../../bench/browser/run.mjs) and [standalone journey](../../../bench/browser/foreground.mjs) accept `--foreground`. On Windows, [the monitor](../../../bench/browser/window-focus.mjs) marks the actual test window with a random temporary document title, restores the title and requires the Windows foreground handle to match. A separate [PowerShell helper](../../../bench/browser/window-focus.ps1) samples the handle, visibility and minimized state with a 10 ms timer. The page must stay focused and visible, with listeners for focus loss and visibility changes. The benchmark checks from before setup through the end of trials and rejects a session on failure. The standalone journey checks editing and recovery separately across the reload. CDP on Android checks page focus and visibility only. These are sampled and event-based checks. They cannot certify compositor presentation or rule out every overlay.
+
+### Firefox
+
+At the same 32 px HD, four-layer, 24 × four-sample path with a warmup and two strokes per page, the focused A/F/A comparison (`F-foreground-ff`, 12 rounds, seed 173) measured 0.86 / 1.254 → 1.06 / 1.471 ms for release, repeated A 0.98 / 1.465. The median difference was inconclusive after multiplicity adjustment (p = .108). The figures differ substantially from the earlier unmonitored session. No assumption about focus explains all the difference.
+
+With the fix (`K-foreground-ff`, 14 rounds, seed 173), all 42 pages passed 4,922 Windows checks and page focus checks. The native digest was identical for every stroke and every undo restored all words. Median / p95 milliseconds follow.
+
+| Measurement | A | K | Second A | K/A median ratio [95% interval] |
+| --- | ---: | ---: | ---: | ---: |
+| Move dispatch | 5.70 / 11.24 | 2.65 / 6.32 | 5.65 / 11.46 | .465 [.385, .512] |
+| Release dispatch | .86 / 1.179 | .58 / 1.452 | .85 / 1.212 | .674 [.604, .824] |
+| Sum of synchronous dispatches | 161.33 / 179.95 | 76.81 / 98.87 | 161.18 / 178.75 | .476 [.400, .550] |
+| Release through next frame task | 23.43 / 27.571 | 25.67 / 28.856 | 23.74 / 26.047 | 1.096 [1.015, 1.184] |
+
+The release handler's median fell 33% (adjusted p = .049). Release p95 was inconclusive, ratio 1.232 [.382, 1.634]. No K movement interval exceeded 25 ms in 672 samples. The frame-task median difference was inconclusive (adjusted p = .594) with 11, 16 and 6 of 28 over 25 ms. No release exceeded 50 ms through that task. The release event is dispatched after the task for the preceding draw. The absolute wait to the following refresh can change when that draw ends earlier.
+
+The second focused run (`K-foreground-ff-repeat`, 12 rounds, seed 563) recorded 4,180 native foreground observations over 36 pages, with zero misses. Release dispatch took .84 / 1.918 → .61 / .928 ms, second A .88 / 1.427, a 27% median reduction, ratio .726 [.632, .881], adjusted p = .018. No movement interval exceeded 25 ms in 576 moves per arm. The higher release p95 estimate in the first run did not repeat. The press p95 estimate was higher in this repeat, 1.59 → 2.54, opposite the first run. No press median difference was established.
+
+The release through frame task was 21.70 / 26.45 → 22.40 / 27.97 ms, second A 24.24 / 26.14, median ratio 1.032 [.856, 1.193]. From the final movement to that same verified commit task, 37.99 / 43.19 → 38.89 / 44.44 ms, second A 40.89 / 42.73, median ratio 1.024 [.942, 1.091]. No interval to the verified task exceeded 50 ms. Both response comparisons are inconclusive. The repeatable improvement is in synchronous release handling. No display latency claim follows.
+
+### Other foreground results on Windows
+
+- **Chromium drawing.** With cold pages, `K-foreground-wide` showed 1.04 / 4.44 → .78 / 3.43 ms, second A 1.37 / 5.18. This result was inconclusive. With one warmup and two strokes per page (`K-foreground-wide-warm`, 10 rounds), the same 32 px pencil produced 3.96 / 5.59 → 2.78 / 3.83 ms, second A 4.13 / 5.55, a 30% median reduction, ratio .703 [.662, .867], adjusted p = .0345. No movement interval exceeded 25 ms in 480 moves per arm. Release was inconclusive (2.75 → 2.94 ms). The final move through the verified commit task was equivalent (41.04 → 41.27, ratio 1.006 [.980, 1.020]). The page timings varied across sessions. Do not compare absolute values between the warm and cold sessions.
+- **Populated clip.** On Chromium, `K-foreground-clip` measured 8.45 / 9.62 → 1.74 / 3.77 ms to the next task across 35 steps per arm, second A 8.70 / 10.24. Median time fell 79%, ratio .206 [.190, .213], adjusted p = .00428. Through the frame task, 16.43 / 17.99 → 16.60 / 18.02 ms, ratio 1.010 [.996, 1.024].
+- **Foreground journeys.** Windows Chromium automatic WebGL 2 and Edge explicit WebGPU passed the standalone checks with committed history sequence 4/4, exact pixels and controlled reopen. A separate two-page control in `focus-negative.mjs` raised another page then returned to the original. The monitor correctly rejected the interrupted run.
+- **WebKit.** `K-foreground-webkit` measured 2.30 / 5.17 → 1.10 / 3.14 ms on the wide pencil, second A 2.26 / 5.10. This is a 52% median reduction, ratio .478 [.461, .496], adjusted p = .00409. Frame work was equivalent (31.10 → 31.20 ms, ratio 1.003 [.997, 1.014]). Counts above 25 ms were 110, 94 and 108 of 168. Release was inconclusive (6.68 → 2.48 ms, second A 4.86). Faster event handling still leaves poor pacing on this Windows WebKit build.
+- **Host updates.** `K-foreground-host` measured 15.79 / 17.92 → 6.48 / 9.12 ms through the next task, second A 16.54 / 17.99, a 59% median reduction, ratio .411 [.373, .454], adjusted p = .00433. The call alone remained inconclusive (2.08 → 2.24 ms, second A 2.20). Through the frame task it was 19.57 / 30.84 → 16.20 / 19.21, ratio .828 [.791, .841]. Nine of 35 steps exceeded 25 ms in A, zero in K and 12 in the other A.
+- **Selection commands.** On Chromium, eight rounds × three trials with 1024² artwork in `K-foreground-selection` reduced solid Wand from 13.66 / 15.66 to 7.48 / 9.91 ms, small Wand from 1.56 / 3.19 to .428 / .857, Invert from 3.38 / 8.05 to .395 / .858, and Rotate from 9.37 / 12.18 to 7.15 / 9.09. Median ratios .547 [.458, .639], .274 [.245, .322], .117 [.071, .173] and .763 [.728, .807] respectively, adjusted p = .00726 each. No significant control split. Each replay compared the entire mask or artwork. Invert's subsequent frame-task p95 increased from 24.26 to 27.85 ms in this sample with one versus five out of 24 exceeding 25 ms. Median 21.27 → 22.03 ms, adjusted p = .063.
+- **Invert repeat.** The first attempted repeat lost the Windows foreground on five of 26 checks despite `document.hasFocus()` returning true. The runner stopped without producing a timing report. The clean repeat (`K-foreground-invert-check`, 12 × 5, seed 413) passed 906 native checks. Dispatch fell from 2.36 / 7.10 → .305 / .778 ms, ratio .129 [.108, .152]. Frame-task time was 18.14 / 22.11 → 18.34 / 22.88, second A 18.10 / 22.06. The earlier higher tail did not reproduce. The p95 ratio was 1.035 [.995, 1.129] with no samples above 25 ms in any arm.
+
+### Clean USB repeat on K
+
+Excluded `K-usb-draw` in full. The owner reported YouTube playback. The initial viewport was 947 × 340, and the native digest switched from `6ec32752c118…` to `0224464985e8…` in **all three arms**, including both unchanged builds, during that session. A change in orientation is consistent with the shift. The old run lacks per-trial geometry and cannot prove its cause. The benchmark now records geometry before verified drags and [rejects a mismatch](../../../bench/browser/compare-metrics.mjs).
+
+Restarted A/K/A with no active audio player reported, thermal status 0, battery 76%, 33.0 °C, USB powered. The new `K-clean-usb-*` runs use the reconnected physical Pixel 8 Pro and Chrome 158 with ADB's libusb transport. All 63 HD drawing pages had the same 448 × 867 CSS viewport, 2.25 DPR, 448 × 947.11 stage and 0.496875 zoom. Each tool had exactly one full native artwork digest across all pages. The pencil digest `0224464985e8eb851cd718c37741c0ca1a4fec15adfcb2785b996802179544e1` also matches the earlier portrait run. Every undo restored the native before-image. CDP reports the development PC's CPU load near 40% during these drawing runs. The timed JS ran on the phone. No simultaneous desktop timing run was in progress.
+
+| Work, median / p95 ms | A | K | K/A median ratio [95% interval] | Median time reduction |
+| --- | ---: | ---: | ---: | ---: |
+| HD 32 px pencil move | 4.06 / 6.99 | 2.15 / 5.56 | .529 [.470, .610] | 47% |
+| Mirrored filled rectangle move | 9.65 / 19.28 | 5.37 / 9.18 | .557 [.478, .614] | 44% |
+| Mirrored eraser move | 4.77 / 11.86 | 2.20 / 5.42 | .462 [.435, .501] | 54% |
+| Populated clip step through next task | 21.17 / 192.1 | 5.22 / 8.19 | .247 [.207, .276] | 75% |
+| Populated host replacement through next task | 38.75 / 56.91 | 24.56 / 29.29 | .634 [.529, .679] | 37% |
+
+Seven rounds per comparison, adjusted p ≤ .009 for each primary median, no significant split between A controls. For drawing, one stroke per page with 24 pencil moves or 12 mirrored moves. No K movement interval exceeded 25 ms. Pencil work through the frame task fell from 5.80 / 10.05 to 4.11 / 8.39 ms. Pencil release alone was inconclusive at 9.53 / 9.85 → 7.74 / 9.50. Through the committed frame task, 18.77 / 20.29 → 18.46 / 18.86 ms, also inconclusive. From the last movement to that task, 37.03 / 38.84 → 36.32 / 36.90 ms. That interval spans two scheduled frames. Large mirrored shape release remains expensive at 50.50 ms median.
+
+The 1,024-position populated clip used five trials per page after one warmup and the completed thumbnail batch. Keyboard input through the frame task fell from 33.18 / 537.53 to 15.71 / 18.71 ms, second A 33.16 / 555.64. The p95 reduction is 97%, ratio .035 [.033, .036]. Both A controls had 14/35 over 50 ms. No K step exceeded 25 ms. Host replacement through the frame task took 47.52 / 177.93 → 32.20 / 37.08 ms, with 15 → 0 over 50 ms but 34/35 K steps over 25 ms. The isolated synchronous API call remained inconclusive (5.02 → 4.99 ms). The update after the call accounts for most of the gain.
+
+The separate CDP touch journeys (`pixel-clean-K.json`, `pixel-clean-K-gpu.json`) completed on both WebGL 2 and WebGPU. Drawing, pinch, Move, placement, undo, redo, recovery after a controlled reload, project reopen and Wand all passed. The transaction sequence matched 4/4. Each journey checked the native 1,024-word cel and rendered landmarks. The earlier ten-minute sustained run remains evidence for E only.
+
+### Backend decision on K
+
+The focused comparison split the requested-backend wait from strokes. On Edge, WebGL 2 / WebGPU / repeated GL took 16.65 / 49.91 / 16.65 ms median to reach the requested backend plus one callback. The GPU/GL ratio was 2.998 [2.956, 3.990]. On the Pixel it was 39.40 / 112.79 / 42.46 ms, ratio 2.863 [2.607, 3.196]. Both adjusted p values were .026. All 42 strokes matched the digest from C. Stroke work remained inconclusive, desktop .765 → .680 ms and phone 1.773 → 1.930 ms. No stroke gap exceeded 25 ms. Keep Canvas 2D first paint, automatic WebGL 2 promotion and explicit WebGPU.
+
+All 126 timed K phone pages passed the focus and visibility checks. Thermal status remained 0 at the end, battery 75% at 33.5 °C, with zero active audio players reported. The Windows ADB daemon used its alternate libusb backend for these tests, with no persistent environment setting. I closed the five retained probe tabs, verified zero remaining benchmark URLs on the test port and removed both mappings. The harness now closes remote probe tabs immediately.
+
+### Reproduction for K
+
+Use the build instructions above for `aab63144` (A), `77d14adb` (F) and `c5198c40` (K), with K in the live output. Use the latest harness. Keep the phone in portrait and stop media playback. Preserve the raw JSON beside the benchmark Markdown. The following uses PowerShell and the same `$out` variable as above.
+
+```powershell
+$arms = "ui/hd-stroke?lib=/bench/browser/builds/A/index.js,ui/hd-stroke?lib=/bench/browser/builds/K/index.js,ui/hd-stroke?lib=/bench/browser/builds/A/index.js"
+$stroke = @("--variants",$arms,"--foreground","--iterations","1","--param","moves=24","--param","samples=4","--param","layers=4","--param","size=32","--param","verify=1","--param","releaseFrame=1","--out",$out)
+npm run bench:browser -- @stroke --browser firefox --headed --rounds 14 --trials 2 --warmup 1 --seed 173
+npm run bench:browser -- @stroke --browser firefox --headed --rounds 12 --trials 2 --warmup 1 --seed 563
+npm run bench:browser -- @stroke --gpu hardware --headed --rounds 10 --trials 2 --warmup 1 --seed 663
+npm run bench:browser -- @stroke --cdp http://127.0.0.1:19374 --port 19375 --param pointer=touch --rounds 7 --trials 1 --warmup 0 --seed 277
+node bench/browser/foreground.mjs --foreground --out "$out/desktop-K.json"
+node bench/browser/foreground.mjs --foreground --cdp http://127.0.0.1:19374 --out "$out/pixel-K.json"
+```
+
+For the populated step and replacement use the same frozen paths with `ui/clip-step`, `frames=512`, `painted=1`, `settled=1`, seed 391, seven rounds, one warmup and five trials. Add `replace=1` for the host update. Use the earlier mirrored and renderer commands with `--foreground` and K. For explicit GPU journeys add `--renderer webgpu` and, on Windows, `--channel msedge`. The final movement through release task metric spans two frame opportunities. A value above 25 ms for this combined interval is not itself a missed refresh.
+
 ## Release decision
 
-Keep the changes local for review. The reconnected Pixel completed the E and F campaigns, including the ten-minute session on E, the F comparisons, and the F foreground journeys on both accelerated backends. The final explicit WebGPU result was saved at 02:13:08 local time after cleanup. ADB reported a USB read failure at 02:13:17. No host forward remained. The disconnected device could no longer report reverse mappings.
+The reported Firefox release regression is resolved for this workload. Keep the freehand change. Both focused comparisons against local main show a significant reduction in median release handling with matching artwork, history and undo. The last-move and release measurements through a frame task do not establish a display latency improvement.
 
-**No regression-free sign-off.** The Firefox release handler still costs about 0.47 ms more at the median. Its tile scan and patch copies are unchanged, and the instrumented runs retained identical history bytes. Isolate the scan, row copies and history notification costs with a Firefox CPU profile and clock measurements before changing that shared path. A further production change needs a repeat on both devices. Keep the separate constraints visible as well. Large masked Move on the Pixel and WebKit drawing still miss deadlines. Startup and project I/O improvements were inconclusive. Four soft bundle targets remain over budget.
+K passed typechecking, locale validation, both production builds, graph size gates, Node benchmarks, 1,515 unit tests (17 skipped), all 15 performance smoke tests, 24 clean-install host tests and exact differential checks (2,400 Wand, 3,600 Invert, 25 rotations and nine API cases). All 389 live files still matched after packaging. The first-interaction download is 149,970 B gzip (+700 B versus A), the editor chunk 122,449 B and loader 2,919 B. The editor, first interaction and two AI provider entries still exceed soft targets.
 
-The call index covers 164 source, app, script and configuration files. Source maps and unit names give partial evidence about individual functions and indirect calls. These measurements do not establish a gain for every SDK method, system-wide energy savings, compositor presentation times or optical input latency.
+The focused Chromium, Firefox and WebKit functional run passed 68 of 69 on the first attempt. WebKit compact portrait timed out at the first stroke. The trace recorded 28.74 s waiting for the Facing selector to stabilize during the preceding trial click. The three unchanged geometry and first-stroke cases passed in isolation, compact portrait in 1.4 s. The delay was not reproduced. No timeout or assertion was relaxed. Browser suites are functional checks. Only the marked foreground comparisons qualify desktop timing. The full browser matrix, device emulation, sustained session and PixelDoll checks are on the earlier builds identified above.
+
+These results apply to the measured workflows and devices. Large masked moves, mirrored shape release and WebKit pacing still miss deadlines. Startup and project I/O gains were inconclusive. The source inventory and approximate mappings do not show that every function executed or every SDK call accelerated. No system-wide energy, optical latency, live provider, CI or publication claim. The branch stays local.
