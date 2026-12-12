@@ -100,6 +100,24 @@ window.ready = true;
 test.describe("Generate tool", () => {
   test.skip(({ browserName }) => browserName !== "chromium", "mocked network flows run once");
 
+  test("leaving Generate for Select restores the ordinary controls even when Select is already active underneath", async ({ page }) => {
+    const seen = await mockProviders(page);
+    await openApp(page);
+    const ed = shadow(page);
+    const canvas = ed.locator(".stage canvas");
+    const select = ed.locator('button[data-tool="select"]');
+    await canvas.press("m");
+    await expect(select).toHaveAttribute("aria-pressed", "true");
+    await canvas.press("p");
+    await expect(prompt(page)).toBeVisible();
+    await canvas.press("m");
+    await expect(prompt(page)).toBeHidden();
+    await expect(ed.locator(".app")).not.toHaveClass(/\bai-on\b/);
+    await expect(select).toHaveAttribute("aria-pressed", "true");
+    await expect(ed.locator('[data-tool="generate"]')).toHaveAttribute("aria-pressed", "false");
+    expect(seen).toEqual([]);
+  });
+
   test("first use: Generate shows from the start, asks for a key with the words kept, and AI providers sets it up", async ({ page }) => {
     const seen = await mockProviders(page);
     await openApp(page);
