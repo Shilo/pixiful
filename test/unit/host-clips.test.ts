@@ -171,6 +171,22 @@ describe("clips: onion skin", () => {
 });
 
 describe("clips: validation and lifetime", () => {
+  it("does not install stale positions when reading a later label removes a referenced frame", () => {
+    const { ctl, editor } = harness();
+    const frames = Array.from({ length: 66 }, (_, i) => ({ key: String(i) }));
+    const ids = ctl.load({ width: 4, height: 4, layers: [{ key: "art" }], frames }).frames;
+    const removed = ids["65"]!;
+    const occurrences = Array.from({ length: 32 }, (_, i) => ({
+      frameId: i ? ids["0"]! : removed,
+      get label() {
+        if (i === 31) expect(ctl.execute({ type: "delete-frame", frameId: removed }).ok).toBe(true);
+        return "";
+      },
+    }));
+    expect(() => ctl.setClips([{ key: "walk", name: "Walk", occurrences }])).toThrow(/position 1: frame/);
+    expect(editor.clips).toBeNull();
+  });
+
   it("copies long clip replacements and validates reused input against the current frames", () => {
     const { ctl, editor } = harness();
     const frames = Array.from({ length: 65 }, (_, i) => ({ key: String(i) }));

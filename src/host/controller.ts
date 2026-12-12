@@ -871,17 +871,6 @@ export class HostController implements HostEditorController {
       if (!Array.isArray(clips)) throw refusedError(invalid("setClips() takes an array of clips or null."));
       if (clips.length > MAX_CLIPS) throw refusedError(invalid(`At most ${MAX_CLIPS} clips.`));
       const keys = new Set<string>();
-      let index: { doc: PixelDocument; sequence: number; ids: Set<string> } | undefined;
-      const hasFrame = (id: string, manyPositions: boolean): boolean => {
-        const doc = ed.doc;
-        if (!manyPositions || doc.frames.length < 64 || doc.mutating || doc.frame !== findFrame) return !!doc.frame(id);
-        // Scope the index to this validation call. A host getter can also change the document while we read its input.
-        const sequence = doc.history.sequence;
-        if (index?.doc !== doc || index.sequence !== sequence) {
-          index = { doc, sequence, ids: new Set(doc.frames.map((f) => f.id)) };
-        }
-        return index.ids.has(id);
-      };
       copy = Object.freeze(clips.map((clip, ci): EditorClip => {
         const where = `Clip ${ci + 1}`;
         if (!clip || typeof clip !== "object") throw refusedError(invalid(`${where} is not an object.`));
@@ -892,7 +881,6 @@ export class HostController implements HostEditorController {
         if (typeof name !== "string" || name.length > 200) throw refusedError(invalid(`Clip "${key}" needs a name of at most 200 characters.`));
         if (!Array.isArray(occurrences) || !occurrences.length) throw refusedError(invalid(`Clip "${key}" has no frames.`));
         if (occurrences.length > MAX_FRAMES) throw refusedError(invalid(`Clip "${key}" has more than ${MAX_FRAMES} positions.`));
-        const manyPositions = occurrences.length >= 32;
         const at = (i: number) => `Clip "${key}" position ${i + 1}`;
         return Object.freeze({
           key,
@@ -901,9 +889,8 @@ export class HostController implements HostEditorController {
             if (!o || typeof o !== "object") throw refusedError(invalid(`${at(oi)} needs a frameId.`));
             const { frameId } = o;
             if (typeof frameId !== "string") throw refusedError(invalid(`${at(oi)} needs a frameId.`));
-            if (!hasFrame(frameId, manyPositions)) throw refusedError({ code: "unknown-address", message: `${at(oi)}: frame "${frameId}" is not in the current document.` });
             const { alternateFrameId } = o;
-            if (alternateFrameId !== undefined && (typeof alternateFrameId !== "string" || !hasFrame(alternateFrameId, manyPositions))) {
+            if (alternateFrameId !== undefined && typeof alternateFrameId !== "string") {
               throw refusedError({ code: "unknown-address", message: `${at(oi)}: alternateFrameId is not in the current document.` });
             }
             const { duration } = o;
@@ -919,6 +906,22 @@ export class HostController implements HostEditorController {
           })),
         });
       }));
+      // A later getter can change the document after we read an earlier position.
+      // Resolve addresses only after copying all host input, using one index for long clips.
+      this.live();
+      const doc = ed.doc;
+      const index = doc.frames.length >= 64 && !doc.mutating && doc.frame === findFrame &&
+        copy.some((clip) => clip.occurrences.length >= 32) ? new Set(doc.frames.map((f) => f.id)) : null;
+      const hasFrame = (id: string) => index ? index.has(id) : !!doc.frame(id);
+      for (const clip of copy) {
+        for (let i = 0; i < clip.occurrences.length; i++) {
+          const { frameId, alternateFrameId } = clip.occurrences[i]!;
+          if (!hasFrame(frameId)) throw refusedError({ code: "unknown-address", message: `Clip "${clip.key}" position ${i + 1}: frame "${frameId}" is not in the current document.` });
+          if (alternateFrameId !== undefined && !hasFrame(alternateFrameId)) {
+            throw refusedError({ code: "unknown-address", message: `Clip "${clip.key}" position ${i + 1}: alternateFrameId is not in the current document.` });
+          }
+        }
+      }
     }
     this.host.stopPlay();
     ed.setClips(copy);
