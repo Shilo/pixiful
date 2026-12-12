@@ -2,6 +2,8 @@
 
 December 12, 2026 · [Original historical comparison](26-historical-comparison.md) · [Pull request](https://github.com/Shilo/pixiful/pull/3)
 
+The final build in this report is the previous PR build in the [subsequent brush and release comparison](28-brush-and-release.md). That comparison supersedes the brush timings and revisits both release regressions.
+
 ## What changes while drawing
 
 **A large drawing finishes updating sooner.** Compared with the November 30 tag, the final build cut the median time to step through an HD animation without a pause from 69 to 47 ms on the USB Pixel 8 Pro and from 102 to 28 ms on Windows Chromium. The median longest gap during a step fell from 69 to 19 ms on the Pixel and from 102 to 17 ms on Windows. A [separate comparison against December 6](#rechecking-the-original-layer-visibility-result) measured an eight-layer visibility change. It took 98 → 82 ms on the Pixel and 162 → 69 ms on Windows.

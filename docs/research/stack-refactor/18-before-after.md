@@ -1415,3 +1415,7 @@ The [December 12 historical comparison](26-historical-comparison.md) measures th
 ## Pre-merge regression review
 
 The [follow-up measurements](27-performance-regression-review.md) revisit redraws, brush release, host clips, tool changes, PNG opening and first interaction. On the Pixel 8 Pro, an unprepared HD frame step fell from 80.36 to 57.84 ms against `ca0823cd`. Windows Chromium fell from 94.41 to 28.30 ms. Both library size targets pass. Hosts using every optional group still download more overall. The report distinguishes input handling, the post-release frame and the repeat against the November tag.
+
+## Brush spans, undo and steady controls
+
+[The release follow-up](28-brush-and-release.md) compares the November tag, the previous PR build and `39cb8134`. The 32 px HD brush on the Pixel went from 6.78 to 0.87 ms per move. The Windows report separates Chromium's frame wait from its post-callback work and checks Firefox release dispatch. It also records the WebKit timing tradeoff and the effects that did not earn a change.

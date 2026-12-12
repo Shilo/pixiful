@@ -8,7 +8,7 @@
 
 ## What it does
 
-- **High-performance editing.** Pixiful redraws edited regions and reuses artwork while you pan. On a Pixel 8 Pro, a 32 px brush on a four-layer HD drawing took a median 1.75 ms to handle each pointer move, down from 5.41 ms in the December 6 Canvas 2D build. [See the desktop and phone benchmarks](docs/research/stack-refactor/27-performance-regression-review.md).
+- **High-performance editing.** Pixiful redraws edited regions and reuses artwork while you pan. On a Pixel 8 Pro, a 32 px brush on a four-layer HD drawing at 25% zoom took a median 0.87 ms to handle each pointer move, down from 6.78 ms in the November 30 Canvas 2D build. [See the desktop and phone benchmarks](docs/research/stack-refactor/28-brush-and-release.md).
 - **Draw:** pencil (pixel-perfect 1 px strokes, square/round brushes), eraser, fill (connected or every matching pixel), eyedropper, line/rectangle/ellipse (outline or filled, Shift to constrain, Alt from centre).
 - **Select and transform:** rectangle and same-color selection, move with mouse or arrow keys, flip, rotate, crop to selection, cut/copy/paste (including images from the system clipboard).
 - **Simple first:** you can draw the moment it opens. A bright sheet of pixel paper, a row of colors under it, and a few quiet controls that show only what you need; everything else has a plain name and a one-line explanation when you ask for it. Light and dark themes, 44 px touch targets, two-finger tap to undo.
