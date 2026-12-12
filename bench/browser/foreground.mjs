@@ -6,10 +6,12 @@ import { extname, resolve, sep } from "node:path";
 import { readFile, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import assert from "node:assert/strict";
+import { windowFocus } from "./window-focus.mjs";
 
 const { values: opt } = parseArgs({
   options: {
     cdp: { type: "string" },
+    foreground: { type: "boolean" },
     channel: { type: "string" },
     renderer: { type: "string" },
     app: { type: "string", default: "dist-app" },
@@ -42,7 +44,7 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const port = server.address().port;
 const origin = "http://127.0.0.1:" + port;
 const adb = (...args) => execFileSync("adb", args, { encoding: "utf8" });
-let browser, local, page, session, reverse, disposable;
+let browser, local, page, session, reverse, disposable, monitor;
 const log = { app: opt.app, errors: [], device: opt.cdp ? "Pixel" : "Windows" };
 try {
   if (opt.cdp) {
@@ -81,8 +83,10 @@ try {
   const editor = page.locator("pixiful-editor");
   await page.goto(origin);
   await ready();
-  log.version = browser.version();
   log.readyMs = await page.evaluate(() => performance.now());
+  if (opt.foreground) monitor = windowFocus(!!opt.cdp);
+  const checkEditing = await monitor?.begin(page);
+  log.version = browser.version();
   await page.evaluate(() => navigator.wakeLock?.request("screen").catch(() => {}));
   await backend();
   const points = await editor.evaluate((el) => {
@@ -245,8 +249,10 @@ try {
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
   });
+  log.editing = await checkEditing?.();
   await page.reload();
   await ready();
+  const checkRecovery = await monitor?.begin(page);
   await backend();
   log.resume = await editor.evaluate((el) => ({
     dirty: el.dirty,
@@ -278,6 +284,7 @@ try {
     }
     return selection.bounds;
   }, points);
+  log.recovery = await checkRecovery?.();
   assert.deepEqual(log.errors, []);
   assert(log.warm.controlled && log.resume.dirty && log.resume.visible);
   for (const step of [log.draw, log.move, log.undo, log.redo, log.recovered, log.reopen]) {
@@ -288,6 +295,7 @@ try {
   log.failure = String(error);
   throw error;
 } finally {
+  monitor?.close();
   if (disposable) {
     await page.goto(origin + "/blank", { timeout: 5000 }).catch(() => {});
     await session

@@ -105,7 +105,7 @@ export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove, 
   await nextTask();
   if (afterDown) await afterDown();
   const move = [], interval = [], work = [], writes = [];
-  let last = 0;
+  let last = 0, lastDispatch = 0;
   let firstWork, firstDrawWork, firstDrawWrites;
   await new Promise((done, reject) => {
     let i = 0;
@@ -143,6 +143,7 @@ export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove, 
       else if (dispatchMove) dispatchMove(s.canvas, previous, p, button);
       else pointer(s.canvas, "pointermove", p.x, p.y, button);
       move.push(performance.now() - dispatchStart);
+      lastDispatch = dispatchStart;
       s.profiler?.begin("frame");
       nextTask().then(() => {
         work.push(performance.now() - t);
@@ -157,7 +158,10 @@ export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove, 
   const up = performance.now() - upStart;
   if (afterRelease) {
     await settle(1);
-    afterRelease(performance.now() - upStart);
+    // An earlier last draw can leave more time until the next refresh. Keep the
+    // previous input as a second starting point for the same verified response.
+    const end = performance.now();
+    afterRelease(end - upStart, end - lastDispatch);
     await settle(1);
   } else await settle(2);
   const metrics = { events: moves, interval, work, writes, down, up, firstWork, firstDrawWork, firstDrawWrites, renderer: rendererOf(s.el) };

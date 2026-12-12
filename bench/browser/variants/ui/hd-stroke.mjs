@@ -58,6 +58,12 @@ export async function run(n, ctx) {
   const ed = workspace(s.el).editor;
   const read = (x, y) => ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId).get(x, y);
   const out = { samples: [], metrics: { events: 0, interval: [], work: [], writes: [], down: [], up: [] } };
+  if (s.before) {
+    // Device rotation or changing browser chrome can alter client-space rounding.
+    // Record geometry outside the timed drag so divergent hashes can be diagnosed.
+    const { x, y, width, height } = s.canvas.getBoundingClientRect();
+    out.metrics.stage = [innerWidth, innerHeight, devicePixelRatio, x, y, width, height, workspace(s.el).viewport.zoom];
+  }
   for (let k = 0; k < n; k++) {
     s.el.setColor(k % 2 ? "#ff0044" : "#00cc66");
     if (s.gap) await new Promise((r) => setTimeout(r, s.gap));
@@ -81,9 +87,10 @@ export async function run(n, ctx) {
         throw new Error("HD stroke missed a landmark");
       }
     };
-    const afterRelease = s.releaseFrame ? (ms) => {
+    const afterRelease = s.releaseFrame ? (ms, fromMove) => {
       checkCommit();
       (out.metrics.releaseFrame ??= []).push(ms);
+      (out.metrics.lastMoveFrame ??= []).push(fromMove);
     } : undefined;
     let r, restore;
     // Split history work from input routing. Only instrument this drag's edit.

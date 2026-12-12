@@ -12,11 +12,18 @@ for (const file of files) {
   for (const { params, variants } of runs) {
     const metric = (v, key) => v.roundInfo.map((r) => [r.metrics[key] ?? []].flat(Infinity));
     const digest = new Set();
+    const stage = variants[0].roundInfo[0]?.metrics.stage?.[0];
     const verify = params.op === "tour" || Number(params.verify);
     for (const v of variants) {
       assert(!v.error, v.error);
       assert(v.rounds.length === variants[0].rounds.length && v.roundInfo.length === v.rounds.length);
-      for (const row of v.roundInfo) assert.deepEqual(row.errors, []);
+      for (const row of v.roundInfo) {
+        assert.deepEqual(row.errors, []);
+        if (stage) {
+          assert(row.metrics.stage?.length, "Missing stroke geometry");
+          for (const rect of row.metrics.stage) assert.deepEqual(rect, stage, "Stroke geometry changed");
+        }
+      }
       for (const hashes of metric(v, "sha256")) {
         if (verify) assert(hashes.length, "Missing artwork hash for a round");
         for (const d of hashes) {
@@ -62,13 +69,15 @@ for (const file of files) {
     const keys =
       params.op === "tour"
         ? ["first", "backend", "stroke", "overlay", "pan", "zoom"]
-        : ["call", "render", "frameTask", "work", "down", "up", "releaseFrame", "commit", "routing", "maxGapMs", "writes"];
+        : ["call", "render", "frameTask", "work", "down", "up", "releaseFrame", "lastMoveFrame", "commit", "routing", "maxGapMs", "writes"];
     const results = [];
     for (const k of keys) {
       const groups = variants.map((v) => metric(v, k));
       if (!groups[0].flat().length) continue;
       const times = groups.map((xs) => [median(xs.flat()), quantile(xs.flat(), 0.95)].map(fmt));
-      const gap = k === "frameTask" || k === "releaseFrame" ? groups.map((xs) => xs.flat()) : variants.map((v) => metric(v, params.op === "tour" ? k + "Gap" : "interval").flat());
+      const gap = ["frameTask", "releaseFrame", "lastMoveFrame"].includes(k)
+        ? groups.map((xs) => xs.flat())
+        : variants.map((v) => metric(v, params.op === "tour" ? k + "Gap" : "interval").flat());
       const misses = gap.map((xs) => [xs.filter((x) => x > 25).length, xs.filter((x) => x > 50).length, xs.length]);
       const pairs = groups.slice(1).map((g) => compare(groups[0], g));
       results.push({ k, times, misses, pairs });
