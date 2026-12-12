@@ -80,15 +80,6 @@ export function hostIcon(paths: readonly string[]): SVGSVGElement {
   return svg;
 }
 
-/** A filmstrip tile: a document frame, or a position (occurrence) of the active clip. */
-export interface FrameTile {
-  id: string;
-  occ: number | null;
-  label: string;
-  name: string;
-  repeat: boolean;
-}
-
 export function popoverFocusables(container: HTMLElement): HTMLElement[] {
   return [...container.querySelectorAll<HTMLElement>("button, input, select, [tabindex]")]
     .filter((el) => el.tabIndex >= 0 && !el.matches(":disabled") && el.offsetParent !== null);

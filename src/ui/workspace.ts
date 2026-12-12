@@ -25,7 +25,7 @@ import { KeyedList } from "./keyed.js";
 import type { HostController } from "../host/controller.js";
 import { EditRefusedError } from "../index.js";
 import { refusedError } from "../core/session.js";
-import { TOOLS, AI_TOOL, HAND_TOOL_KEY, type HostToolEntry, type FrameTile, sharedSheet, adoptStyles, roving, maxExportScale, zoomLabel, defaultExportScale, canvasLabel } from "./workspace-shared.js";
+import { TOOLS, AI_TOOL, HAND_TOOL_KEY, type HostToolEntry, sharedSheet, adoptStyles, roving, maxExportScale, zoomLabel, defaultExportScale, canvasLabel } from "./workspace-shared.js";
 import * as LazyDialogs from "./lazy-dialogs.js";
 import * as RecoveryAttention from "./recovery-attention.js";
 import * as Popovers from "./popovers.js";
@@ -480,7 +480,7 @@ export class Workspace {
       },
       surface: {
         element: e.frames,
-        focusTarget: () => e.frameList.querySelector(".frame-current"),
+        focusTarget: () => this.filmstrip?.current ?? null,
       },
       menu: () => FramesPanel.animatePanelItems(this),
     });
@@ -566,6 +566,7 @@ export class Workspace {
     // Each editor event renders only the parts it can change (render-plan.ts); one microtask
     // renders everything asked for in the task.
     sub(ed.events.on("state", (change) => {
+      if (!change || change === "structure" || change === "document") this.filmstrip?.invalidateFrames();
       this.queueRender(partsForChange(change));
       // Layer and frame counts: announce additions and deletions.
       const nl = ed.doc.layers.length;
@@ -589,7 +590,6 @@ export class Workspace {
       this.drawerTouched = false;
       this.aiTool.quietLayers.clear();
       this.lastLayersKey = "";
-      this.lastFramesKey = "";
       FramesPanel.stopPlay(this);
       this.queueRender();
     }));
@@ -650,12 +650,7 @@ export class Workspace {
     Zen.bindZen(this);
     // Playback marks the frame on screen in the timeline; the edit frame stays highlighted as before.
     // With host clips the mark goes on the position playing, so a repeated frame is marked once.
-    sub(ed.events.on("display", (id) => {
-      for (const b of this.els.frameList.querySelectorAll<HTMLElement>(".frame")) {
-        const on = ed.playing && (b.dataset.occ !== undefined ? b.dataset.occ === String(ed.playOccurrence) : b.dataset.id === id);
-        toggleClass(b, "frame-playing", on);
-      }
-    }));
+    sub(ed.events.on("display", (id) => this.filmstrip?.syncPlayback(id)));
     // A change of clip stops playback where the edit target is.
     sub(ed.events.on("clip", () => {
       if (this.playing) FramesPanel.stopPlay(this, false);
@@ -667,7 +662,6 @@ export class Workspace {
       this.app.dispatchEvent(new CustomEvent("pixiful-dirty", { detail: d, bubbles: true, composed: true }));
     }));
 
-    roving(e.frameList, ".frame");
     Popovers.bindPopoverButton(this, e.docBtn, () => MainMenu.openDocMenu(this));
     Popovers.bindPopoverButton(this, e.zoom, () => Popovers.menu(this, e.zoom, Status.zoomItems(this), undefined, this.t("chrome.zoom.name")));
     Popovers.bindPopoverButton(this, e.paletteZoom, () => Popovers.menu(this, e.paletteZoom, Status.zoomItems(this), undefined, this.t("chrome.zoom.name")));
@@ -1032,11 +1026,7 @@ export class Workspace {
   opacityOut: HTMLOutputElement | null = null;
 
   lastFrameListWidth = 0;
-  lastFramesKey = "";
-
-  /** The frame tiles, keyed by position and frame: a tile and its thumbnail live as long as both stay. */
-  frameTiles: KeyedList<FrameTile> | null = null;
-  lastTilesKey = "";
+  filmstrip: FramesPanel.Filmstrip | null = null;
 
   /** Thumbnails needing a redraw, tracked separately for the two panels. */
   staleLayerThumbs = { all: true, ids: new Set<string>() };
@@ -1438,6 +1428,7 @@ export class Workspace {
     // Parts that skip a render when their inputs are unchanged: their words changed.
     const memo = this as unknown as Record<string, unknown>;
     for (const name of Object.keys(memo)) if (/Key$/.test(name) && typeof memo[name] === "string") memo[name] = "";
+    this.filmstrip?.invalidateNames();
     // A menu was written in the language it opened in: it closes, and focus goes back to its control.
     // Dialogs and popovers follow the language and stay.
     while (this.popover?.classList.contains("menu-host")) {

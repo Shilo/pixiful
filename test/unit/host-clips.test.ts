@@ -171,6 +171,35 @@ describe("clips: onion skin", () => {
 });
 
 describe("clips: validation and lifetime", () => {
+  it("copies long clip replacements and validates reused input against the current frames", () => {
+    const { ctl, editor } = harness();
+    const frames = Array.from({ length: 65 }, (_, i) => ({ key: String(i) }));
+    const ids = ctl.load({ width: 4, height: 4, layers: [{ key: "art" }], frames }).frames;
+    const occurrences = Array.from({ length: 128 }, (_, i) => ({
+      frameId: ids[String(i % frames.length)]!, alternateFrameId: ids["64"]!, label: "", duration: 100.6,
+    }));
+    const clip = { key: "loop", name: "Loop", occurrences };
+    ctl.setClips([clip]);
+    ctl.setActiveClip("loop", 0);
+    const original = editor.activeClip!;
+    expect(original.occurrences[0]).toEqual({ ...occurrences[0], duration: 101 });
+    expect(Object.isFrozen(original.occurrences[0])).toBe(true);
+    occurrences[0]!.label = "Start";
+    ctl.setClips([{ ...clip, name: "Walk" }]);
+    expect(original.occurrences[0]!.label).toBe("");
+    expect(editor.activeClip?.occurrences[0]!.label).toBe("Start");
+    expect(editor.activeOccurrence).toBe(0);
+
+    // The same input now names an alternate that no longer exists in the document.
+    expect(ctl.execute({ type: "delete-frame", frameId: ids["64"]! }).ok).toBe(true);
+    const before = editor.clips;
+    expect(() => ctl.setClips([clip])).toThrow(/position 1: alternateFrameId is not in the current document/);
+    expect(editor.clips).toBe(before);
+    ctl.undo();
+    ctl.setClips([clip]);
+    expect(editor.activeClip?.occurrences[0]?.alternateFrameId).toBe(ids["64"]);
+  });
+
   it("refuses unknown frames, empty clips, duplicate keys and bad positions, changing nothing", () => {
     const { ctl, F } = working();
     ctl.setActiveClip("walk", 1);
