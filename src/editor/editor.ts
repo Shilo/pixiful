@@ -1137,7 +1137,9 @@ export class Editor {
 
   private continueStroke(x: number, y: number, footprint: Array<[number, number]>, locked: boolean): void {
     const t = this.trail;
-    t.push([x, y]);
+    // Only a pencil can remove an elbow. Keep its last three retained points
+    // even when Clean lines is switched on partway through a stroke.
+    if (this.tool === "pencil") t.push([x, y]);
     // Pixel-perfect: a 1px pencil drops the elbow pixel of L-shaped steps.
     if (this.tool === "pencil" && this.settings.pixelPerfect && this.settings.size === 1 && t.length >= 3) {
       const a = t[t.length - 3]!;
@@ -1162,8 +1164,8 @@ export class Editor {
         }
         t.splice(t.length - 2, 1);
       }
-      if (t.length > 3) t.splice(0, t.length - 3); // only the last three points matter
     }
+    if (t.length > 3) t.shift();
     this.stamp(x, y, footprint, locked);
   }
 
@@ -1251,7 +1253,9 @@ export class Editor {
       for (const [dx, dy] of footprint) plot(cx + dx, cy + dy);
     }
     if (maxX >= minX) e.touch({ x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 });
-    if (footprint.length === 1) for (const j of this.destinations(cx, cy, locked)) this.ink.set(j, (this.ink.get(j) ?? 0) + 1);
+    if (footprint.length === 1 && this.tool === "pencil") {
+      for (const j of this.destinations(cx, cy, locked)) this.ink.set(j, (this.ink.get(j) ?? 0) + 1);
+    }
   }
 
   private drawShape(x: number, y: number, p: PointerInput): void {
@@ -1277,14 +1281,14 @@ export class Editor {
       y0 -= dy;
     }
     const color = this.strokeColor;
-    const w = e.buffer.width;
+    const { data, width: w, height } = e.buffer;
     const locked = this.paintLocked;
+    const r = rectFromPoints(x0, y0, x1, y1);
+    const mx = w - r.x - r.w, my = height - r.y - r.h;
     // Symmetry maps a solid rectangle to solid rectangles. Clip once per
     // image, then fill whole spans. Keep the usual touch and host checks.
     if (kind === "rect" && this.settings.shapeFilled && !locked && !this.selection &&
         Number.isInteger(x0) && Number.isInteger(y0) && Number.isInteger(x1) && Number.isInteger(y1)) {
-      const r = rectFromPoints(x0, y0, x1, y1);
-      const { data, height } = e.buffer;
       const fill = (x: number, y: number) => {
         const left = Math.max(0, x), right = Math.min(w, x + r.w);
         if (right <= left) return;
@@ -1292,37 +1296,35 @@ export class Editor {
         for (let row = Math.max(0, y); row < end; row++) data.fill(color, row * w + left, row * w + right);
       };
       fill(r.x, r.y);
-      const mx = w - r.x - r.w, my = height - r.y - r.h;
       if (this.settings.mirrorX) fill(mx, r.y);
       if (this.settings.mirrorY) {
         fill(r.x, my);
         if (this.settings.mirrorX) fill(mx, my);
       }
-      // A host sees the same proposal as before. Locally only the filled
-      // bounds need restoring, recompositing and comparing with history.
-      if (this.mirroring && this.doc.host) e.touch({ x: 0, y: 0, w, h: height });
-      else {
-        if (this.settings.mirrorX) {
-          r.w += Math.abs(mx - r.x);
-          r.x = Math.min(mx, r.x);
-        }
-        if (this.settings.mirrorY) {
-          r.h += Math.abs(my - r.y);
-          r.y = Math.min(my, r.y);
-        }
-        e.touch(r);
-      }
+    } else {
+      const plot = this.symmetricPlot((px, py) => {
+        if (!e.buffer.inBounds(px, py) || this.selectionBlocks(px, py, locked)) return;
+        data[py * w + px] = color;
+      });
+      if (kind === "line") line(x0, y0, x1, y1, plot);
+      else if (kind === "rect") rectangle(x0, y0, x1, y1, this.settings.shapeFilled, plot);
+      else ellipse(x0, y0, x1, y1, this.settings.shapeFilled, plot);
+    }
+    // Preserve whole-document host proposals. For local previews the union
+    // of the shape and its reflections covers every affected pixel.
+    if (this.mirroring && this.doc.host) {
+      e.touch({ x: 0, y: 0, w, h: height });
       return;
     }
-    const plot = this.symmetricPlot((px, py) => {
-      if (!e.buffer.inBounds(px, py) || this.selectionBlocks(px, py, locked)) return;
-      e.buffer.data[py * w + px] = color;
-    });
-    if (kind === "line") line(x0, y0, x1, y1, plot);
-    else if (kind === "rect") rectangle(x0, y0, x1, y1, this.settings.shapeFilled, plot);
-    else ellipse(x0, y0, x1, y1, this.settings.shapeFilled, plot);
-    if (this.mirroring) e.touch({ x: 0, y: 0, w: this.doc.width, h: this.doc.height });
-    else e.touch(rectFromPoints(x0, y0, x1, y1));
+    if (this.settings.mirrorX) {
+      r.w += Math.abs(mx - r.x);
+      r.x = Math.min(mx, r.x);
+    }
+    if (this.settings.mirrorY) {
+      r.h += Math.abs(my - r.y);
+      r.y = Math.min(my, r.y);
+    }
+    e.touch(r);
   }
 
   private pickSecondary = false;
