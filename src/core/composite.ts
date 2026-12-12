@@ -99,7 +99,16 @@ function mulTable(op255: number): Int32Array {
 function normalOver(dst: Uint32Array, src: Uint32Array, w: number, r: Rect, opacity: number): void {
   const { mode, sa: SA, k: K, over0 } = normalTable(opacity);
   for (let y = r.y, yEnd = r.y + r.h; y < yEnd; y++) {
-    for (let i = y * w + r.x, end = i + r.w; i < end; i++) {
+    let i = y * w + r.x;
+    const end = i + r.w;
+    if (opacity === 1) {
+      // Copy an opaque prefix in groups. Stop checking after the first mixed group.
+      while (i + 8 <= end && (src[i]! & src[i + 1]! & src[i + 2]! & src[i + 3]! & src[i + 4]! & src[i + 5]! & src[i + 6]! & src[i + 7]!) >>> 24 === 255) {
+        for (let j = 0; j < 8; j++) dst[i + j] = src[i + j]!;
+        i += 8;
+      }
+    }
+    for (; i < end; i++) {
       const s = src[i]!;
       if (s === 0) {
         // Skip transparent runs eight pixels per test.
@@ -107,14 +116,24 @@ function normalOver(dst: Uint32Array, src: Uint32Array, w: number, r: Rect, opac
         continue;
       }
       const a = s >>> 24;
+      const d = dst[i]!;
+      const dA = d >>> 24;
+      // Over opaque artwork, one formula handles every source alpha, including
+      // opaque pixels interspersed with translucent ones.
+      if (opacity === 1 && dA === 255) {
+        // Round (src * a + dst * (255 - a)) / 255 exactly. No half ties are
+        // possible. Even after rounding, red and blue fit separate 16-bit lanes.
+        const rb = Math.imul(s & 0xff00ff, a) + Math.imul(d & 0xff00ff, 255 - a) + 0x800080;
+        const g = ((s >>> 8) & 255) * a + ((d >>> 8) & 255) * (255 - a) + 128;
+        dst[i] = 0xff000000 | (((rb + ((rb >>> 8) & 0xff00ff)) >>> 8) & 0xff00ff) | ((g + (g >>> 8)) & 0xff00);
+        continue;
+      }
       const m = mode[a]!;
       if (m === COPY) {
         dst[i] = s;
         continue;
       }
       if (m === SKIP) continue;
-      const d = dst[i]!;
-      const dA = d >>> 24;
       if (dA === 0) {
         dst[i] = (s & 0xffffff) | over0[a]!;
         continue;

@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { PixelDocument, BLEND_MODES, PixelBuffer, type BlendMode, type Rect } from "../../src/core/index.js";
 import "../../src/core/blend.js";
-import { round } from "../../src/core/composite.js";
+import { compositeOnto, round } from "../../src/core/composite.js";
 import { referenceComposite } from "../reference/composite-reference.js";
 import { recoveryPreview } from "../../app/recovery-preview.js";
 import { scaleNearest } from "../../src/core/selection.js";
@@ -71,6 +71,26 @@ function randomDocument(seed: number): PixelDocument {
 }
 
 describe("compositor exactness", () => {
+  it("rounds every channel pair at every source alpha over opaque pixels without lane carry", () => {
+    const src = new Uint32Array(256 * 256), dst = new Uint32Array(src.length);
+    const rect = { x: 0, y: 0, w: 256, h: 256 };
+    for (let a = 0; a <= 255; a++) {
+      for (let i = 0; i < src.length; i++) {
+        const s = i & 255, d = i >>> 8;
+        src[i] = (a << 24) | ((255 - s) << 16) | (d << 8) | s;
+        dst[i] = 0xff000000 | ((255 - d) << 16) | (s << 8) | d;
+      }
+      compositeOnto(dst, 256, rect, [{ data: src, opacity: 1, blend: null }]);
+      for (let i = 0; i < src.length; i++) {
+        const s = i & 255, d = i >>> 8;
+        const r = Math.round((s * a + d * (255 - a)) / 255);
+        const g = Math.round((d * a + s * (255 - a)) / 255);
+        const want = (0xff000000 | ((255 - r) << 16) | (g << 8) | r) >>> 0;
+        if (dst[i] !== want) throw new Error(`Mismatch for alpha ${a}, source ${s}, backdrop ${d}`);
+      }
+    }
+  });
+
   it.each([[509, 203], [193, 411], [1, 2048], [192, 120]])("matches full recovery composites at %i × %i", (width, height) => {
     const doc = new PixelDocument({ width, height });
     const rand = rng(77);

@@ -72,6 +72,34 @@ describe("decodePngPortable", () => {
     expect(Buffer.from(r!.data).equals(Buffer.from(cleared(new Uint8Array(ref.data.buffer))))).toBe(true);
   });
 
+  it("keeps hidden RGB for Sub and the following Up row, clearing only the output", async () => {
+    const rows = new Uint8Array([
+      1, 250, 1, 255, 0, 9, 255, 3, 1,
+      2, 1, 2, 4, 7, 255, 1, 0, 255,
+    ]);
+    const r = await decodePngPortable(png(2, 2, 8, 6, rows), 2);
+    expect([...r!.data]).toEqual([
+      0, 0, 0, 0, 3, 0, 2, 1,
+      251, 3, 3, 7, 0, 0, 0, 0,
+    ]);
+  });
+
+  it("checks the CRC of each unaligned IDAT even when the deflate stream is intact", async () => {
+    const z = deflateSync(new Uint8Array([0, 1, 2, 3, 4]));
+    const file = png(1, 1, 8, 6, new Uint8Array(), [
+      ["IDAT", z.subarray(0, 5)], ["IDAT", z.subarray(5)], ["IEND", new Uint8Array()],
+    ]);
+    const padded = new Uint8Array(file.length + 1);
+    padded.set(file, 1);
+    const view = padded.subarray(1);
+    expect([...(await decodePngPortable(view, 1))!.data]).toEqual([1, 2, 3, 4]);
+    for (const offset of [33 + 8 + 5, file.length - 12 - 4]) {
+      const bad = view.slice();
+      bad[offset]! ^= 1;
+      expect(await decodePngPortable(bad, 1)).toBeNull();
+    }
+  });
+
   it("makes the RGB key transparent at 16 bits", async () => {
     const rows = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 7]);
     const r = await decodePngPortable(png(2, 1, 16, 2, rows, [["tRNS", new Uint8Array([1, 2, 3, 4, 5, 6])]]), 16384);
@@ -124,6 +152,17 @@ describe("decodeExactBlob", () => {
   });
 
   const file = png(2, 1, 8, 6, new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8]));
+  it("leaves a PNG to the browser after reading only its header without DecompressionStream", async () => {
+    const blob = new Blob([file], { type: "image/png" });
+    const whole = vi.spyOn(blob, "arrayBuffer");
+    vi.stubGlobal("DecompressionStream", undefined);
+    try {
+      expect(await decodeExactBlob(blob, 2)).toBeNull();
+      expect(whole).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it("recognizes a PNG by its bytes, whatever its type", async () => {
     for (const type of ["", "application/octet-stream", "image/x-png"]) {
       const b = await decodeExactBlob(new Blob([file], { type }), 16384);

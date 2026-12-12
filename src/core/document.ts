@@ -1260,6 +1260,19 @@ const hasCel = PixelDocument.prototype.hasCel;
 /** Edge length of the square tiles that undo patches are recorded in. */
 export const PATCH_TILE = 32;
 
+/** A stroke often enters a tile from the bottom or right. Check the far corners
+ * before scanning the whole unchanged prefix. A miss still compares every word. */
+function changedTile(r: Rect, w: number, before: Uint32Array, data: Uint32Array): boolean {
+  const first = r.y * w + r.x, last = first + (r.h - 1) * w;
+  const right = r.w - 1;
+  if (data[last] !== before[last] || data[last + right] !== before[last + right] ||
+      data[first + right] !== before[first + right]) return true;
+  for (let row = first; row <= last; row += w) {
+    for (let i = row; i <= row + right; i++) if (data[i] !== before[i]) return true;
+  }
+  return false;
+}
+
 /**
  * An in-progress, undoable pixel edit of one cel. Tools draw into `buffer`,
  * call `touch(rect)` for every area changed, and `commit()` once. Shape tools
@@ -1484,16 +1497,7 @@ export class CelEdit {
     const rects: Rect[] = [];
     for (const t of [...this.tiles].sort((a, b) => a - b)) {
       const r = this.tileRect(t);
-      let changed = false;
-      tile: for (let y = r.y; y < r.y + r.h; y++) {
-        const start = y * w + r.x;
-        for (let i = start; i < start + r.w; i++) {
-          if (data[i] === this.before[i]) continue;
-          changed = true;
-          break tile;
-        }
-      }
-      if (!changed) continue;
+      if (!changedTile(r, w, this.before, data)) continue;
       // Keep sparse changes as tiles, but copy adjacent changed tiles in one strip.
       // Large edits then need one copy per strip row instead of a copy per tile row.
       const last = rects.at(-1);

@@ -55,6 +55,28 @@ describe("PixelDocument", () => {
     expect(d.cel(l, f).isEmpty()).toBe(true);
   });
 
+  it("keeps interior and corner changes on clipped undo tiles and skips identical strokes", () => {
+    const d = new PixelDocument({ width: 45, height: 43 });
+    const layer = d.layers[0]!.id, frame = d.frames[0]!.id;
+    const data = d.cel(layer, frame).data;
+    data.fill(half);
+    for (const [x, y] of [[38, 36], [44, 42], [44, 32], [32, 42], [32, 32]] as const) {
+      const paint = () => {
+        const edit = d.beginEdit(layer, frame, "Pencil");
+        edit.buffer.set(x, y, red);
+        edit.touch({ x: 0, y: 0, w: 45, h: 43 });
+        return edit.commit();
+      };
+      expect(paint()).toBe(true);
+      expect(paint()).toBe(false);
+      d.history.undo();
+      expect(data.every(c => c === half)).toBe(true);
+      d.history.redo();
+      expect(data[y * 45 + x]).toBe(red);
+      d.history.undo();
+    }
+  });
+
   it("restore() reverts a preview so shape tools can redraw", () => {
     const d = new PixelDocument({ width: 8, height: 8 });
     const e = d.beginEdit(d.layers[0]!.id, d.frames[0]!.id, "Line");
