@@ -849,7 +849,7 @@ export class Editor {
         this.trail = [[x, y]];
         this.ink.clear();
         this.stroking = true;
-        if (!this.previewPaint(this.edit, () => this.stamp(x, y, this.footprint() ?? [[0, 0]]))) {
+        if (!this.previewPaint(this.edit, () => this.stamp(x, y, this.footprint() ?? [[0, 0]], this.paintLocked))) {
           this.cancelStroke();
           return;
         }
@@ -927,12 +927,14 @@ export class Editor {
         let skipFirst = true;
         this.previewPaint(this.edit!, () => {
           const footprint = this.footprint() ?? [[0, 0]];
+          // Resolve the layer once inside this sample, before the host sees its proposal.
+          const locked = this.paintLocked;
           line(from.x, from.y, x, y, (px, py) => {
             if (skipFirst) {
               skipFirst = false;
               return;
             }
-            this.continueStroke(px, py, footprint);
+            this.continueStroke(px, py, footprint, locked);
           });
         });
         break;
@@ -1083,7 +1085,7 @@ export class Editor {
     if (was) this.events.emit("state", "stroke");
   }
 
-  private continueStroke(x: number, y: number, footprint: Array<[number, number]>): void {
+  private continueStroke(x: number, y: number, footprint: Array<[number, number]>, locked: boolean): void {
     const t = this.trail;
     t.push([x, y]);
     // Pixel-perfect: a 1px pencil drops the elbow pixel of L-shaped steps.
@@ -1096,7 +1098,7 @@ export class Editor {
         // value only when no other retained stamp (including mirror images and
         // revisits) still covers it.
         const e = this.edit!;
-        for (const j of this.destinations(b[0], b[1])) {
+        for (const j of this.destinations(b[0], b[1], locked)) {
           const n = (this.ink.get(j) ?? 1) - 1;
           if (n > 0) {
             this.ink.set(j, n);
@@ -1112,24 +1114,28 @@ export class Editor {
       }
       if (t.length > 3) t.splice(0, t.length - 3); // only the last three points matter
     }
-    this.stamp(x, y, footprint);
+    this.stamp(x, y, footprint, locked);
   }
 
   /** Distinct in-bounds, unmasked destination indices of a 1px stamp at (x, y), with symmetry. */
-  private destinations(x: number, y: number): Set<number> {
+  private destinations(x: number, y: number, locked: boolean): Set<number> {
     const e = this.edit!;
     const out = new Set<number>();
     for (const [mx, my] of this.mirrored(x, y)) {
-      if (e.buffer.inBounds(mx, my) && !this.selectionBlocks(mx, my)) out.add(my * e.buffer.width + mx);
+      if (e.buffer.inBounds(mx, my) && !this.selectionBlocks(mx, my, locked)) out.add(my * e.buffer.width + mx);
     }
     return out;
   }
 
   /** True where painting is not allowed: outside the selection, or a transparent pixel of a transparency-locked layer. */
-  private selectionBlocks(x: number, y: number): boolean {
+  private selectionBlocks(x: number, y: number, locked: boolean): boolean {
     if (this.selection && !this.selection.contains(x, y)) return true;
     const e = this.edit;
-    return !!e && this.alphaLocked && this.tool !== "eraser" && e.original[y * e.buffer.width + x]! >>> 24 === 0;
+    return locked && !!e && e.original[y * e.buffer.width + x]! >>> 24 === 0;
+  }
+
+  private get paintLocked(): boolean {
+    return this.tool !== "eraser" && this.alphaLocked;
   }
 
   private get alphaLocked(): boolean {
@@ -1138,20 +1144,30 @@ export class Editor {
 
   /** The point plus its mirror images under the current symmetry settings. */
   mirrored(x: number, y: number): Array<[number, number]> {
-    const pts: Array<[number, number]> = [[x, y]];
-    const W = this.doc.width - 1;
-    const H = this.doc.height - 1;
-    if (this.settings.mirrorX) pts.push([W - x, y]);
-    if (this.settings.mirrorY) pts.push([x, H - y]);
-    if (this.settings.mirrorX && this.settings.mirrorY) pts.push([W - x, H - y]);
+    if (!this.mirroring) return [[x, y]];
+    const pts: Array<[number, number]> = [];
+    this.symmetricPlot((px, py) => pts.push([px, py]))(x, y);
     return pts;
+  }
+
+  /** Mirror a whole raster operation without building a point list for each pixel. */
+  private symmetricPlot(plot: (x: number, y: number) => void): (x: number, y: number) => void {
+    const { mirrorX, mirrorY } = this.settings;
+    if (!mirrorX && !mirrorY) return plot;
+    const right = this.doc.width - 1, bottom = this.doc.height - 1;
+    return (x, y) => {
+      plot(x, y);
+      if (mirrorX) plot(right - x, y);
+      if (mirrorY) plot(x, bottom - y);
+      if (mirrorX && mirrorY) plot(right - x, bottom - y);
+    };
   }
 
   private get mirroring(): boolean {
     return this.settings.mirrorX || this.settings.mirrorY;
   }
 
-  private stamp(cx: number, cy: number, footprint: Array<[number, number]>): void {
+  private stamp(cx: number, cy: number, footprint: Array<[number, number]>, locked: boolean): void {
     const e = this.edit;
     if (!e) return;
     const color = this.tool === "eraser" ? TRANSPARENT : this.strokeColor;
@@ -1159,23 +1175,17 @@ export class Editor {
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
-    const plot = (x: number, y: number) => {
-      if (!e.buffer.inBounds(x, y) || this.selectionBlocks(x, y)) return;
+    const plot = this.symmetricPlot((x, y) => {
+      if (!e.buffer.inBounds(x, y) || this.selectionBlocks(x, y, locked)) return;
       e.buffer.data[y * e.buffer.width + x] = color;
       if (x < minX) minX = x;
       if (y < minY) minY = y;
       if (x > maxX) maxX = x;
       if (y > maxY) maxY = y;
-    };
-    if (this.mirroring) {
-      for (const [dx, dy] of footprint) {
-        for (const [x, y] of this.mirrored(cx + dx, cy + dy)) plot(x, y);
-      }
-    } else {
-      for (const [dx, dy] of footprint) plot(cx + dx, cy + dy);
-    }
+    });
+    for (const [dx, dy] of footprint) plot(cx + dx, cy + dy);
     if (maxX >= minX) e.touch({ x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 });
-    if (footprint.length === 1) for (const j of this.destinations(cx, cy)) this.ink.set(j, (this.ink.get(j) ?? 0) + 1);
+    if (footprint.length === 1) for (const j of this.destinations(cx, cy, locked)) this.ink.set(j, (this.ink.get(j) ?? 0) + 1);
   }
 
   private drawShape(x: number, y: number, p: PointerInput): void {
@@ -1202,12 +1212,11 @@ export class Editor {
     }
     const color = this.strokeColor;
     const w = e.buffer.width;
-    const plot = (qx: number, qy: number) => {
-      for (const [px, py] of this.mirrored(qx, qy)) {
-        if (!e.buffer.inBounds(px, py) || this.selectionBlocks(px, py)) continue;
-        e.buffer.data[py * w + px] = color;
-      }
-    };
+    const locked = this.paintLocked;
+    const plot = this.symmetricPlot((px, py) => {
+      if (!e.buffer.inBounds(px, py) || this.selectionBlocks(px, py, locked)) return;
+      e.buffer.data[py * w + px] = color;
+    });
     if (kind === "line") line(x0, y0, x1, y1, plot);
     else if (kind === "rect") rectangle(x0, y0, x1, y1, this.settings.shapeFilled, plot);
     else ellipse(x0, y0, x1, y1, this.settings.shapeFilled, plot);
