@@ -35,7 +35,7 @@ for (const file of process.argv.slice(2)) {
     const keys =
       params.op === "tour"
         ? ["first", "backend", "stroke", "overlay", "pan", "zoom"]
-        : ["frameTask", "work", "down", "up", "maxGapMs", "writes"];
+        : ["call", "frameTask", "work", "down", "up", "maxGapMs", "writes"];
     const results = [];
     for (const k of keys) {
       const groups = variants.map((v) => metric(v, k));
