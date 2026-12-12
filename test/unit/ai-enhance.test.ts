@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Editor } from "../../src/editor/editor.js";
 import { PixelDocument, rgba, Selection } from "../../src/core/index.js";
 import { AiRuntime, cleanEnhanced, enhanceFor, fitWords, type AiStartParams } from "../../src/ai/ai-runtime.js";
-import { wholeWords } from "../../src/ai/ai-captions.js";
+import { wholeWords } from "../../src/ai/ai-shared.js";
 import { createCodec } from "../../src/ai/ai-codec.js";
 import { AiError } from "../../src/ai/ai-http.js";
 import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";

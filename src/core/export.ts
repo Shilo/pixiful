@@ -1,6 +1,5 @@
 import { PixelBuffer } from "./buffer.js";
 import type { PixelDocument } from "./document.js";
-import { encodeGif } from "./gif.js";
 import { scaleNearest } from "./selection.js";
 
 /** Flattened pixels of one frame, optionally upscaled (nearest neighbour). */
@@ -45,9 +44,4 @@ export function spritesheet(doc: PixelDocument, opts: { columns?: number; scale?
     image.write({ x: (i % columns) * fw, y: Math.floor(i / columns) * fh, w: fw, h: fh }, frame.data);
   });
   return { image, layout: { columns, rows, frameWidth: fw, frameHeight: fh } };
-}
-
-export function documentToGif(doc: PixelDocument, opts: { scale?: number; loop?: number } = {}): Uint8Array {
-  const frames = doc.frames.map((f) => ({ data: doc.composite(f.id).data, duration: f.duration }));
-  return encodeGif(doc.width, doc.height, frames, opts);
 }

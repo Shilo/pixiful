@@ -129,6 +129,7 @@ const sourcesOf = (f) => {
   }
 };
 for (const [label, pattern] of [
+  ["GIF codec (src/core/gif.ts)", /core[\\/]gif\.ts$/],
   ["Aseprite codec (src/io/aseprite)", /io[\\/]aseprite[\\/]/],
   ["blend modes (src/core/blend.ts)", /core[\\/]blend\.ts$/],
   ["rare dialogs (export, recovery and document dialogs)", /ui[\\/](export-dialog|recovery-dialog|document-dialogs)\.ts$/],
@@ -137,15 +138,6 @@ for (const [label, pattern] of [
     failed = true;
     console.log(`FAIL ${label} is in the initial graph`);
   } else console.log(`ok   ${label} stays out of the initial graph`);
-}
-// The GIF codec itself (src/core/gif.ts) is part of the public core entry, which the editor
-// imports statically, so it does load on first interaction. Report it so the cost stays visible.
-for (const f of firstInteraction) {
-  let map;
-  try { map = JSON.parse(read(`${f}.map`)); } catch { continue; }
-  if (map.sources.some((s) => /core[\\/]gif\.ts$/.test(s))) {
-    console.log(`info GIF codec (src/core/gif.ts) ships inside ${relative(dist, f).replace(/\\/g, "/")}, the shared core entry`);
-  }
 }
 
 // ───────── AI ─────────

@@ -10,7 +10,7 @@ import type { AiHost } from "./ai-surface.js";
 import { decodeImage, h, icon, tip } from "./ai-kit.js";
 import { KEYS } from "./ai-hints.js";
 
-export const PICS_CSS = `
+export const PICS_CSS = /* css */ `
 .ai-pics { flex: 0 1 auto; display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .ai-pic { flex: none; display: inline-flex; align-items: center; border-radius: 6px; background: var(--pixiful-fill); }
 .ai-pic button { min-width: 0; height: var(--pixiful-ctl); padding: 0 4px; border-radius: 6px; }
@@ -20,8 +20,7 @@ export const PICS_CSS = `
 .ai-pic-off canvas, .ai-pic-off .ai-pic-as { opacity: .45; }
 .ai-pic-off canvas { filter: grayscale(1); }
 .ai-pic-as { padding: 0 4px 0 2px; font-size: 11px; white-space: nowrap; color: var(--pixiful-muted); }
-.ai-pic-img { display: inline-flex; align-items: center; gap: 3px; }
-.ai-pic-img { position: relative; }
+.ai-pic-img { display: inline-flex; align-items: center; gap: 3px; position: relative; }
 .ai-pic-img.ai-noted::after { content: ""; position: absolute; right: 2px; top: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--pixiful-accent); }
 .ai-pic-note { width: 150px; height: var(--pixiful-ctl); padding: 0 4px; border: 0; border-radius: 6px; background: var(--pixiful-bg, transparent); color: inherit; font: inherit; font-size: 12px; }
 .ai-bar.ai-drop { outline: 2px dashed var(--pixiful-accent); outline-offset: -2px; }

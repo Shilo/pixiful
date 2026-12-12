@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createGeminiProvider } from "../../src/ai/providers/gemini.js";
 import { chooseRatio } from "../../src/ai/ai-image.js";
 import { redact } from "../../src/ai/ai-http.js";
@@ -116,6 +116,19 @@ describe("Gemini run", () => {
     const { result } = await run({}, ok([{ thought: true, inlineData: { mimeType: "image/png", data: "AAAA" } }, { text: "Here it is" }, { inline_data: { mime_type: "image/png", data: POTION_32 } }]));
     expect(result.images).toHaveLength(1);
     expect((result.images[0]!.image as Blob).size).toBeGreaterThan(100);
+  });
+
+  it("decodes only the first returned image", async () => {
+    const part = { inlineData: { mimeType: "image/png", data: POTION_32 } };
+    const { ctx } = context(fakeFetch(queue(ok([part, part]))));
+    const decode = vi.spyOn(ctx.codec, "blob");
+    try {
+      const result = await createGeminiProvider(KEY).run(req(), ctx);
+      expect(result.images).toHaveLength(1);
+      expect(decode).toHaveBeenCalledTimes(1);
+    } finally {
+      decode.mockRestore();
+    }
   });
 
   it("maps safety blocks to refused and text-only answers to bad-response", async () => {

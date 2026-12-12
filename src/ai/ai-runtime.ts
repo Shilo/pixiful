@@ -10,7 +10,8 @@ import type { Editor } from "../editor/editor.js";
 import { commitFrames, commitNewLayer, commitReplace, generatedName, undoLabel } from "./ai-commit.js";
 import { AiError, isAiError, redact, withKey, type AiErrorInit } from "./ai-error.js";
 import { runParts } from "./ai-parts.js";
-import { fitWords, withCaptions } from "./ai-captions.js";
+import { fitWords } from "./ai-fit-words.js";
+import { withCaptions } from "./ai-captions.js";
 
 export { fitWords };
 import { actionPictures, attachFor, picturesAlone } from "./ai-attach.js";
