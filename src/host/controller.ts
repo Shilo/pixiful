@@ -59,6 +59,7 @@ const MAX_HOST_TOOLS = 8;
 const PATH_DATA = /^[MmLlHhVvCcSsQqTtAaZz0-9eE.,+\-\s]+$/;
 const MAX_LAYERS = 256;
 const MAX_FRAMES = 4096;
+const findFrame = PixelDocument.prototype.frame;
 
 function makeToken(info: TokenInfo): SnapshotToken {
   const t = Object.freeze({ sessionId: info.sessionId }) as unknown as SnapshotToken;
@@ -870,6 +871,17 @@ export class HostController implements HostEditorController {
       if (!Array.isArray(clips)) throw refusedError(invalid("setClips() takes an array of clips or null."));
       if (clips.length > MAX_CLIPS) throw refusedError(invalid(`At most ${MAX_CLIPS} clips.`));
       const keys = new Set<string>();
+      let index: { doc: PixelDocument; sequence: number; ids: Set<string> } | undefined;
+      const hasFrame = (id: string, manyPositions: boolean): boolean => {
+        const doc = ed.doc;
+        if (!manyPositions || doc.frames.length < 64 || doc.mutating || doc.frame !== findFrame) return !!doc.frame(id);
+        // Scope the index to this validation call. A host getter can also change the document while we read its input.
+        const sequence = doc.history.sequence;
+        if (index?.doc !== doc || index.sequence !== sequence) {
+          index = { doc, sequence, ids: new Set(doc.frames.map((f) => f.id)) };
+        }
+        return index.ids.has(id);
+      };
       copy = Object.freeze(clips.map((clip, ci): EditorClip => {
         const where = `Clip ${ci + 1}`;
         if (!clip || typeof clip !== "object") throw refusedError(invalid(`${where} is not an object.`));
@@ -880,23 +892,29 @@ export class HostController implements HostEditorController {
         if (typeof name !== "string" || name.length > 200) throw refusedError(invalid(`Clip "${key}" needs a name of at most 200 characters.`));
         if (!Array.isArray(occurrences) || !occurrences.length) throw refusedError(invalid(`Clip "${key}" has no frames.`));
         if (occurrences.length > MAX_FRAMES) throw refusedError(invalid(`Clip "${key}" has more than ${MAX_FRAMES} positions.`));
+        const manyPositions = occurrences.length >= 32;
+        const at = (i: number) => `Clip "${key}" position ${i + 1}`;
         return Object.freeze({
           key,
           name,
           occurrences: Object.freeze(occurrences.map((o, oi) => {
-            const at = `Clip "${key}" position ${oi + 1}`;
-            if (!o || typeof o !== "object" || typeof o.frameId !== "string") throw refusedError(invalid(`${at} needs a frameId.`));
-            if (!ed.doc.frame(o.frameId)) throw refusedError({ code: "unknown-address", message: `${at}: frame "${o.frameId}" is not in the current document.` });
-            if (o.alternateFrameId !== undefined && (typeof o.alternateFrameId !== "string" || !ed.doc.frame(o.alternateFrameId))) {
-              throw refusedError({ code: "unknown-address", message: `${at}: alternateFrameId is not in the current document.` });
+            if (!o || typeof o !== "object") throw refusedError(invalid(`${at(oi)} needs a frameId.`));
+            const { frameId } = o;
+            if (typeof frameId !== "string") throw refusedError(invalid(`${at(oi)} needs a frameId.`));
+            if (!hasFrame(frameId, manyPositions)) throw refusedError({ code: "unknown-address", message: `${at(oi)}: frame "${frameId}" is not in the current document.` });
+            const { alternateFrameId } = o;
+            if (alternateFrameId !== undefined && (typeof alternateFrameId !== "string" || !hasFrame(alternateFrameId, manyPositions))) {
+              throw refusedError({ code: "unknown-address", message: `${at(oi)}: alternateFrameId is not in the current document.` });
             }
-            if (o.duration !== undefined && (!Number.isFinite(o.duration) || o.duration < 1 || o.duration > 65_535)) throw refusedError(invalid(`${at}: duration must be 1 to 65535 milliseconds.`));
-            if (o.label !== undefined && (typeof o.label !== "string" || o.label.length > 40)) throw refusedError(invalid(`${at}: label must be at most 40 characters.`));
+            const { duration } = o;
+            if (duration !== undefined && (!Number.isFinite(duration) || duration < 1 || duration > 65_535)) throw refusedError(invalid(`${at(oi)}: duration must be 1 to 65535 milliseconds.`));
+            const { label } = o;
+            if (label !== undefined && (typeof label !== "string" || label.length > 40)) throw refusedError(invalid(`${at(oi)}: label must be at most 40 characters.`));
             return Object.freeze({
-              frameId: o.frameId,
-              ...(o.alternateFrameId !== undefined ? { alternateFrameId: o.alternateFrameId } : {}),
-              ...(o.duration !== undefined ? { duration: Math.round(o.duration) } : {}),
-              ...(o.label !== undefined ? { label: o.label } : {}),
+              frameId,
+              ...(alternateFrameId !== undefined ? { alternateFrameId } : {}),
+              ...(duration !== undefined ? { duration: Math.round(duration) } : {}),
+              ...(label !== undefined ? { label } : {}),
             });
           })),
         });

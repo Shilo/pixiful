@@ -1395,3 +1395,19 @@ The Firefox 4K GIF regression is gone. WebKit's median is unchanged and only its
 ## Follow-up from the frozen 497c8e8 build
 
 11 December 2026. The final build reduced the eight-layer HD masked Move median from 167.2 to 143.1 ms cold and from 98.2 to 69.4 ms warm on a USB Pixel 8 Pro. Cold p95 fell from 179.1 to 155.3 ms. Warm p95 was inconclusive. An earlier build slowed checkerboard frame pacing by 7.4% at the median. The scalar outline fallback retained the HD benefit, and that regression did not recur in two final-build comparisons. The recovery trace found time in both serialization and IndexedDB and reproduced two baseline ordering bugs. See the [audit report](22-performance-audit.md) for the stage measurements, controls, and remaining verification gaps.
+
+## Desktop follow-up from `01a143f7`
+
+On the Windows development workstation, 32 px brush dispatch fell from 3.99 to 1.44 ms median. Pointer-down on a new 4K cel fell from 22.91 to 0.677 ms in the 16-round repeat. Native host cel reads, long-clip sequence construction, sparse Wand selection, and fitting block-scaled AI attachments also improved. The desktop report gives workload boundaries, p95, interleaved controls, discarded prototypes, and verification. [Desktop performance review](23-desktop-performance.md)
+
+## Windows and physical Pixel follow-up from `aab63144`
+
+The [Windows and Pixel performance review](24-windows-pixel-performance.md#foreground-qualification-and-firefox-fix) compares local main against production `c5198c40`. In two verified foreground Firefox runs, skipping an unused canvas geometry read reduced median pencil release handling from .86 to .58 ms and from .84 to .61 ms. Median 32 px pencil move dispatch fell from 3.96 to 2.78 ms in warmed Windows Chromium and from 4.06 to 2.15 ms on the Pixel 8 Pro. With 1,024 populated positions, Pixel keyboard input through the frame task fell from 537.53 to 18.71 ms p95. Keep Canvas 2D first paint, deferred WebGL 2 promotion and explicit WebGPU. The report separates dispatch from frame timing, records controls and lists remaining pacing and size limits.
+
+## Windows and Pixel follow-up from `eea71658`
+
+The [foreground follow-up](25-windows-pixel-followup.md) compares masked Move, mirrored rectangles, populated host clips, standalone Save, recovery previews and startup. On `5cae8306`, median warm masked Move dispatch fell from 5.18 to 3.70 ms on Windows Chromium and 5.83 to 4.14 ms on the Pixel 8 Pro. The Pixel's first mirrored rectangle release through the frame task fell from 72.72 to 35.33 ms. Large placements and Windows WebKit still have long frames. The report separates first use from warm interaction and includes the rejected project codec split.
+
+## Historical comparison from the December 6 baseline
+
+The [December 12 historical comparison](26-historical-comparison.md) measures the original Canvas 2D build at `ca0823cd` against `520b8016`, with a November cross-check. It covers Windows Chromium, Firefox, WebKit and the USB Pixel 8 Pro. See the user overview first, then the timing tables, slower paths, control repeats and rejected experiments.

@@ -264,9 +264,9 @@ These came from the first, metaphor-led round and were not ranked.
 
 ## 6. Tagline, description and GitHub topics
 
-**Decision (owner, 2026-12-03).** Used in the README, the GitHub repository description (without the bold), `package.json`, the app's meta description and the web manifest:
+**Updated 12 December 2026.** Keep the original tagline. The README, GitHub About and npm use the full description. The app metadata and web manifest use shorter versions for artists.
 
-> **Full of pixels, not tools.** A fast, minimalist pixel-art editor for the browser that shows only the controls you need, and embeds in any web app as a web component.
+> **Full of pixels, not tools.** A high-performance pixel art editor for the browser. Draw and animate with just the controls you need. Embed it in any web app as a web component.
 
 ### Why this wording
 
@@ -283,9 +283,9 @@ Sources:
 
 What each part does:
 - **Catchphrase:** carries the feeling and plays on the name. It replaces a dense, tool-heavy editor with a canvas.
-- **"A fast, minimalist pixel-art editor for the browser":** the category and search words come first, because search results show only the start.
-- **"that shows only the controls you need":** the one differentiator. It is concrete and answers "not tools".
-- **"embeds in any web app as a web component":** the second audience, developers.
+- **High-performance pixel art editor** names the category and highlights responsive editing. Tie speed claims to [measured workflows](../research/stack-refactor/26-historical-comparison.md) and name the comparison build.
+- **Draw and animate with just the controls you need** describes the minimal interface from the artist's perspective.
+- **Embed it in any web app as a web component** speaks to developers.
 
 **Rejected drafts:**
 - "Draw your first sprite in seconds…" led with a promise and buried the category.

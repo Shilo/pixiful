@@ -10,6 +10,8 @@ import {
 } from "./session.js";
 import { EditRefusedError, keyed, type Refusal } from "../index.js";
 
+const readPixels = PixelBuffer.prototype.read;
+
 export interface Layer {
   readonly id: string;
   name: string;
@@ -913,15 +915,21 @@ export class PixelDocument {
 
   /** Copies a rectangle of a cel as straight RGBA bytes (R,G,B,A per pixel, row-major). Never allocates the cel. */
   readRect(layerId: string, frameId: string, r: Rect, opts: { committed?: boolean } = {}): Uint8ClampedArray<ArrayBuffer> {
-    const out = new Uint8ClampedArray(r.w * r.h * 4);
+    const bytes = r.w * r.h * 4;
     const cel = this.peekCel(layerId, frameId);
-    if (!cel) return out;
+    if (!cel) return new Uint8ClampedArray(bytes);
     const open = opts.committed ? [...this.openEdits].find((e) => e.layerId === layerId && e.frameId === frameId) : undefined;
-    if (open) {
-      // Pixels of an edit still in progress are left out: read what history last committed.
-      const src = new PixelBuffer(cel.width, cel.height, open.original);
-      new Uint32Array(out.buffer).set(src.read(r));
-    } else new Uint32Array(out.buffer).set(cel.read(r));
+    const source = open ? new PixelBuffer(cel.width, cel.height, open.original) : cel;
+    // Native rectangles already get their own storage from read(). Reuse that
+    // copy as RGBA when there is no clipping or padding to account for.
+    const read = source.read;
+    let packed: Uint32Array<ArrayBuffer> | undefined;
+    if (read === readPixels && bytes >= 0 && bytes <= cel.width * cel.height * 4 && bytes % 4 === 0) {
+      packed = Reflect.apply(read, source, [r]);
+      if (packed.byteLength === bytes) return new Uint8ClampedArray(packed.buffer);
+    }
+    const out = new Uint8ClampedArray(bytes);
+    new Uint32Array(out.buffer).set(packed ?? Reflect.apply(read, source, [r]));
     return out;
   }
 
@@ -1246,6 +1254,9 @@ export class PixelDocument {
   }
 }
 
+const getCel = PixelDocument.prototype.cel;
+const hasCel = PixelDocument.prototype.hasCel;
+
 /** Edge length of the square tiles that undo patches are recorded in. */
 export const PATCH_TILE = 32;
 
@@ -1283,7 +1294,10 @@ export class CelEdit {
     if (refusal) doc.refuseWith(refusal);
     this.createdCel = !doc.hasCel(layerId, frameId);
     this.buffer = doc.cel(layerId, frameId);
-    this.before = this.buffer.data.slice();
+    // The first edit of an unallocated cel already starts with all zero words.
+    this.before = this.createdCel && doc.cel === getCel && doc.hasCel === hasCel
+      ? new Uint32Array(this.buffer.data.length)
+      : this.buffer.data.slice();
     const b = doc.writeBounds(layerId, frameId);
     this.limit = b.x === 0 && b.y === 0 && b.w === this.buffer.width && b.h === this.buffer.height ? null : b;
     this.tilesX = Math.ceil(this.buffer.width / PATCH_TILE);

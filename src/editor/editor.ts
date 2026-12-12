@@ -13,6 +13,9 @@ import { refusedError } from "../core/session.js";
 import { alignedMaskWords, unionRect } from "../core/buffer.js";
 import { Emitter } from "./emitter.js";
 
+const findFrame = PixelDocument.prototype.frame;
+const findInArray = Array.prototype.find;
+
 export type { ToolId } from "../types.js";
 import type { ToolId } from "../types.js";
 export type ShapeKind = "line" | "rect" | "ellipse";
@@ -35,7 +38,7 @@ export interface ToolSettings {
 export interface Floating {
   buffer: PixelBuffer;
   /** Null for a rectangle; otherwise 1 where the floating block owns the pixel. */
-  mask: PixelBuffer | null;
+  mask: Uint8Array | null;
   /** Every pixel in the buffer replaces its destination, including translucent pixels. */
   coversBounds: boolean;
   x: number;
@@ -391,7 +394,34 @@ export class Editor {
     if (this.clips) {
       const c = this.activeClip;
       if (!c) return [];
-      return c.occurrences
+      const frames = this.doc.frames;
+      const positions = c.occurrences;
+      // A long clip can revisit hundreds of frames on every tick.
+      // The host supplies frozen positions with plain data properties.
+      if (frames.length >= 64 && positions.length >= 32 && Object.isFrozen(positions) &&
+          Object.getPrototypeOf(positions) === Array.prototype && this.doc.frame === findFrame &&
+          frames.find === findInArray) {
+        const byId = new Map<string, (typeof frames)[number]>();
+        for (let i = 0; i < frames.length; i++) {
+          const frame = frames[i];
+          if (!frame) {
+            byId.clear();
+            break;
+          }
+          if (!byId.has(frame.id)) byId.set(frame.id, frame);
+        }
+        if (byId.size) {
+          const steps: PlayStep[] = [];
+          for (let i = 0; i < positions.length; i++) {
+            if (!(i in positions)) continue;
+            const o = positions[i]!;
+            const frame = byId.get(o.frameId);
+            if (frame) steps.push({ frameId: o.frameId, duration: o.duration ?? frame.duration ?? 100, occurrence: i });
+          }
+          return steps;
+        }
+      }
+      return positions
         .map((o, i) => ({ frameId: o.frameId, duration: o.duration ?? this.doc.frame(o.frameId)?.duration ?? 100, occurrence: i }))
         .filter((s) => this.doc.frame(s.frameId));
     }
@@ -819,7 +849,7 @@ export class Editor {
         this.trail = [[x, y]];
         this.ink.clear();
         this.stroking = true;
-        if (!this.previewPaint(this.edit, () => this.stamp(x, y))) {
+        if (!this.previewPaint(this.edit, () => this.stamp(x, y, this.footprint() ?? [[0, 0]], this.paintLocked))) {
           this.cancelStroke();
           return;
         }
@@ -896,12 +926,15 @@ export class Editor {
         const from = this.last;
         let skipFirst = true;
         this.previewPaint(this.edit!, () => {
+          const footprint = this.footprint() ?? [[0, 0]];
+          // Resolve the layer once inside this sample, before the host sees its proposal.
+          const locked = this.paintLocked;
           line(from.x, from.y, x, y, (px, py) => {
             if (skipFirst) {
               skipFirst = false;
               return;
             }
-            this.continueStroke(px, py);
+            this.continueStroke(px, py, footprint, locked);
           });
         });
         break;
@@ -1052,7 +1085,7 @@ export class Editor {
     if (was) this.events.emit("state", "stroke");
   }
 
-  private continueStroke(x: number, y: number): void {
+  private continueStroke(x: number, y: number, footprint: Array<[number, number]>, locked: boolean): void {
     const t = this.trail;
     t.push([x, y]);
     // Pixel-perfect: a 1px pencil drops the elbow pixel of L-shaped steps.
@@ -1065,7 +1098,7 @@ export class Editor {
         // value only when no other retained stamp (including mirror images and
         // revisits) still covers it.
         const e = this.edit!;
-        for (const j of this.destinations(b[0], b[1])) {
+        for (const j of this.destinations(b[0], b[1], locked)) {
           const n = (this.ink.get(j) ?? 1) - 1;
           if (n > 0) {
             this.ink.set(j, n);
@@ -1081,24 +1114,28 @@ export class Editor {
       }
       if (t.length > 3) t.splice(0, t.length - 3); // only the last three points matter
     }
-    this.stamp(x, y);
+    this.stamp(x, y, footprint, locked);
   }
 
   /** Distinct in-bounds, unmasked destination indices of a 1px stamp at (x, y), with symmetry. */
-  private destinations(x: number, y: number): Set<number> {
+  private destinations(x: number, y: number, locked: boolean): Set<number> {
     const e = this.edit!;
     const out = new Set<number>();
     for (const [mx, my] of this.mirrored(x, y)) {
-      if (e.buffer.inBounds(mx, my) && !this.selectionBlocks(mx, my)) out.add(my * e.buffer.width + mx);
+      if (e.buffer.inBounds(mx, my) && !this.selectionBlocks(mx, my, locked)) out.add(my * e.buffer.width + mx);
     }
     return out;
   }
 
   /** True where painting is not allowed: outside the selection, or a transparent pixel of a transparency-locked layer. */
-  private selectionBlocks(x: number, y: number): boolean {
+  private selectionBlocks(x: number, y: number, locked: boolean): boolean {
     if (this.selection && !this.selection.contains(x, y)) return true;
     const e = this.edit;
-    return !!e && this.alphaLocked && this.tool !== "eraser" && e.original[y * e.buffer.width + x]! >>> 24 === 0;
+    return locked && !!e && e.original[y * e.buffer.width + x]! >>> 24 === 0;
+  }
+
+  private get paintLocked(): boolean {
+    return this.tool !== "eraser" && this.alphaLocked;
   }
 
   private get alphaLocked(): boolean {
@@ -1107,40 +1144,48 @@ export class Editor {
 
   /** The point plus its mirror images under the current symmetry settings. */
   mirrored(x: number, y: number): Array<[number, number]> {
-    const pts: Array<[number, number]> = [[x, y]];
-    const W = this.doc.width - 1;
-    const H = this.doc.height - 1;
-    if (this.settings.mirrorX) pts.push([W - x, y]);
-    if (this.settings.mirrorY) pts.push([x, H - y]);
-    if (this.settings.mirrorX && this.settings.mirrorY) pts.push([W - x, H - y]);
+    if (!this.mirroring) return [[x, y]];
+    const pts: Array<[number, number]> = [];
+    this.symmetricPlot((px, py) => pts.push([px, py]))(x, y);
     return pts;
+  }
+
+  /** Mirror a whole raster operation without building a point list for each pixel. */
+  private symmetricPlot(plot: (x: number, y: number) => void): (x: number, y: number) => void {
+    const { mirrorX, mirrorY } = this.settings;
+    if (!mirrorX && !mirrorY) return plot;
+    const right = this.doc.width - 1, bottom = this.doc.height - 1;
+    return (x, y) => {
+      plot(x, y);
+      if (mirrorX) plot(right - x, y);
+      if (mirrorY) plot(x, bottom - y);
+      if (mirrorX && mirrorY) plot(right - x, bottom - y);
+    };
   }
 
   private get mirroring(): boolean {
     return this.settings.mirrorX || this.settings.mirrorY;
   }
 
-  private stamp(cx: number, cy: number): void {
+  private stamp(cx: number, cy: number, footprint: Array<[number, number]>, locked: boolean): void {
     const e = this.edit;
     if (!e) return;
     const color = this.tool === "eraser" ? TRANSPARENT : this.strokeColor;
-    const fp = this.footprint() ?? [[0, 0]];
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
-    for (const [dx, dy] of fp) {
-      for (const [x, y] of this.mirrored(cx + dx, cy + dy)) {
-        if (!e.buffer.inBounds(x, y) || this.selectionBlocks(x, y)) continue;
-        e.buffer.data[y * e.buffer.width + x] = color;
-        if (x < minX) minX = x;
-        if (y < minY) minY = y;
-        if (x > maxX) maxX = x;
-        if (y > maxY) maxY = y;
-      }
-    }
+    const plot = this.symmetricPlot((x, y) => {
+      if (!e.buffer.inBounds(x, y) || this.selectionBlocks(x, y, locked)) return;
+      e.buffer.data[y * e.buffer.width + x] = color;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    });
+    for (const [dx, dy] of footprint) plot(cx + dx, cy + dy);
     if (maxX >= minX) e.touch({ x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 });
-    if (fp.length === 1) for (const j of this.destinations(cx, cy)) this.ink.set(j, (this.ink.get(j) ?? 0) + 1);
+    if (footprint.length === 1) for (const j of this.destinations(cx, cy, locked)) this.ink.set(j, (this.ink.get(j) ?? 0) + 1);
   }
 
   private drawShape(x: number, y: number, p: PointerInput): void {
@@ -1167,12 +1212,46 @@ export class Editor {
     }
     const color = this.strokeColor;
     const w = e.buffer.width;
-    const plot = (qx: number, qy: number) => {
-      for (const [px, py] of this.mirrored(qx, qy)) {
-        if (!e.buffer.inBounds(px, py) || this.selectionBlocks(px, py)) continue;
-        e.buffer.data[py * w + px] = color;
+    const locked = this.paintLocked;
+    // Symmetry maps a solid rectangle to solid rectangles. Clip once per
+    // image, then fill whole spans. Keep the usual touch and host checks.
+    if (kind === "rect" && this.settings.shapeFilled && !locked && !this.selection &&
+        Number.isInteger(x0) && Number.isInteger(y0) && Number.isInteger(x1) && Number.isInteger(y1)) {
+      const r = rectFromPoints(x0, y0, x1, y1);
+      const { data, height } = e.buffer;
+      const fill = (x: number, y: number) => {
+        const left = Math.max(0, x), right = Math.min(w, x + r.w);
+        if (right <= left) return;
+        const end = Math.min(height, y + r.h);
+        for (let row = Math.max(0, y); row < end; row++) data.fill(color, row * w + left, row * w + right);
+      };
+      fill(r.x, r.y);
+      const mx = w - r.x - r.w, my = height - r.y - r.h;
+      if (this.settings.mirrorX) fill(mx, r.y);
+      if (this.settings.mirrorY) {
+        fill(r.x, my);
+        if (this.settings.mirrorX) fill(mx, my);
       }
-    };
+      // A host sees the same proposal as before. Locally only the filled
+      // bounds need restoring, recompositing and comparing with history.
+      if (this.mirroring && this.doc.host) e.touch({ x: 0, y: 0, w, h: height });
+      else {
+        if (this.settings.mirrorX) {
+          r.w += Math.abs(mx - r.x);
+          r.x = Math.min(mx, r.x);
+        }
+        if (this.settings.mirrorY) {
+          r.h += Math.abs(my - r.y);
+          r.y = Math.min(my, r.y);
+        }
+        e.touch(r);
+      }
+      return;
+    }
+    const plot = this.symmetricPlot((px, py) => {
+      if (!e.buffer.inBounds(px, py) || this.selectionBlocks(px, py, locked)) return;
+      e.buffer.data[py * w + px] = color;
+    });
     if (kind === "line") line(x0, y0, x1, y1, plot);
     else if (kind === "rect") rectangle(x0, y0, x1, y1, this.settings.shapeFilled, plot);
     else ellipse(x0, y0, x1, y1, this.settings.shapeFilled, plot);
@@ -1314,17 +1393,25 @@ export class Editor {
     this.edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, label);
     const buffer = sel.extract(this.edit.buffer);
     const b = sel.bounds;
-    let mask: PixelBuffer | null = null;
+    let mask: Uint8Array | null = null;
     if (!sel.rectangular) {
-      mask = new PixelBuffer(b.w, b.h);
+      // Keep a byte per cell like Selection. Normalize once, so every drag
+      // position can translate the owned mask with native row copies.
+      mask = new Uint8Array(b.w * b.h);
       const bits = sel.mask;
       for (let y = 0; y < b.h; y++) {
         const start = (b.y + y) * sel.width + b.x;
-        mask.data.set(bits.subarray(start, start + b.w), y * b.w);
+        mask.set(bits.subarray(start, start + b.w), y * b.w);
       }
+      // The usual 0/1 mask already has the right representation. Check
+      // four bytes at a time, including on a big-endian machine.
+      const words = new Uint32Array(mask.buffer, 0, mask.length >>> 2);
+      let i = 0;
+      while (i < words.length && (words[i]! & 0xfefefefe) === 0) i++;
+      for (let j = i * 4; j < mask.length; j++) if (mask[j]! > 1) mask[j] = 1;
       // A fill or other reader may have materialized a solid selection. Detect it
       // once at the lift, while still respecting mutations to the public mask.
-      if (b.x >= 0 && b.y >= 0 && b.x + b.w <= sel.width && b.y + b.h <= sel.height && !mask.data.includes(0)) mask = null;
+      if (b.x >= 0 && b.y >= 0 && b.x + b.w <= sel.width && b.y + b.h <= sel.height && !mask.includes(0)) mask = null;
     }
     this.selection = sel;
     this.floating = { buffer, mask, coversBounds: coversBounds(buffer), x: b.x, y: b.y, lifted: true };
@@ -1485,6 +1572,9 @@ export class Editor {
     if (!f || !this.doc.host) return false;
     const b = this.floatingBounds();
     const { buffer } = f;
+    // The first and last pixel indices bound every visible pixel.
+    if (f.x >= b.x && f.y >= b.y && buffer.width - 1 + f.x < b.x + b.w &&
+        buffer.height - 1 + f.y < b.y + b.h) return false;
     for (let y = 0; y < buffer.height; y++) {
       const ty = y + f.y;
       for (let x = 0; x < buffer.width; x++) {
@@ -1506,6 +1596,7 @@ export class Editor {
     const f = this.floating;
     if (!f || !this.doc.host) return false;
     const b = this.floatingBounds();
+    if (f.buffer.width <= b.w && f.buffer.height <= b.h) return false;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let y = 0; y < f.buffer.height; y++) for (let x = 0; x < f.buffer.width; x++) {
       if (!(f.buffer.data[y * f.buffer.width + x]! >>> 24)) continue;
@@ -1600,8 +1691,19 @@ export class Editor {
       f.x += Math.trunc((f.buffer.width - next.width) / 2);
       f.y += Math.trunc((f.buffer.height - next.height) / 2);
     }
+    if (f.mask) {
+      // Transform the byte mask without expanding it to two RGBA buffers.
+      const { width, height } = f.buffer;
+      const mask = new Uint8Array(f.mask.length);
+      for (let y = 0; y < height; y++) {
+        const start = kind === "rotate" ? height - 1 - y :
+          kind === "flipH" ? (y + 1) * width - 1 : (height - 1 - y) * width;
+        const step = kind === "rotate" ? height : kind === "flipH" ? -1 : 1;
+        for (let x = 0, j = start; x < width; x++, j += step) mask[j] = f.mask[y * width + x]!;
+      }
+      f.mask = mask;
+    }
     f.buffer = next;
-    if (f.mask) f.mask = fn(f.mask);
     this.selection = selectionFromFloating(this.doc.width, this.doc.height, f);
     this.renderFloating();
     // Placing a block that hangs over the canvas edge (or, in a host session, over its piece's
@@ -1774,16 +1876,16 @@ function selectionFromFloating(w: number, h: number, f: Floating): Selection | n
   const mask = new Uint8Array(w * h);
   let minX = w, maxX = -1, minY = h, maxY = -1;
   for (let y = dest.y; y < dest.y + dest.h; y++) {
-    const src = (y - f.y) * m.width - f.x;
+    const src = (y - f.y) * rect.w - f.x;
     const end = dest.x + dest.w;
     let left = dest.x;
-    while (left < end && !m.data[src + left]) left++;
+    while (left < end && !m[src + left]) left++;
     if (left === end) continue;
     let right = end - 1;
-    while (right > left && !m.data[src + right]) right--;
+    while (right > left && !m[src + right]) right--;
     // Bounds only depend on each row's first and last selected pixel.
     const row = y * w;
-    for (let x = left; x <= right; x++) mask[row + x] = m.data[src + x] ? 1 : 0;
+    mask.set(m.subarray(src + left, src + right + 1), row + left);
     if (left < minX) minX = left;
     if (right > maxX) maxX = right;
     if (minY === h) minY = y;

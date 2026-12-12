@@ -10,7 +10,7 @@ export function queueThumbs(ws: Workspace): void {
   ws.thumbsQueued = true;
   setTimeout(() => {
     ws.thumbsQueued = false;
-    drawThumbs(ws);
+    if (!ws.destroyed) drawThumbs(ws);
   }, 50);
 }
 
@@ -63,7 +63,7 @@ export function drawThumbs(ws: Workspace): void {
     }
     ws.staleLayerThumbs = { all: false, ids: new Set() };
   }
-  if (ws.framesOpen) {
+  if (ws.framesOpen && (ws.staleFrameThumbs.all || ws.staleFrameThumbs.ids.size)) {
     const st = ws.staleFrameThumbs;
     // Clip positions can share a source frame. Paint them from one sample.
     const canvasesByFrame = new Map<string, HTMLCanvasElement[]>();
@@ -76,7 +76,11 @@ export function drawThumbs(ws: Workspace): void {
     }
     for (const [id, canvases] of canvasesByFrame) {
       if (!doc.frame(id)) continue;
-      const image = new ImageData(ws.viewport.sampleDisplay(id, tw, th) ?? doc.sample(id, tw, th), tw, th);
+      // A host can supply artwork even for a frame without any source cels.
+      const display = ws.viewport.sampleDisplay(id, tw, th);
+      const image = display || doc.layers.some(layer => doc.hasCel(layer.id, id))
+        ? new ImageData(display ?? doc.sample(id, tw, th), tw, th)
+        : { width: tw, height: th };
       for (const canvas of canvases) paintArtworkPreview(canvas, image, doc.width, doc.height);
     }
     ws.staleFrameThumbs = { all: false, ids: new Set() };

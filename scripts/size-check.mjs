@@ -80,7 +80,7 @@ for (const [name, size, budget] of results) {
   console.log(`${ok ? "ok  " : strict ? "FAIL" : "OVER"} ${name}: ${kib(size)} (${size} B) of ${kib(budget)} target${ok ? "" : ` (+${kib(size - budget)})`}`);
 }
 // Every chunk the editor chunk imports is requested together with it (src/element.ts, loadEditorChunk),
-// so a cold mount does not wait for the editor chunk to arrive before asking for core.js.
+// so a cold mount does not wait for the editor chunk before requesting its shared engine.
 const requestedWithEditor = new Set([...loader, ...dynamicImports(join(dist, "index.js"))]);
 const late = staticImports(mount).filter((f) => !requestedWithEditor.has(f));
 if (late.length) {
@@ -129,6 +129,7 @@ const sourcesOf = (f) => {
   }
 };
 for (const [label, pattern] of [
+  ["GIF codec (src/core/gif.ts)", /core[\\/]gif\.ts$/],
   ["Aseprite codec (src/io/aseprite)", /io[\\/]aseprite[\\/]/],
   ["blend modes (src/core/blend.ts)", /core[\\/]blend\.ts$/],
   ["rare dialogs (export, recovery and document dialogs)", /ui[\\/](export-dialog|recovery-dialog|document-dialogs)\.ts$/],
@@ -137,15 +138,6 @@ for (const [label, pattern] of [
     failed = true;
     console.log(`FAIL ${label} is in the initial graph`);
   } else console.log(`ok   ${label} stays out of the initial graph`);
-}
-// The GIF codec itself (src/core/gif.ts) is part of the public core entry, which the editor
-// imports statically, so it does load on first interaction. Report it so the cost stays visible.
-for (const f of firstInteraction) {
-  let map;
-  try { map = JSON.parse(read(`${f}.map`)); } catch { continue; }
-  if (map.sources.some((s) => /core[\\/]gif\.ts$/.test(s))) {
-    console.log(`info GIF codec (src/core/gif.ts) ships inside ${relative(dist, f).replace(/\\/g, "/")}, the shared core entry`);
-  }
 }
 
 // ───────── AI ─────────

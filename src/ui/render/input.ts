@@ -477,6 +477,9 @@ export class ViewportInput {
         this.drawingPointer = null;
         this.drawingType = "";
         if (cancel) this.editor.cancelStroke();
+        // Freehand tools commit the last sampled stroke. Projecting an unused
+        // release point would force a canvas layout read before the commit.
+        else if (this.editor.tool === "pencil" || this.editor.tool === "eraser") this.editor.pointerUp();
         else this.editor.pointerUp(this.input(e));
         if (this.penEraser) {
           this.penEraser = false;

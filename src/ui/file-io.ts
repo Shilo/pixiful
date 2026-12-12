@@ -228,7 +228,7 @@ export async function exportImage(ws: Workspace, opts: ExportOptions = {}, sourc
   if (format === "aseprite") {
     if ((opts.scale ?? 1) !== 1 || opts.frame !== undefined || opts.columns !== undefined) throw new RangeError("An Aseprite file keeps every frame at its own size: scale, frame and columns do not apply.");
     // A frozen copy: encoding awaits compression while the user may keep drawing.
-    return source ? saveAseprite(source) : withSnapshot(ws, saveAseprite);
+    return source ? saveAseprite(source) : withSnapshot(ws.editor.doc, saveAseprite);
   }
   if (format !== "png" && format !== "gif" && format !== "spritesheet") throw new TypeError(`Unknown export format "${String(format)}". Use "png", "gif", "spritesheet" or "aseprite".`);
   const rawScale = opts.scale ?? 1;
@@ -259,15 +259,15 @@ export async function exportImage(ws: Workspace, opts: ExportOptions = {}, sourc
 export async function projectBlob(ws: Workspace, source?: PixelDocument): Promise<Blob> {
   // Serialises a frozen copy, so autosave and host reads never place a
   // floating paste and never mix revisions while compression awaits.
-  return source ? projectToBlob(source) : withSnapshot(ws, projectToBlob);
+  return source ? projectToBlob(source) : withSnapshot(ws.editor.doc, projectToBlob);
 }
 
 /**
  * Runs one encoder on a copy-on-write snapshot of the committed document and releases it when the
  * encoder is done: a dropped snapshot would otherwise make the next write to each cel copy it.
  */
-async function withSnapshot<T>(ws: Workspace, encode: (snap: PixelDocument) => Promise<T>): Promise<T> {
-  const snap = ownedSnapshot(ws.editor.doc._sharedSnapshot({ committed: true }));
+async function withSnapshot<T>(doc: PixelDocument, encode: (snap: PixelDocument) => Promise<T>): Promise<T> {
+  const snap = ownedSnapshot(doc._sharedSnapshot({ committed: true }));
   try {
     return await encode(snap);
   } finally {
@@ -281,21 +281,21 @@ export async function downloadProject(ws: Workspace): Promise<void> {
   const doc = ws.editor.doc;
   const revision = doc.history.revision;
   downloadBlob(await projectBlob(ws), `${sanitizeFilename(ws.title)}${PROJECT_EXTENSION}`);
-  // A project file never holds host draft records or keys, so it never marks a host session saved.
-  if (!ws.opts.onSave && !doc.host && ws.editor.doc === doc) ws.editor.markSaved(revision);
+  // A coordinated save also updates the host or recovery session.
+  if (!ws.opts.onSave && !doc.host && !standaloneRecovery.has(ws.root.host) && ws.editor.doc === doc) ws.editor.markSaved(revision);
 }
 
 /**
  * Builds the save payload from one frozen copy of the document, so every
  * format describes the same revision even if the user keeps drawing.
  */
-export async function buildSaveResult(ws: Workspace, settled = false): Promise<{ result: SaveResult; revision: number; doc: PixelDocument }> {
-  if (!settled) ws.editor.commitFloating();
+export async function buildSaveResult(ws: Workspace): Promise<{ result: SaveResult; revision: number; doc: PixelDocument }> {
+  ws.editor.commitFloating();
   const doc = ws.editor.doc;
   const revision = doc.history.revision;
   // Committed pixels only: a stroke still in progress is not part of `revision`, so it must not be in the file.
   // Copy-on-write; kept (not released) while the result's gif() and aseprite() may still read it.
-  const snap = ownedSnapshot(ws.editor.doc._sharedSnapshot({ committed: true }));
+  const snap = ownedSnapshot(doc._sharedSnapshot({ committed: true }));
   const frameId = ws.editor.activeFrameId;
   const title = ws.title;
   const [png, project] = await Promise.all([exportImage(ws, { format: "png" }, snap, frameId), projectBlob(ws, snap)]);
@@ -341,20 +341,35 @@ export async function save(ws: Workspace): Promise<boolean> {
     if (ws.editor.floatingOverhangs) { ws.notify(ws.t("file.saveClipped")); return false; }
     if (!ws.editor.commitFloating()) return false;
   }
-  // Synchronous, inside the user's gesture: lets a host open a native save
-  // picker before transient user activation expires.
-  ws.opts.onSaveStart?.();
-  if (!ws.opts.onSave) {
+  // Embedded hosts can open a native picker inside the user's gesture.
+  if (!standalone) ws.opts.onSaveStart?.();
+  const onSave = ws.opts.onSave;
+  if (!standalone && !onSave) {
     await downloadProject(ws);
     return true;
   }
   ws.saving = true;
   HostTools.renderSaveButton(ws);
   try {
-    const { result, revision, doc } = await buildSaveResult(ws, !!standalone);
-    await ws.opts.onSave(result);
-    // Only the saved document's saved revision becomes clean.
-    if (ws.editor.doc === doc && (!standalone || ws.title === result.title)) ws.editor.markSaved(revision);
+    if (standalone) {
+      const { doc } = ws.editor;
+      const revision = doc.history.revision;
+      const title = ws.title;
+      // Start the picker in this gesture and freeze the committed revision before awaiting it.
+      const destination = standalone.startSave(title);
+      const { target, blob } = await withSnapshot(doc, async (snap) => {
+        const target = await destination;
+        if (target instanceof Error) throw target;
+        const blob = await (target.format === "aseprite" ? saveAseprite(snap) : projectToBlob(snap));
+        return { target, blob };
+      });
+      await target.write(blob);
+      if (ws.editor.doc === doc && ws.title === title) ws.editor.markSaved(revision);
+    } else if (onSave) {
+      const { result, revision, doc } = await buildSaveResult(ws);
+      await onSave.call(ws.opts, result);
+      if (ws.editor.doc === doc) ws.editor.markSaved(revision);
+    }
     ws.notify(ws.t("file.saved"));
     return true;
   } catch (e) {

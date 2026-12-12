@@ -2,9 +2,9 @@
  * Standalone app: the same <pixiful-editor> a host app embeds, full-window,
  * with local recovery (IndexedDB) and file-based save.
  */
-import { definePixelEditor, type PixelEditorElement, type RecoveryProvider, type SaveResult } from "../src/index.js";
+import { definePixelEditor, type PixelEditorElement, type RecoveryProvider } from "../src/index.js";
 import { standaloneToastLanes, Toast, TOAST_STYLES } from "../src/ui/toast.js";
-import { standaloneFileOpen, standaloneRecovery, standaloneWorkspace } from "../src/ui/standalone-file-open.js";
+import { standaloneFileOpen, standaloneRecovery, standaloneWorkspace, type StandaloneSaveFormat } from "../src/ui/standalone-file-open.js";
 import { standaloneRecoveryChooser } from "../src/ui/standalone-recovery-chooser.js";
 import { LEGACY_PROJECT_EXTENSIONS, PROJECT_EXTENSION, PROJECT_FILE_NAME, PROJECT_FILE_TYPE } from "../src/core/project-file.js";
 import { acknowledgeCleanBackup, clearThrough, discardDraft, hasDraft, listDrafts, readDraft, recoveryId, RecoveryConflict, retireBackup, writeBackup, type Draft, type DraftRecord } from "./recovery-store.js";
@@ -28,10 +28,9 @@ declare global {
 
 const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
 
-type FileFormat = "pixiful" | "aseprite";
 const isAsepriteFile = (name: string) => /\.(aseprite|ase)$/i.test(name);
 
-function fileName(title: string, format: FileFormat): string {
+function fileName(title: string, format: StandaloneSaveFormat): string {
   return `${title.replace(/[\\/:*?"<>|]+/g, "-") || "untitled"}${format === "aseprite" ? ".aseprite" : PROJECT_EXTENSION}`;
 }
 
@@ -273,11 +272,7 @@ async function start(): Promise<void> {
     void writeRecovery("strict");
   };
 
-  type SaveContext = {
-    session: RecoverySession; format: FileFormat; seq: number;
-    handle: Promise<SaveFileHandle | null>; finish(): void;
-  };
-  let save: SaveContext | undefined;
+  let finishSave: (() => void) | undefined;
   const busy = () => new Error(t("recovery.busy"));
   const stale = () => new Error(t("recovery.changed"));
   standaloneRecovery.set(el, {
@@ -320,9 +315,41 @@ async function start(): Promise<void> {
       }
     },
     saveBlocked: () => transitioning || recovering || updating ? t("recovery.busy") : undefined,
+    startSave: async (title) => {
+      const active = session;
+      const originalFormat = el.info?.format ?? "pixiful";
+      const pendingHandle = active.handle ? Promise.resolve(active.handle) : picker
+        ? picker({ suggestedName: fileName(title, originalFormat),
+          types: originalFormat === "aseprite" ? [asepriteType(), projectType()] : [projectType(), asepriteType()] }).catch(() => null)
+        : Promise.resolve(null);
+      let finish!: () => void;
+      active.saving = new Promise<void>((resolve) => { finish = resolve; });
+      finishSave = () => { active.saving = undefined; finish(); };
+      const seq = active.seq;
+      const handle = await pendingHandle;
+      if (!handle && picker) return new Error(t("save.cancelled"));
+      const format = handle ? (isAsepriteFile(handle.name) ? "aseprite" : "pixiful") : originalFormat;
+      return {
+        format,
+        write: async (blob) => {
+          if (handle) {
+            const writable = await handle.createWritable();
+            await writable.write(blob);
+            await writable.close();
+            active.handle = handle;
+          } else {
+            const url = URL.createObjectURL(blob);
+            Object.assign(document.createElement("a"), { href: url, download: fileName(title, format) }).click();
+            setTimeout(() => URL.revokeObjectURL(url), 30_000);
+          }
+          try { await clear(active, seq); }
+          catch { showMessage(t("recovery.cleanupFailed")); }
+        },
+      };
+    },
     saveFinished: () => {
-      save?.finish();
-      save = undefined;
+      finishSave?.();
+      finishSave = undefined;
       schedule();
       deliverQueued();
     },
@@ -424,16 +451,13 @@ async function start(): Promise<void> {
       const record = await readDraft(info);
       signal.throwIfAborted();
       if (!record) return null;
-      const [{ deserializeProject }, { scaleNearest }, { encodePng }] = await Promise.all([
-        import("../src/core/project.js"), import("../src/core/selection.js"), import("../src/io/browser.js"),
+      const [{ deserializeProject }, { recoveryPreview }, { encodePng }] = await Promise.all([
+        import("../src/core/project.js"), import("./recovery-preview.js"), import("../src/io/browser.js"),
       ]);
       const project = await deserializeProject(typeof record.project === "string" ? record.project : await record.project.text());
       signal.throwIfAborted();
-      const pixels = project.composite(project.frames[0]!.id);
-      const scale = Math.min(1, 192 / Math.max(pixels.width, pixels.height));
-      const png = await encodePng(scale === 1 ? pixels : scaleNearest(pixels,
-        Math.max(1, Math.round(pixels.width * scale)), Math.max(1, Math.round(pixels.height * scale))));
-      return { png, width: pixels.width, height: pixels.height };
+      const png = await encodePng(recoveryPreview(project));
+      return { png, width: project.width, height: project.height };
     },
     blocked: () => updating || recovering || transitioning || session.saving ? t("recovery.busy") : undefined,
     recover,
@@ -452,27 +476,8 @@ async function start(): Promise<void> {
     locale: pickedLocale,
     languageMenu: true,
     onLocaleChange: (_locale, choice) => pickLanguage(choice),
-    projectDownload: false,
     themeMenu: true,
     fullscreen: "page",
-    onSaveStart: () => {
-      const active = session;
-      const format = el.info?.format ?? "pixiful";
-      const handle = active.handle ? Promise.resolve(active.handle) : picker
-        ? picker({ suggestedName: fileName(el.info?.title ?? "Untitled", format),
-          types: format === "aseprite" ? [asepriteType(), projectType()] : [projectType(), asepriteType()] }).catch(() => null)
-        : Promise.resolve(null);
-      let finish!: () => void;
-      active.saving = new Promise<void>((resolve) => { finish = resolve; });
-      save = { session: active, format, seq: active.seq, handle, finish: () => { active.saving = undefined; finish(); } };
-    },
-    onSave: async (result) => {
-      const context = save;
-      if (!context) throw busy();
-      await saveProject(result, context.session, await context.handle, context.format);
-      try { await clear(context.session, context.seq); }
-      catch { showMessage(t("recovery.cleanupFailed")); }
-    },
     onChange: () => { session.seq++; schedule(); },
     recovery: provider,
     ai: {
@@ -650,22 +655,6 @@ async function start(): Promise<void> {
     },
     release: () => { releasing = true; },
   });
-}
-
-async function saveProject(result: SaveResult, session: RecoverySession, handle: SaveFileHandle | null, format: FileFormat): Promise<void> {
-  if (handle) {
-    const blob = isAsepriteFile(handle.name) ? await result.aseprite() : result.project;
-    const writable = await handle.createWritable();
-    await writable.write(blob);
-    await writable.close();
-    session.handle = handle;
-    return;
-  }
-  if (picker) throw new Error(t("save.cancelled"));
-  const blob = format === "aseprite" ? await result.aseprite() : result.project;
-  const url = URL.createObjectURL(blob);
-  Object.assign(document.createElement("a"), { href: url, download: fileName(result.title, format) }).click();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 void start();

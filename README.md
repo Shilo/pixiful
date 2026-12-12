@@ -1,6 +1,6 @@
 # Pixiful
 
-**Full of pixels, not tools.** A fast, minimalist pixel-art editor for the browser that shows only the controls you need, and embeds in any web app as a web component.
+**Full of pixels, not tools.** A high-performance pixel art editor for the browser. Draw and animate with just the controls you need. Embed it in any web app as a web component.
 
 [pixiful.app](https://pixiful.app) · [Embedding guide](docs/guides/embedding.md) · [API reference](docs/architecture/public-api.md)
 
@@ -8,6 +8,7 @@
 
 ## What it does
 
+- **High-performance editing.** Pixiful redraws edited regions and reuses artwork while you pan. On a Pixel 8 Pro, a 32 px brush on a four-layer HD drawing took a median 1.72 ms to handle each pointer move, down from 5.45 ms in the December 6 Canvas 2D build. [See the desktop and phone benchmarks](docs/research/stack-refactor/26-historical-comparison.md).
 - **Draw:** pencil (pixel-perfect 1 px strokes, square/round brushes), eraser, fill (connected or every matching pixel), eyedropper, line/rectangle/ellipse (outline or filled, Shift to constrain, Alt from centre).
 - **Select and transform:** rectangle and same-color selection, move with mouse or arrow keys, flip, rotate, crop to selection, cut/copy/paste (including images from the system clipboard).
 - **Simple first:** you can draw the moment it opens. A bright sheet of pixel paper, a row of colors under it, and a few quiet controls that show only what you need; everything else has a plain name and a one-line explanation when you ask for it. Light and dark themes, 44 px touch targets, two-finger tap to undo.

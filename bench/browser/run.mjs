@@ -17,6 +17,7 @@ import { extname, join, normalize, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { compare, describe, holm, rng } from "./stats.mjs";
+import { windowFocus } from "./window-focus.mjs";
 
 const here = import.meta.dirname;
 const repo = resolve(here, "../..");
@@ -42,6 +43,8 @@ Environment
   --browser chromium|firefox|webkit   (default chromium; CDP features are Chromium only)
   --channel <name>          Playwright channel, e.g. chromium (new headless), chrome, msedge
   --headed                  Show the browser window (real compositor and vsync)
+  --foreground              Require page focus through setup and trials, plus Windows foreground
+                            for local headed runs. Over CDP only page focus and visibility are checked.
   --gpu default|hardware|swiftshader  Chromium GPU flag preset (default: default)
   --browser-arg <flag>      Extra browser flag; repeatable
   --cpu-throttle N          CDP Emulation.setCPUThrottlingRate (e.g. 4 for mid-tier mobile)
@@ -52,6 +55,7 @@ Environment
   --touch                   Emulate a touch screen (browser context hasTouch; pointer: coarse)
   --vite                    Serve through Vite so variants can import src/**/*.ts
   --memory                  Record performance.measureUserAgentSpecificMemory after trials
+  --diagnostics             Capture Chromium CPU profiles and function coverage (untimed diagnosis only)
   --port N                  Server port (default: PE_BENCH_PORT, else a free port)
   --cdp <url>               Drive an already running Chromium over CDP instead of launching one, e.g.
                             Chrome on an Android phone: adb forward tcp:9124
@@ -85,6 +89,7 @@ const { values: opt } = parseArgs({
     browser: { type: "string", default: "chromium" },
     channel: { type: "string" },
     headed: { type: "boolean" },
+    foreground: { type: "boolean" },
     gpu: { type: "string", default: "default" },
     "browser-arg": { type: "string", multiple: true },
     "cpu-throttle": { type: "string" },
@@ -94,6 +99,7 @@ const { values: opt } = parseArgs({
     touch: { type: "boolean" },
     vite: { type: "boolean" },
     memory: { type: "boolean" },
+    diagnostics: { type: "boolean" },
     port: { type: "string" },
     cdp: { type: "string" },
     alpha: { type: "string" },
@@ -137,6 +143,9 @@ const parseValue = (v) => {
 };
 
 const scenario = await loadScenario(opt.scenario);
+if (opt.diagnostics && (opt.browser !== "chromium" || opt["reuse-page"])) {
+  throw new Error("--diagnostics needs fresh Chromium pages");
+}
 const variantNames = opt.variants ? opt.variants.split(",").map((s) => s.trim()).filter(Boolean) : scenario.variants ?? [];
 if (!opt.probe && variantNames.length < 1) {
   console.error("No variants. Pass --scenario or --variants (see --list).");
@@ -292,6 +301,7 @@ const CDP_KEYS = ["LayoutCount", "RecalcStyleCount", "LayoutDuration", "RecalcSt
 
 async function openPage(context, base) {
   const page = await context.newPage();
+  if (scenario.initScript) await page.addInitScript(scenario.initScript);
   let cdp = null;
   if (opt.browser === "chromium") {
     cdp = await context.newCDPSession(page);
@@ -334,9 +344,14 @@ function shuffle(xs, rand) {
 }
 
 // ---------------------------------------------------------------- main
+if (opt.foreground && !opt.cdp && (!opt.headed || platform() !== "win32")) throw new Error("--foreground requires headed Windows or CDP");
 const server = await startServer();
 const { browser, context, args } = await launch();
 const started = new Date();
+const outDir = resolve(opt.out ?? join(repo, "bench/results"));
+await mkdir(outDir, { recursive: true });
+const stamp = started.toISOString().replace(/[:T]/g, "-").replace(/\..*$/, "");
+const base = join(outDir, `${scenario.name}-${stamp}${opt.label ? `-${opt.label}` : ""}`);
 
 const probePage = await openPage(context, server.url);
 const env = {
@@ -345,7 +360,9 @@ const env = {
   browser: { name: opt.browser, version: browser.version(), channel: opt.channel ?? null, headless: opt.cdp ? false : !opt.headed, args, cdp: opt.cdp ?? null },
   page: await probePage.page.evaluate(() => window.__bench.env()),
 };
-await probePage.page.close();
+// Keep the desktop browser window alive between fresh pages. A remote browser
+// belongs to the device owner and disconnecting will not dispose of its tabs.
+if (!opt.foreground || opt.probe || opt.cdp) await probePage.page.close();
 
 if (opt.probe) {
   console.log(JSON.stringify(env, null, 2));
@@ -357,7 +374,17 @@ if (opt.probe) {
 console.log(`${scenario.name}: ${variants.map((v) => v.label).join(" vs ")} | ${paramSets.length} param set(s) x ${cfg.rounds} rounds x ${cfg.trials} trials | ${env.browser.name} ${env.browser.version} | WebGL: ${env.page.gpu.webgl2?.renderer ?? env.page.gpu.webgl?.renderer ?? "none"}`);
 
 const runs = [];
-for (const [pi, params] of paramSets.entries()) {
+const monitor = opt.foreground ? windowFocus(!!opt.cdp) : null;
+try {
+  for (const [pi, params] of paramSets.entries()) await measureParams(pi, params);
+} finally {
+  monitor?.close();
+  if (!probePage.page.isClosed()) await probePage.page.close().catch(() => {});
+  await browser.close();
+  await server.close();
+}
+
+async function measureParams(pi, params) {
   // One iteration count for every variant: per-iteration time includes the
   // fixed per-trial sync cost divided by the count, so different counts bias
   // the comparison (an A/A run with per-variant counts reported a 10% "win").
@@ -367,9 +394,11 @@ for (const [pi, params] of paramSets.entries()) {
     const p = await openPage(context, server.url);
     try {
       await p.page.evaluate((u) => window.__bench.load(u), variants[0].url);
+      const checkFocus = await monitor?.begin(p.page);
       await p.page.evaluate(([params]) => window.__bench.setup(params, -1), [params]);
       await p.page.evaluate(([n, t]) => window.__bench.warmup(n, t), [1, cfg.warmup]);
       iterations = await p.page.evaluate((t) => window.__bench.autoIterations(t), cfg.targetMs);
+      await checkFocus?.();
       await p.page.evaluate(() => window.__bench.teardown());
     } finally {
       await p.page.close();
@@ -388,9 +417,21 @@ for (const [pi, params] of paramSets.entries()) {
       try {
         if (!p) {
           p = await openPage(context, server.url);
+          if (opt.diagnostics) {
+            await p.cdp.send("Profiler.enable");
+            await p.cdp.send("Profiler.startPreciseCoverage", { callCount: true, detailed: false });
+            await p.cdp.send("Profiler.start");
+          }
           await p.page.evaluate((u) => window.__bench.load(u), v.url);
           if (cfg.reusePage) v.page = p;
         }
+        // A reused Android tab may have been hidden since the previous variant.
+        // Activate it before calibration or setup, outside the timed trajectory.
+        if (opt.cdp && cfg.reusePage && !monitor) {
+          await p.page.bringToFront();
+          await p.page.waitForFunction(() => !document.hidden, undefined, { timeout: 5000 });
+        }
+        const checkFocus = await monitor?.begin(p.page);
         if (calibration === null) calibration = await p.page.evaluate(() => window.__bench.calibrate());
         if (cfg.unthrottledSetup) await setThrottle(p.cdp, 1);
         const { setupMs } = await p.page.evaluate(([params, r]) => window.__bench.setup(params, r), [params, r]);
@@ -399,12 +440,25 @@ for (const [pi, params] of paramSets.entries()) {
         const before = await cdpMetrics(p.cdp);
         const res = await p.page.evaluate(([n, t]) => window.__bench.trials(n, t), [v.iterations, cfg.trials]);
         const after = await cdpMetrics(p.cdp);
+        const foreground = await checkFocus?.();
         const memory = opt.memory ? await p.page.evaluate(() => window.__bench.memory()) : null;
         await p.page.evaluate(() => window.__bench.teardown());
+        if (opt.diagnostics) {
+          const { profile } = await p.cdp.send("Profiler.stop");
+          const { result } = await p.cdp.send("Profiler.takePreciseCoverage");
+          await p.cdp.send("Profiler.stopPreciseCoverage");
+          const coverage = result.filter(s => s.url.startsWith(server.url + "/"));
+          await writeFile(`${base}-${pi}-${r}-${state.indexOf(v)}.profile.json`, JSON.stringify({ params, profile, coverage }));
+        }
         const cdp = before && after ? Object.fromEntries(CDP_KEYS.map((k) => [k, k === "JSHeapUsedSize" || k === "Nodes" ? after[k] : after[k] - before[k]])) : null;
         v.rounds.push(res.samples);
-        v.roundInfo.push({ round: r, setupMs, custom: res.custom, metrics: res.metrics, loaf: res.loaf, info: res.info, cdp, memory, errors: p.errors.splice(0) });
+        v.roundInfo.push({ round: r, foreground, setupMs, custom: res.custom, metrics: res.metrics, loaf: res.loaf, info: res.info, cdp, memory, errors: p.errors.splice(0) });
       } catch (e) {
+        if (monitor) {
+          // Reject the entire session, including incomplete pairs.
+          for (const arm of state) await arm.page?.page.close().catch(() => {});
+          throw e;
+        }
         v.error = String(e?.message ?? e).split("\n")[0];
         console.warn(`  ${v.label}: ${v.error} (skipping this variant)`);
       } finally {
@@ -420,9 +474,6 @@ for (const [pi, params] of paramSets.entries()) {
   if (process.stdout.isTTY) process.stdout.write("\n");
   runs.push({ params, variants: state.map(({ page, ...v }) => v), roundLoad });
 }
-
-await browser.close();
-await server.close();
 
 // ---------------------------------------------------------------- analysis
 const statOpts = { seed: cfg.seed };
@@ -471,6 +522,12 @@ lines.push(
 for (const run of runs) {
   const unit = run.variants.some((v) => v.roundInfo[0]?.custom) ? "ms per sample" : "ms per iteration";
   lines.push(`## ${Object.keys(run.params).length ? Object.entries(run.params).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ") : "default parameters"}`, "");
+  if (opt.foreground) {
+    const observations = run.variants.flatMap((v) => v.roundInfo.map((r) => r.foreground));
+    const checks = observations.reduce((n, r) => n + (r.checks ?? 0), 0);
+    lines.push(`All ${observations.length} variant runs retained page focus and visibility.` +
+      (checks ? ` The benchmark window passed ${checks} Windows foreground checks.` : ""), "");
+  }
   lines.push(`| Variant | Iterations/trial | n | Median ${unit} [95% CI] | p95 [95% CI] | Outliers | Median ratio [95% CI] | p95 ratio | p (Holm) | Rounds faster | MDE | Verdict |`);
   lines.push("|---|---:|---:|---|---|---:|---|---|---:|---:|---:|---|");
   for (const v of run.variants) {
@@ -517,11 +574,7 @@ for (const run of runs) {
   if (errs.length) lines.push("Page errors:", "", ...[...new Set(errs)].slice(0, 10).map((e) => `- ${e}`), "");
 }
 
-const outDir = resolve(opt.out ?? join(repo, "bench/results"));
-await mkdir(outDir, { recursive: true });
-const stamp = started.toISOString().replace(/[:T]/g, "-").replace(/\..*$/, "");
-const base = join(outDir, `${scenario.name}-${stamp}${opt.label ? `-${opt.label}` : ""}`);
-await writeFile(`${base}.json`, JSON.stringify({ scenario: { ...scenario }, config: cfg, env, runs }, null, 1) + "\n");
+await writeFile(`${base}.json`, JSON.stringify({ scenario: { ...scenario }, config: cfg, env, runs, diagnostics: !!opt.diagnostics }, null, 1) + "\n");
 await writeFile(`${base}.md`, lines.join("\n"));
 console.log(lines.join("\n"));
 console.log(`\nWrote ${relative(repo, base)}.json and .md`);

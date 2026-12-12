@@ -76,6 +76,60 @@ test.describe("scoped clips", () => {
     expect(errors).toEqual([]);
   });
 
+  test("long clips label repeats by first position and update the current tile after a wrap", async ({ page }) => {
+    const { errors } = await open(page);
+    await page.evaluate(() => {
+      const w = window as unknown as W & { c: { setClips(c: unknown): void; setActiveClip(k: string, o: number): void } };
+      const occurrences = Array.from({ length: 65 }, (_, i) => ({
+        frameId: i % 2 ? w.F.b : w.F.d, label: i === 64 ? "End" : undefined,
+      }));
+      w.c.setClips([{ key: "loop", name: "Loop", occurrences }]);
+      w.c.setActiveClip("loop", 64);
+    });
+    const tiles = ed(page).locator(".frame-list .frame");
+    await expect(tiles).toHaveCount(65);
+    await expect(tiles.last()).toHaveAttribute("aria-label", "Loop, 65 of 65 (End): frame 4, the same frame as 1");
+    await expect(tiles.nth(63)).toHaveAttribute("aria-label", "Loop, 64 of 65: frame 2, the same frame as 2");
+    await tiles.last().focus();
+    await page.keyboard.press(".");
+    await expect(tiles.first()).toBeFocused();
+    await expect(tiles.first()).toHaveAttribute("aria-selected", "true");
+    await expect(tiles.first()).toHaveAttribute("aria-label", "Loop, 1 of 65: frame 4");
+    expect(errors).toEqual([]);
+  });
+
+  test("repeated filmstrip canvases preserve partial alpha and empty frames", async ({ page }) => {
+    const { errors } = await open(page);
+    await page.evaluate(() => {
+      const { c } = window as unknown as { c: {
+        load(doc: unknown): { frames: { ink: string; blank: string } };
+        setClips(clips: unknown): void;
+        setActiveClip(key: string): void;
+      } };
+      const data = new Uint8ClampedArray(8 * 8 * 4);
+      data.set([255, 0, 0, 128]);
+      const { frames } = c.load({
+        width: 8, height: 8, layers: [{ key: "art" }], frames: [{ key: "ink" }, { key: "blank" }],
+        cels: [{ layer: "art", frame: "ink", width: 8, height: 8, data }],
+        policy: { preset: "fixed-structure" },
+      });
+      const occurrences = Array.from({ length: 65 }, (_, i) => ({ frameId: i % 2 ? frames.blank : frames.ink }));
+      c.setClips([{ key: "alpha", name: "Alpha", occurrences }]);
+      c.setActiveClip("alpha");
+    });
+    const previews = ed(page).locator(".frame-list canvas[data-frame]");
+    await expect(previews).toHaveCount(65);
+    // Wait for the app to choose its context before the test reads any pixels.
+    await expect.poll(() => previews.evaluateAll((nodes) => nodes.every((node) =>
+      (node as HTMLCanvasElement).style.getPropertyValue("--pixiful-checker-size") !== "",
+    ))).toBe(true);
+    const pixels = await previews.evaluateAll((nodes) => nodes.map((node) =>
+      Array.from((node as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, 1, 1).data),
+    ));
+    expect(pixels).toEqual(Array.from({ length: 65 }, (_, i) => i % 2 ? [0, 0, 0, 0] : [255, 0, 0, 128]));
+    expect(errors).toEqual([]);
+  });
+
   test("stepping with , and . stays in the clip and wraps; the Standing frame and other clips are never reached", async ({ page }) => {
     await open(page);
     await ed(page).locator(".stage canvas").focus();

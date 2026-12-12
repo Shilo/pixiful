@@ -14,6 +14,26 @@ function setup(w = 16, h = 16) {
   return { ed, cel };
 }
 
+describe("Host clip playback", () => {
+  it("keeps occurrence order and takes current frame durations in a long clip", () => {
+    const { ed } = setup();
+    for (let i = 1; i < 64; i++) ed.doc.addFrame();
+    const last = ed.doc.frames.at(-1)!;
+    const duration = last.duration;
+    const occurrences = Object.freeze(Array.from({ length: 33 }, (_, i) =>
+      Object.freeze(i === 1 ? { frameId: last.id, duration: 40 } : { frameId: last.id })));
+    const clip = { key: "loop", name: "Loop", occurrences };
+    ed.setClips([clip]);
+    ed.setActiveClip(clip, 0);
+    ed.doc.setFrameDuration(last.id, 240);
+    expect(ed.playSequence()).toEqual(occurrences.map((o, i) =>
+      ({ frameId: last.id, occurrence: i, duration: o.duration ?? 240 })));
+    ed.doc.history.undo();
+    expect(ed.playSequence()[0]?.duration).toBe(duration);
+    expect(ed.playSequence()[1]?.duration).toBe(40);
+  });
+});
+
 describe("Editor tools", () => {
   it("pencil draws a continuous stroke as one undo step, keeping corners by default", () => {
     const { ed, cel } = setup();
@@ -38,6 +58,18 @@ describe("Editor tools", () => {
     expect(cel().get(1, 0)).toBe(0);
     expect(cel().get(0, 0)).toBe(red);
     expect(cel().get(1, 1)).toBe(red);
+  });
+
+  it("takes brush size changes at the next freehand input sample", () => {
+    const { ed, cel } = setup();
+    ed.pointerDown(P(2, 6));
+    ed.pointerMove(P(5, 6));
+    ed.updateSettings({ size: 3, shape: "square" });
+    ed.pointerMove(P(10, 6));
+    ed.pointerUp();
+    expect(cel().get(3, 7)).toBe(0);
+    expect(cel().get(5, 7)).toBe(red);
+    expect(cel().get(10, 7)).toBe(red);
   });
 
   it("right button paints with the secondary color; eraser clears", () => {
@@ -461,6 +493,48 @@ describe("Editor tools", () => {
     ed.undo();
     expect(cel().data.slice(0, 7)).toEqual(new Uint32Array([red, blue, 0, 0, 0, 0, 0]));
   });
+
+  it("keeps translated mask holes and nonzero bytes through flips, rotation, clipping and undo", () => {
+    const { ed, cel } = setup(8, 6);
+    const mask = new Uint8Array(48);
+    mask[9] = 1;
+    mask[11] = 255;
+    mask[17] = 2;
+    const original = cel().data;
+    original.fill(red);
+    ed.setSelection(Selection.fromMask(8, 6, mask));
+    ed.nudge(1, 1);
+    const first = ed.selection!.mask;
+    ed.transform("flipH");
+    ed.transform("rotate");
+    ed.nudge(-3, 0);
+    expect([...first.keys()].filter(i => first[i])).toEqual([18, 20, 26]);
+    expect(ed.selection!.mask.every(b => b === 0 || b === 1)).toBe(true);
+    expect([...ed.selection!.mask.keys()].filter(i => ed.selection!.mask[i])).toEqual([16, 32]);
+    ed.placeFloating();
+    ed.undo();
+    expect(original.every(word => word === red)).toBe(true);
+  });
+
+  it.each([[true, false], [false, true], [true, true], [false, false]])(
+    "clips filled rectangles before mirroring X=%s Y=%s and redraws at release", (mirrorX, mirrorY) => {
+      const { ed, cel } = setup(13, 9);
+      ed.setTool("shape");
+      ed.updateSettings({ shapeKind: "rect", shapeFilled: true, mirrorX, mirrorY });
+      ed.pointerDown(P(3, 2));
+      ed.pointerMove(P(12, 8));
+      ed.pointerUp(P(-2, -1, { alt: true }));
+      const expected = new Uint32Array(117);
+      for (let y = 0; y <= 5; y++) for (let x = 0; x <= 8; x++) {
+        for (const [px, py] of ed.mirrored(x, y)) expected[py * 13 + px] = red;
+      }
+      expect(cel().data).toEqual(expected);
+      ed.undo();
+      expect(cel().isEmpty()).toBe(true);
+      ed.redo();
+      expect(cel().data).toEqual(expected);
+    },
+  );
 
   it("moves a floating paste to the Select release position", () => {
     const { ed, cel } = setup(8, 2);

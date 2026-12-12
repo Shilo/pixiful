@@ -4,7 +4,19 @@ import { rafDrag } from "./_hd.mjs";
 export async function setup(params, ctx) {
   usePointer(params);
   const { lib, core } = await loadLib(libUrl(import.meta.url, params));
+  // Diagnostic only. Isolate rasterization of the selection overlay from
+  // submission of the underlying artwork. Never qualify a hidden outline.
+  const ink = new URL(import.meta.url).searchParams.get("ink");
+  if (ink === "software") {
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, options) {
+      if (kind === "2d" && options?.alpha === true) return get.call(this, kind, { ...options, willReadFrequently: true });
+      return get.apply(this, arguments);
+    };
+    ctx.state.restoreContext = () => { HTMLCanvasElement.prototype.getContext = get; };
+  }
   const el = await mountEditor(lib, ctx.root, { renderer: rendererQuery(import.meta.url) });
+  if (ink === "none") workspace(el).viewport.vector.hideSelection = true;
   const width = Number(params.width ?? 2000);
   const height = Number(params.height ?? 477);
   const block = Number(params.block ?? 0);
@@ -53,6 +65,9 @@ export async function setup(params, ctx) {
   Object.assign(ctx.state, { el, release: Number(params.release ?? 0), trace: Number(params.trace), landmark, canvas: stage(el), width, height, block, selection, samples: Number(params.samples ?? 8), metric: params.metric ?? "dispatch" });
   await settle();
   await untilPresented(el);
+  if (ink === "software" && !stage(el).getContext("2d").getContextAttributes().willReadFrequently) throw new Error("Missing software hint");
+  if (Number(params.verify)) ctx.state.before = cel.data.slice();
+  ctx.state.placement = Number(params.placement);
   if (ctx.state.trace) installTrace(ctx.state, core);
   if (params.uploads) {
     const backend = workspace(el).viewport.life.backend;
@@ -93,6 +108,7 @@ export async function run(n, ctx) {
     const cel = ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId);
     const sentinel = s.block ? cel.get(corner, corner) : 0;
     const destination = cel.get(offsetX, offsetY);
+    const started = performance.now();
     const drag = await rafDrag(s, {
       moves: 12,
       path: (step) => s.block
@@ -116,11 +132,22 @@ export async function run(n, ctx) {
     if (!ed.placeFloating()) throw new Error("Move preview did not place");
     if (s.trace) performance.mark("move:placed");
     out.metrics.commit.push(performance.now() - start);
+    if (s.placement) {
+      await untilPresented(s.el);
+      const end = performance.now();
+      (out.metrics.placeFrame ??= []).push(end - start);
+      (out.metrics.gesture ??= []).push(end - started);
+    }
     if (cel.get(0, 0) !== 0 || cel.get(offsetX, offsetY) !== 0xff000000) throw new Error("Move placed the wrong pixels");
     if (s.block && (cel.get(corner, corner) || cel.get(offsetX + corner, offsetY + corner) !== sentinel)) {
       throw new Error("Move clipped the small selection");
     }
+    if (s.before) {
+      const hash = await crypto.subtle.digest("SHA-256", cel.data);
+      (out.metrics.sha256 ??= []).push(Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join(""));
+    }
     ed.undo();
+    if (s.before && s.before.some((word, i) => cel.data[i] !== word)) throw new Error("Move undo changed native pixels");
     if (cel.get(0, 0) !== 0xff000000 || cel.get(offsetX, offsetY) !== destination ||
         (s.block && cel.get(corner, corner) !== sentinel)) throw new Error("Move undo did not restore the cel");
     ed.deselect();
@@ -208,6 +235,7 @@ function installTrace(s, core) {
 }
 
 export async function teardown(ctx) {
+  ctx.state.restoreContext?.();
   ctx.state.el?.remove();
   await nextTask();
 }

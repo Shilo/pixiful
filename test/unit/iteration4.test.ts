@@ -79,6 +79,32 @@ describe("iteration 4 regressions", () => {
     expect(back.layers[0]!.alphaLocked).toBe(true);
   });
 
+  it("resolves transparency lock per sample and mirrors a filled shape across both axes", () => {
+    const { ed, cel } = setup(9, 9);
+    const blue = rgba(0, 0, 255);
+    const pixels = cel().data;
+    for (let i = 0; i < pixels.length; i++) if (i % 2 === 0) pixels[i] = blue;
+    const original = pixels.slice();
+    ed.doc.updateLayer(ed.activeLayerId, { alphaLocked: true });
+    ed.updateSettings({ mirrorX: true, mirrorY: true, shapeKind: "rect", shapeFilled: true });
+    ed.setTool("shape");
+    ed.pointerDown(P(1, 1));
+    ed.pointerMove(P(4, 3));
+    ed.pointerUp(P(4, 3));
+    for (let y = 0; y < 9; y++) for (let x = 0; x < 9; x++) {
+      const i = y * 9 + x;
+      const hit = x >= 1 && x <= 7 && y >= 1 && y <= 7 && y !== 4;
+      expect(cel().data[i]).toBe(hit && original[i] ? red : original[i]);
+    }
+    ed.undo();
+    expect(cel().data).toEqual(original);
+    ed.setTool("eraser");
+    ed.updateSettings({ eraserSize: 3 });
+    ed.pointerDown(P(2, 2));
+    ed.pointerUp();
+    for (const y of [2, 6]) for (const x of [2, 6]) expect(cel().get(x, y)).toBe(0);
+  });
+
   it("a committed snapshot leaves out an edit still in progress", () => {
     const { ed } = setup(8, 8);
     ed.updateSettings({ pixelPerfect: false });
