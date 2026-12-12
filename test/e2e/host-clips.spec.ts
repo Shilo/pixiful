@@ -76,6 +76,28 @@ test.describe("scoped clips", () => {
     expect(errors).toEqual([]);
   });
 
+  test("long clips label repeats by first position and update the current tile after a wrap", async ({ page }) => {
+    const { errors } = await open(page);
+    await page.evaluate(() => {
+      const w = window as unknown as W & { c: { setClips(c: unknown): void; setActiveClip(k: string, o: number): void } };
+      const occurrences = Array.from({ length: 65 }, (_, i) => ({
+        frameId: i % 2 ? w.F.b : w.F.d, label: i === 64 ? "End" : undefined,
+      }));
+      w.c.setClips([{ key: "loop", name: "Loop", occurrences }]);
+      w.c.setActiveClip("loop", 64);
+    });
+    const tiles = ed(page).locator(".frame-list .frame");
+    await expect(tiles).toHaveCount(65);
+    await expect(tiles.last()).toHaveAttribute("aria-label", "Loop, 65 of 65 (End): frame 4, the same frame as 1");
+    await expect(tiles.nth(63)).toHaveAttribute("aria-label", "Loop, 64 of 65: frame 2, the same frame as 2");
+    await tiles.last().focus();
+    await page.keyboard.press(".");
+    await expect(tiles.first()).toBeFocused();
+    await expect(tiles.first()).toHaveAttribute("aria-selected", "true");
+    await expect(tiles.first()).toHaveAttribute("aria-label", "Loop, 1 of 65: frame 4");
+    expect(errors).toEqual([]);
+  });
+
   test("stepping with , and . stays in the clip and wraps; the Standing frame and other clips are never reached", async ({ page }) => {
     await open(page);
     await ed(page).locator(".stage canvas").focus();

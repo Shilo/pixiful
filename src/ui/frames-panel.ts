@@ -36,14 +36,27 @@ export function renderFrames(ws: Workspace): void {
   // has a tile per position, and each tile edits that source frame. With clips but none active, none.
   const clipped = ed.clips !== null;
   const clip = ed.activeClip;
+  // Long host clips can repeat thousands of positions. Resolve both numbers in
+  // the accessible name once per frame, using the current order on every render.
+  const positions = clip?.occurrences ?? [];
+  const numbers = positions.length >= 64 && doc.frames.length <= positions.length * 4
+    ? new Map<string, { frame: number; first: number }>()
+    : null;
+  if (numbers) {
+    doc.frames.forEach(({ id }, i) => {
+      if (!numbers.has(id)) numbers.set(id, { frame: i + 1, first: -1 });
+    });
+  }
   const tiles: FrameTile[] = clipped
-    ? (clip?.occurrences ?? []).flatMap((o, i, all): FrameTile[] => {
-        if (!doc.frame(o.frameId)) return [];
-        const first = all.findIndex((x) => x.frameId === o.frameId);
+    ? positions.flatMap((o, i, all): FrameTile[] => {
+        const entry = numbers?.get(o.frameId);
+        if (numbers ? !entry : !doc.frame(o.frameId)) return [];
+        if (entry && entry.first < 0) entry.first = i;
+        const first = entry?.first ?? all.findIndex((x) => x.frameId === o.frameId);
         const label = o.label ?? String(i + 1);
         // One sentence for each form, so another language orders its parts its own way.
         const name = ws.t(o.label ? (first < i ? "frames.clipTileLabeledRepeat" : "frames.clipTileLabeled") : first < i ? "frames.clipTileRepeat" : "frames.clipTile", {
-          clip: clip!.name, position: i + 1, total: all.length, label: o.label, frame: doc.frameIndex(o.frameId) + 1, first: first + 1,
+          clip: clip!.name, position: i + 1, total: all.length, label: o.label, frame: entry?.frame ?? doc.frameIndex(o.frameId) + 1, first: first + 1,
         });
         return [{ id: o.frameId, occ: i, label, name, repeat: first < i }];
       })
