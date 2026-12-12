@@ -23,6 +23,8 @@ export async function setup(params, ctx) {
   ctx.state.size = Number(params.size ?? 4);
   ctx.state.metric = params.metric;
   ctx.state.probeCalls = Number(params.probeCalls);
+  ctx.state.probeRelease = Number(params.probeRelease);
+  ctx.state.releaseFrame = Number(params.releaseFrame);
   ctx.state.prepareMove = prepareMove(Number(params.samples ?? 1));
   if (Number(params.verify)) {
     const ed = workspace(ctx.state.el).editor;
@@ -73,10 +75,34 @@ export async function run(n, ctx) {
     const edits = ed.doc.history.size;
     // A sweep across the middle of the artwork with a wave, 1/160 of the width per move.
     const snapshot = s.shared ? ed.doc._sharedSnapshot({ committed: true }) : null;
+    const painted = s.erase ? 0 : ed.primary;
+    const checkCommit = () => {
+      if (ed.doc.history.size !== edits + 1 || check.some(([x, y]) => read(x, y) !== painted)) {
+        throw new Error("HD stroke missed a landmark");
+      }
+    };
+    const afterRelease = s.releaseFrame ? (ms) => {
+      checkCommit();
+      (out.metrics.releaseFrame ??= []).push(ms);
+    } : undefined;
     let r, restore;
+    // Split history work from input routing. Only instrument this drag's edit.
+    const afterDown = s.probeRelease ? () => {
+      const edit = ed.edit;
+      if (!edit || Object.hasOwn(edit, "commit")) throw new Error("Unexpected edit during pointer down");
+      const commit = edit.commit;
+      edit.commit = function () {
+        const t = performance.now();
+        const changed = commit.call(this);
+        (out.metrics.commit ??= []).push(performance.now() - t);
+        if (!changed) throw new Error("Stroke did not commit");
+        (out.metrics.undoBytes ??= []).push(ed.doc.history.retainedBytes);
+        return changed;
+      };
+    } : undefined;
     try {
       if (s.probeCalls) restore = probeCalls(ed, out.metrics);
-      r = await rafDrag(s, { moves: s.moves, path, prepareMove: s.prepareMove });
+      r = await rafDrag(s, { moves: s.moves, path, prepareMove: s.prepareMove, afterDown, afterRelease });
     } finally {
       restore?.();
       snapshot?._releaseShared();
@@ -87,12 +113,13 @@ export async function run(n, ctx) {
     for (const key of ["interval", "work", "writes"]) out.metrics[key].push(...r.metrics[key]);
     out.metrics.down.push(r.metrics.down);
     out.metrics.up.push(r.metrics.up);
+    if (s.probeRelease) {
+      if (out.metrics.commit?.length !== k + 1) throw new Error("Missing release timing");
+      (out.metrics.routing ??= []).push(r.metrics.up - out.metrics.commit[k]);
+    }
     out.metrics.renderer = r.metrics.renderer;
     if (r.metrics.profile) (out.metrics.profile ??= []).push(r.metrics.profile);
-    const painted = s.erase ? 0 : ed.primary;
-    if (ed.doc.history.size !== edits + 1 || check.some(([x, y]) => read(x, y) !== painted)) {
-      throw new Error("HD stroke missed a landmark");
-    }
+    checkCommit();
     if (s.before) {
       const hash = await crypto.subtle.digest("SHA-256", ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId).data);
       (out.metrics.sha256 ??= []).push(Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join(""));

@@ -202,7 +202,7 @@ const frames = (p) =>
   p.page.evaluate(() => {
     const d = window.__frames.dts.splice(0).sort((a, b) => a - b);
     const q = (f) => (d.length ? +d[Math.min(d.length - 1, Math.floor(f * d.length))].toFixed(1) : null);
-    return { n: d.length, p50: q(0.5), p95: q(0.95), p99: q(0.99), max: d.length ? +d[d.length - 1].toFixed(1) : null, over50: d.filter((x) => x > 50).length };
+    return { n: d.length, p50: q(0.5), p95: q(0.95), p99: q(0.99), max: d.length ? +d[d.length - 1].toFixed(1) : null, over25: d.filter((x) => x > 25).length, over50: d.filter((x) => x > 50).length };
   });
 const heap = async (p) => {
   const { metrics } = await p.cdp.send("Performance.getMetrics");
@@ -383,7 +383,11 @@ async function phaseSustained() {
     out.mounted = await mount(p, { hd: { res: 2160, layers: 8 } });
     const r = await stageRect(p);
     await frames(p);
-    out.start = { heapMiB: await heap(p), chrome: chromeMemory(), thermal: thermal() };
+    const checkpoint = () => p.page.evaluate(() => {
+      const { history } = window.__els[0].ws.editor.doc;
+      return { revision: history.revision, entries: history.size, undoBytes: history.retainedBytes };
+    });
+    out.start = { heapMiB: await heap(p), history: await checkpoint(), chrome: chromeMemory(), thermal: thermal() };
     log("sustained start", JSON.stringify(out.start));
     const end = Date.now() + Number(opt.minutes) * 60_000;
     let strokes = 0;
@@ -395,16 +399,18 @@ async function phaseSustained() {
       if (Date.now() >= nextSample) {
         nextSample += 30_000;
         const w = { t: Math.round((Date.now() - (end - Number(opt.minutes) * 60_000)) / 1000), strokes, frames: await frames(p), heapMiB: await heap(p), renderer: (await renderers(p))[0], lost: (await ctxEvents(p)).lost };
+        w.history = await checkpoint();
         if (out.windows.length % 2 === 1) Object.assign(w, { chrome: chromeMemory(), thermal: thermal() });
         out.windows.push(w);
         log("sustained", JSON.stringify(w));
       }
     }
-    out.end = { heapMiB: await heap(p), chrome: chromeMemory(), thermal: thermal(), strokes };
+    out.end = { heapMiB: await heap(p), history: await checkpoint(), chrome: chromeMemory(), thermal: thermal(), strokes };
     out.ctx = await ctxEvents(p);
     out.errors = p.errors.slice(0, 10);
     results.phases.sustained = out;
     log("sustained end", JSON.stringify(out.end));
+    if (out.end.history.revision === out.start.history.revision) throw new Error("No stroke committed");
   } finally {
     await closePage(p);
   }

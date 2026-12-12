@@ -88,6 +88,12 @@ function bundle(file) {
 // Include resolved call edges separately. A property name alone cannot distinguish
 // a DOM method from an editor method, and a signature can point to an interface.
 const callers = new Map();
+const platform = new Map();
+const unresolved = [];
+function addSite(index, key, site) {
+  if (!index.has(key)) index.set(key, []);
+  index.get(key).push(site);
+}
 // Optional TypeScript 6 path. The project uses TypeScript 7, without the old compiler API.
 if (process.argv[3]) {
   const ts = createRequire(import.meta.url)(resolve(process.argv[3]));
@@ -99,16 +105,25 @@ if (process.argv[3]) {
     const src = program.getSourceFile(file);
     function visit(node) {
       if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+        const site = file + ":" + (src.getLineAndCharacterOfPosition(node.getStart()).line + 1);
         const declaration = checker.getResolvedSignature(node)?.declaration;
         if (declaration) {
           const target = declaration.getSourceFile();
           const path = slash(relative(".", target.fileName));
           if (entries.has(path)) {
             const key = path + ":" + (target.getLineAndCharacterOfPosition(declaration.getStart()).line + 1);
-            if (!callers.has(key)) callers.set(key, []);
-            callers.get(key).push(file + ":" + (src.getLineAndCharacterOfPosition(node.getStart()).line + 1));
+            addSite(callers, key, site);
+          } else {
+            // Include the declaring interface. Array.find and a host's find method
+            // have very different costs even though the last token is the same.
+            const group = program.isSourceFileDefaultLibrary(target)
+              ? /lib\.(dom|webworker)/.test(path) ? "browser" : "JS"
+              : "external";
+            const owner = declaration.parent?.name?.getText(target);
+            const member = declaration.name?.getText(target) ?? (ts.isNewExpression(node) ? "new" : "call");
+            addSite(platform, [group, owner, member].filter(Boolean).join("."), site);
           }
-        }
+        } else unresolved.push(site);
       }
       ts.forEachChild(node, visit);
     }
@@ -175,6 +190,8 @@ writeFileSync(
       graph,
       unmapped: [...unmapped],
       signatureCallers: Object.fromEntries(callers),
+      platformCallers: Object.fromEntries(platform),
+      unresolvedCalls: unresolved,
       possibleCallers: Object.fromEntries([...references].map(([k, v]) => [k, [...v]])),
     },
     null,

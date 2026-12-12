@@ -90,7 +90,7 @@ export function defineHdVariant(moduleUrl, spec) {
  *   work      from the callback start to a task after the frame: rAF callbacks
  *             (incl. the canvas draw of the previous move), style, layout, paint record
  */
-export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove, prepareMove, afterDown, afterFirst, isolateFirst = false, release = 0 }) {
+export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove, prepareMove, afterDown, afterFirst, afterRelease, isolateFirst = false, release = 0 }) {
   const pts = Array.from({ length: moves + 1 }, (_, i) => {
     const [x, y] = path(i);
     return docToClient(s.el, x, y);
@@ -155,7 +155,11 @@ export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove, 
   const upStart = performance.now();
   pointer(s.canvas, "pointerup", releasePoint.x, releasePoint.y, 0);
   const up = performance.now() - upStart;
-  await settle(2);
+  if (afterRelease) {
+    await settle(1);
+    afterRelease(performance.now() - upStart);
+    await settle(1);
+  } else await settle(2);
   const metrics = { events: moves, interval, work, writes, down, up, firstWork, firstDrawWork, firstDrawWrites, renderer: rendererOf(s.el) };
   if (s.profiler) metrics.profile = s.profiler.snapshot();
   return { samples: move, metrics };

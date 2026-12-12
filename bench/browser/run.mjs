@@ -405,6 +405,12 @@ for (const [pi, params] of paramSets.entries()) {
           await p.page.evaluate((u) => window.__bench.load(u), v.url);
           if (cfg.reusePage) v.page = p;
         }
+        // A reused Android tab may have been hidden since the previous variant.
+        // Activate it before calibration or setup, outside the timed trajectory.
+        if (opt.cdp && cfg.reusePage) {
+          await p.page.bringToFront();
+          await p.page.waitForFunction(() => !document.hidden, undefined, { timeout: 5000 });
+        }
         if (calibration === null) calibration = await p.page.evaluate(() => window.__bench.calibrate());
         if (cfg.unthrottledSetup) await setThrottle(p.cdp, 1);
         const { setupMs } = await p.page.evaluate(([params, r]) => window.__bench.setup(params, r), [params, r]);

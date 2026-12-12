@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs";
 import { compare, holm, median, quantile } from "./stats.mjs";
 import assert from "node:assert/strict";
 const fmt = (x) => Number(x.toFixed(3));
-for (const file of process.argv.slice(2)) {
+const files = process.argv.slice(2);
+const dispatchOnly = files[0] === "--dispatch";
+if (dispatchOnly) files.shift();
+for (const file of files) {
   const { runs, diagnostics } = JSON.parse(readFileSync(file));
   assert(!diagnostics, "Profiler data is diagnostic only");
   for (const { params, variants } of runs) {
@@ -24,6 +27,30 @@ for (const file of process.argv.slice(2)) {
     }
     if (verify) assert.equal(digest.size, 1, "Artwork must match in every arm and round");
     console.log(file, JSON.stringify(params), ...digest);
+    if (dispatchOnly) {
+      // Pair each stroke's down and up with its own move samples before computing quantiles.
+      // Keep this whole-stroke comparison separate from the individual phase tests.
+      assert(params.moves > 0 && params.metric !== "down" && !Number(params.probeRelease) && !Number(params.probeCalls));
+      const groups = variants.map((v) => {
+        assert(v.url.split("?")[0].endsWith("/ui/hd-stroke.mjs"));
+        const downs = metric(v, "down"), ups = metric(v, "up");
+        return v.rounds.map((moves, i) => {
+          assert(downs[i].length && downs[i].length === ups[i].length && moves.length === params.moves * downs[i].length);
+          return downs[i].map((down, j) => {
+            const start = j * params.moves;
+            return down + ups[i][j] + moves.slice(start, start + Number(params.moves)).reduce((a, b) => a + b, 0);
+          });
+        });
+      });
+      for (const [i, group] of groups.entries()) {
+        const times = group.flat();
+        assert(times.every(Number.isFinite));
+        const ratio = i && compare(groups[0], group).medianRatio;
+        console.log(variants[i].label, fmt(median(times)), fmt(quantile(times, .95)),
+          ratio ? [ratio.estimate, ratio.lo, ratio.hi].map(fmt).join("/") : "baseline");
+      }
+      continue;
+    }
     if (Number(params.probeCalls)) {
       for (const key of ["layerCalls", "mirrorLists"]) {
         const counts = variants.map((v) => metric(v, key).flat());
@@ -35,13 +62,13 @@ for (const file of process.argv.slice(2)) {
     const keys =
       params.op === "tour"
         ? ["first", "backend", "stroke", "overlay", "pan", "zoom"]
-        : ["call", "frameTask", "work", "down", "up", "maxGapMs", "writes"];
+        : ["call", "render", "frameTask", "work", "down", "up", "releaseFrame", "commit", "routing", "maxGapMs", "writes"];
     const results = [];
     for (const k of keys) {
       const groups = variants.map((v) => metric(v, k));
       if (!groups[0].flat().length) continue;
       const times = groups.map((xs) => [median(xs.flat()), quantile(xs.flat(), 0.95)].map(fmt));
-      const gap = variants.map((v) => metric(v, params.op === "tour" ? k + "Gap" : "interval").flat());
+      const gap = k === "frameTask" || k === "releaseFrame" ? groups.map((xs) => xs.flat()) : variants.map((v) => metric(v, params.op === "tour" ? k + "Gap" : "interval").flat());
       const misses = gap.map((xs) => [xs.filter((x) => x > 25).length, xs.filter((x) => x > 50).length, xs.length]);
       const pairs = groups.slice(1).map((g) => compare(groups[0], g));
       results.push({ k, times, misses, pairs });
@@ -52,7 +79,8 @@ for (const file of process.argv.slice(2)) {
         k,
         times.map((t) => t.join("/")).join(" "),
         ...pairs.map((p) =>
-          [p.medianRatio.estimate, p.medianRatio.lo, p.medianRatio.hi, ps.shift()].map(fmt).join("/"),
+          [p.medianRatio.estimate, p.medianRatio.lo, p.medianRatio.hi, ps.shift()].map(fmt).join("/") +
+          " p95=" + [p.p95Ratio.estimate, p.p95Ratio.lo, p.p95Ratio.hi].map(fmt).join("/"),
         ),
         misses[0][2] ? misses.map((m) => m.join("/")).join(" ") : "",
       );

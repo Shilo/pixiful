@@ -1,8 +1,20 @@
-import { key, nextTask, stage, untilPresented } from "./_editor.mjs";
+import { installProfiler, key, nextTask, stage, untilPresented, workspace } from "./_editor.mjs";
 import * as clip from "./host-play-sequence.mjs";
 
 // Exercise a repeated clip through keyboard stepping or a public setClips replacement.
 export async function setup(params, ctx) {
+  // Isolate the context hint on filmstrip canvases only, leaving the stage alone.
+  const software = new URL(import.meta.url).searchParams.get("software");
+  if (software !== null) {
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, options) {
+      if (kind === "2d" && this.dataset.frame && software === "1") {
+        return get.call(this, kind, { ...options, willReadFrequently: true });
+      }
+      return get.call(this, kind, options);
+    };
+    ctx.state.restoreContext = () => { HTMLCanvasElement.prototype.getContext = get; };
+  }
   if (Number(params.probe)) {
     const put = CanvasRenderingContext2D.prototype.putImageData;
     ctx.state.writes = 0;
@@ -19,8 +31,20 @@ export async function setup(params, ctx) {
   const s = ctx.state;
   s.canvas = stage(s.el);
   await untilPresented(s.el);
+  if (Number(params.settled)) {
+    // Separate steady navigation from the asynchronous thumbnail batch.
+    const ws = workspace(s.el);
+    const deadline = performance.now() + 10000;
+    while (ws.thumbsQueued || ws.staleFrameThumbs.all || ws.staleFrameThumbs.ids.size) {
+      if (performance.now() > deadline) throw new Error("Frame thumbnails did not settle");
+      await new Promise(requestAnimationFrame);
+    }
+    await new Promise(requestAnimationFrame);
+    await nextTask();
+  }
   s.tiles = [...s.el.shadowRoot.querySelectorAll(".frame[data-occ]")];
   if (s.tiles.length !== s.length) throw new Error("Missing filmstrip positions");
+  if (Number(params.profile)) s.profiler = installProfiler(s.el, ["render"]);
   if (Number(params.replace)) {
     s.controller = await s.el.getController();
     s.occurrences = s.editor.activeClip.occurrences.map((o, i, all) => ({
@@ -38,13 +62,16 @@ export async function setup(params, ctx) {
 }
 
 export async function run(n, ctx) {
-  const { el, tiles, canvas, editor, controller, occurrences } = ctx.state;
+  const { el, tiles, canvas, editor, controller, occurrences, profiler } = ctx.state;
   const samples = [],
     call = [],
+    render = [],
     frameTask = [];
   for (let i = 0; i < n; i++) {
     const next = controller ? editor.activeOccurrence : (editor.activeOccurrence + 1) % tiles.length;
     const name = editor.activeClip.name === "Loop" ? "Walk" : "Loop";
+    profiler?.reset();
+    profiler?.begin("script");
     const start = performance.now();
     if (controller) {
       controller.setClips([{ key: "loop", name, occurrences }]);
@@ -52,6 +79,12 @@ export async function run(n, ctx) {
     } else key(canvas, ".");
     await nextTask();
     samples.push(performance.now() - start);
+    if (profiler) {
+      profiler.end();
+      const timing = profiler.snapshot().script.render;
+      if (!timing?.calls) throw new Error("Expected a queued workspace render");
+      render.push(timing.inclMs);
+    }
     await untilPresented(el);
     frameTask.push(performance.now() - start);
     const selected = el.shadowRoot.querySelectorAll('.frame[aria-selected="true"]');
@@ -82,10 +115,11 @@ export async function run(n, ctx) {
       if (String(rgba) !== String(expected)) throw new Error("Wrong thumbnail at " + i);
     }
   }
-  return { samples, metrics: { frameTask, call, writes: ctx.state.writes ?? 0 } };
+  return { samples, metrics: { frameTask, call, render, writes: ctx.state.writes ?? 0 } };
 }
 
 export async function teardown(ctx) {
+  ctx.state.restoreContext?.();
   ctx.state.restore?.();
   await clip.teardown(ctx);
 }
