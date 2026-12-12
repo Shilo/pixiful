@@ -69,13 +69,13 @@ for (const file of files) {
     const keys =
       params.op === "tour"
         ? ["first", "backend", "stroke", "overlay", "pan", "zoom"]
-        : ["call", "render", "frameTask", "work", "down", "up", "releaseFrame", "lastMoveFrame", "commit", "routing", "maxGapMs", "writes"];
+        : ["call", "render", "frameTask", "work", "down", "up", "releaseFrame", "lastMoveFrame", "commit", "placeFrame", "gesture", "routing", "maxGapMs", "writes"];
     const results = [];
     for (const k of keys) {
       const groups = variants.map((v) => metric(v, k));
       if (!groups[0].flat().length) continue;
       const times = groups.map((xs) => [median(xs.flat()), quantile(xs.flat(), 0.95)].map(fmt));
-      const gap = ["frameTask", "releaseFrame", "lastMoveFrame"].includes(k)
+      const gap = ["frameTask", "releaseFrame", "lastMoveFrame", "placeFrame", "gesture"].includes(k)
         ? groups.map((xs) => xs.flat())
         : variants.map((v) => metric(v, params.op === "tour" ? k + "Gap" : "interval").flat());
       const misses = gap.map((xs) => [xs.filter((x) => x > 25).length, xs.filter((x) => x > 50).length, xs.length]);

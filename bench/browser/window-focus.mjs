@@ -48,7 +48,18 @@ async function pageFocus(page) {
   await page.evaluate(() => {
     const observer = new AbortController();
     const lose = () => observer.abort();
-    window.addEventListener("blur", lose, { signal: observer.signal });
+    // Focusing the editor inside the app iframe blurs its parent window.
+    // Still reject focus leaving the tab while the child owns keyboard input.
+    function checkBlur() {
+      queueMicrotask(() => {
+        if (!document.hasFocus()) return lose();
+        const child = document.activeElement;
+        if (child instanceof HTMLIFrameElement && child.contentDocument) {
+          child.contentWindow.addEventListener("blur", checkBlur, { signal: observer.signal });
+        }
+      });
+    }
+    window.addEventListener("blur", checkBlur, { signal: observer.signal });
     document.addEventListener("visibilitychange", lose, { signal: observer.signal });
     window.checkBenchFocus = () => {
       const focused = !document.hidden && document.hasFocus() && !observer.signal.aborted;

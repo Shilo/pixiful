@@ -80,7 +80,7 @@ for (const [name, size, budget] of results) {
   console.log(`${ok ? "ok  " : strict ? "FAIL" : "OVER"} ${name}: ${kib(size)} (${size} B) of ${kib(budget)} target${ok ? "" : ` (+${kib(size - budget)})`}`);
 }
 // Every chunk the editor chunk imports is requested together with it (src/element.ts, loadEditorChunk),
-// so a cold mount does not wait for the editor chunk to arrive before asking for core.js.
+// so a cold mount does not wait for the editor chunk before requesting its shared engine.
 const requestedWithEditor = new Set([...loader, ...dynamicImports(join(dist, "index.js"))]);
 const late = staticImports(mount).filter((f) => !requestedWithEditor.has(f));
 if (late.length) {

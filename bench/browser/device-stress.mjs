@@ -5,6 +5,7 @@
 //   adb reverse tcp:9102 tcp:9102
 //   node bench/browser/device-stress.mjs --cdp http://localhost:9124 --port 9102 [--lib <url>] [--minutes 10]
 //     [--phases contexts,editors,rapid,background,sustained] [--serial <adb serial>]
+//   node bench/browser/device-stress.mjs --desktop --phases sustained --lib /dist/index.js
 // Every page is a new tab of our own, closed at the end. Strokes, pinches and pans are real touch
 // input (CDP Input.dispatchTouchEvent through the browser's input pipeline). Phone-side samples come
 // from adb: per-process PSS of Chrome's processes (dumpsys meminfo) and the thermal status.
@@ -14,10 +15,12 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { extname, join, normalize, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { windowFocus } from "./window-focus.mjs";
 
 const repo = resolve(import.meta.dirname, "../..");
 const { values: opt } = parseArgs({
   options: {
+    desktop: { type: "boolean" },
     cdp: { type: "string", default: "http://localhost:9124" },
     port: { type: "string", default: "9102" },
     lib: { type: "string", default: "/bench/browser/builds/r3-device/index.js" },
@@ -29,6 +32,10 @@ const { values: opt } = parseArgs({
   },
 });
 const phases = opt.phases.split(",");
+if (opt.desktop && opt.phases !== "sustained") throw new Error("Desktop requires --phases sustained");
+if (phases.includes("sustained") && !(Number.isFinite(+opt.minutes) && +opt.minutes > 0)) {
+  throw new Error("Use a positive duration for --minutes");
+}
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 // ---------------------------------------------------------------- phone side (adb)
@@ -41,6 +48,7 @@ const adb = (...args) => {
 };
 /** Per Chrome process (browser, privileged = GPU, sandboxed = renderers): total PSS and graphics memory in MiB. */
 function chromeMemory() {
+  if (opt.desktop) return undefined;
   const procs = {};
   for (const line of adb("shell", "ps -A -o PID,NAME | grep com.android.chrome").trim().split(/\r?\n/)) {
     const [pid, name] = line.trim().split(/\s+/);
@@ -54,6 +62,7 @@ function chromeMemory() {
 }
 /** Android thermal status (0 none ... 6 shutdown) and the skin and CPU temperatures it reports. */
 function thermal() {
+  if (opt.desktop) return undefined;
   const out = adb("shell", "dumpsys thermalservice | head -40");
   const status = Number(out.match(/Thermal Status: (\d)/)?.[1] ?? NaN);
   const temps = {};
@@ -64,6 +73,7 @@ function thermal() {
 // ---------------------------------------------------------------- static server (as run.mjs)
 const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".map": "application/json" };
 const server = createServer(async (req, res) => {
+  if (req.url === "/favicon.ico") return res.writeHead(204).end();
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
   res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
   res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
@@ -81,8 +91,10 @@ const base = `http://127.0.0.1:${opt.port}`;
 
 // ---------------------------------------------------------------- page helpers
 const { chromium } = await import("@playwright/test");
-const browser = await chromium.connectOverCDP(opt.cdp);
-const context = browser.contexts()[0];
+const local = opt.desktop && await chromium.launchServer({ headless: false });
+const browser = local ? await chromium.connect(local.wsEndpoint()) : await chromium.connectOverCDP(opt.cdp);
+const context = local ? await browser.newContext({ hasTouch: true, viewport: { width: 1440, height: 900 } }) : browser.contexts()[0];
+const monitor = phases.includes("sustained") && windowFocus(!local);
 const opened = new Set();
 
 // Before any page script: count GPU contexts and record their losses and restores.
@@ -117,7 +129,8 @@ async function openPage() {
   opened.add(page);
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && errors.push(`${m.type()}: ${m.text()}`));
+  page.on("console", (m) => (m.type() === "error" || m.type() === "warning") &&
+    errors.push(`${m.type()}: ${m.text()} (${m.location().url})`));
   page.on("crash", () => errors.push("PAGE CRASH"));
   await page.addInitScript(INIT);
   await page.goto(`${base}/bench/browser/page/index.html`);
@@ -380,6 +393,7 @@ async function phaseSustained() {
   const p = await openPage();
   const out = { windows: [] };
   try {
+    const check = await monitor.begin(p.page);
     out.mounted = await mount(p, { hd: { res: 2160, layers: 8 } });
     const r = await stageRect(p);
     await frames(p);
@@ -409,6 +423,7 @@ async function phaseSustained() {
     out.ctx = await ctxEvents(p);
     out.errors = p.errors.slice(0, 10);
     results.phases.sustained = out;
+    out.foreground = await check();
     log("sustained end", JSON.stringify(out.end));
     if (out.end.history.revision === out.start.history.revision) throw new Error("No stroke committed");
   } finally {
@@ -428,8 +443,15 @@ try {
     }
   }
 } finally {
+  if (monitor) monitor.close();
   for (const pg of opened) await pg.close().catch(() => {});
-  await browser.close(); // connected over CDP: disconnects only
+  await browser.close().catch(() => {}); // connected over CDP: disconnects only
+  if (local) {
+    await local.close().catch(() => {});
+    if (process.platform === "win32" && local.process().exitCode == null) {
+      try { execFileSync("taskkill", ["/PID", String(local.process().pid), "/T", "/F"]); } catch {}
+    }
+  }
   server.close();
   await mkdir(resolve(opt.out), { recursive: true });
   const file = join(resolve(opt.out), `stress-${results.date.replace(/[:T]/g, "-").replace(/\..*$/, "")}.json`);

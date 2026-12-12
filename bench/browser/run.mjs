@@ -301,6 +301,7 @@ const CDP_KEYS = ["LayoutCount", "RecalcStyleCount", "LayoutDuration", "RecalcSt
 
 async function openPage(context, base) {
   const page = await context.newPage();
+  if (scenario.initScript) await page.addInitScript(scenario.initScript);
   let cdp = null;
   if (opt.browser === "chromium") {
     cdp = await context.newCDPSession(page);
