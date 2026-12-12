@@ -1399,3 +1399,7 @@ The Firefox 4K GIF regression is gone. WebKit's median is unchanged and only its
 ## Desktop follow-up from `01a143f7`
 
 On the Windows development workstation, 32 px brush dispatch fell from 3.99 to 1.44 ms median. Pointer-down on a new 4K cel fell from 22.91 to 0.677 ms in the 16-round repeat. Native host cel reads, long-clip sequence construction, sparse Wand selection, and fitting block-scaled AI attachments also improved. The desktop report gives workload boundaries, p95, interleaved controls, discarded prototypes, and verification. [Desktop performance review](23-desktop-performance.md)
+
+## Windows and physical Pixel follow-up from `aab63144`
+
+On 1024² solid artwork, median Wand handling fell from 13.61 to 7.22 ms on Windows in the final repeat and from 13.99 to 5.06 ms in the intermediate Pixel comparison. The hardware crossover found no steady stroke advantage for WebGPU and a longer wait for the requested backend on both devices. Keep WebGL 2 as the first accelerated choice. [Windows and Pixel performance review](24-windows-pixel-performance.md) covers the drawing, selection, thumbnail and host changes, capture boundaries, frame gaps, build IDs and outstanding phone checks.
