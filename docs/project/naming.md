@@ -266,7 +266,7 @@ These came from the first, metaphor-led round and were not ranked.
 
 **Updated 12 December 2026.** Keep the original tagline. The README, GitHub About and npm use the full description. The app metadata and web manifest use shorter versions for artists.
 
-> **Full of pixels, not tools.** A high-performance pixel art editor for the browser. Draw and animate with just the controls you need. Embed it in any web app as a web component.
+> **Full of pixels, not tools.** A high-performance, minimalistic pixel art editor for the browser. Draw and animate with just the controls you need. Embed it in any web app as a web component.
 
 ### Why this wording
 
@@ -283,7 +283,7 @@ Sources:
 
 What each part does:
 - **Catchphrase:** carries the feeling and plays on the name. It replaces a dense, tool-heavy editor with a canvas.
-- **High-performance pixel art editor** names the category and highlights responsive editing. Tie speed claims to [measured workflows](../research/stack-refactor/26-historical-comparison.md) and name the comparison build.
+- **High-performance, minimalistic pixel art editor** names the category and highlights responsive editing. Tie speed claims to [measured workflows](../research/stack-refactor/26-historical-comparison.md) and name the comparison build.
 - **Draw and animate with just the controls you need** describes the minimal interface from the artist's perspective.
 - **Embed it in any web app as a web component** speaks to developers.
 

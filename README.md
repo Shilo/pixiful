@@ -1,6 +1,6 @@
 # Pixiful
 
-**Full of pixels, not tools.** A high-performance pixel art editor for the browser. Draw and animate with just the controls you need. Embed it in any web app as a web component.
+**Full of pixels, not tools.** A high-performance, minimalistic pixel art editor for the browser. Draw and animate with just the controls you need. Embed it in any web app as a web component.
 
 [pixiful.app](https://pixiful.app) · [Embedding guide](docs/guides/embedding.md) · [API reference](docs/architecture/public-api.md)
 

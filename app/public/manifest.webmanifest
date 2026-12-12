@@ -1,7 +1,7 @@
 {
   "name": "Pixiful",
   "short_name": "Pixiful",
-  "description": "A high-performance pixel art editor for the browser. Draw and animate with just the controls you need.",
+  "description": "A high-performance, minimalistic pixel art editor for the browser. Draw and animate with just the controls you need.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
