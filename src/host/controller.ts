@@ -1,7 +1,7 @@
 /**
  * Host controller: a narrow, supported façade over one mounted editor. Every
  * operation goes through the same document methods, policy checks and undo
- * history as the built-in UI. Loaded with the editor chunk.
+ * history as the built-in UI. Loaded when the host requests a controller.
  */
 import { PixelDocument, parseHex, DEFAULT_PALETTE, MAX_SIZE, type Color, type HistoryTransition } from "../core/index.js";
 import { EditRefusedError, MemoryBudgetError, keyed, type Keyed, type Refusal } from "../index.js";
@@ -865,12 +865,28 @@ export class HostController implements HostEditorController {
   setClips(clips: readonly Clip[] | null): void {
     this.live();
     const ed = this.host.editor;
+    const original = ed.doc;
+    const sequence = original.history.sequence;
+    const hasFrame = ed.clipFrameLookup();
+    let positions = 0;
+    const checkFrame = (key: string, i: number, id: string, alternate: boolean) => {
+      const doc = ed.doc;
+      const stable = doc === original && doc.history.sequence === sequence && !doc.mutating;
+      if (typeof id === "string" && (stable ? hasFrame(id, positions) : doc.frame(id))) return;
+      const field = alternate ? "alternateFrameId" : `frame "${id}"`;
+      throw refusedError({ code: "unknown-address", message: `Clip "${key}" position ${i + 1}: ${field} is not in the current document.` });
+    };
     let copy: readonly EditorClip[] | null = null;
     if (clips !== null) {
       if (!Array.isArray(clips)) throw refusedError(invalid("setClips() takes an array of clips or null."));
-      if (clips.length > MAX_CLIPS) throw refusedError(invalid(`At most ${MAX_CLIPS} clips.`));
+      const length = clips.length;
+      if (length > MAX_CLIPS) throw refusedError(invalid(`At most ${MAX_CLIPS} clips.`));
+      // Every clip needs at least one position. Refine the lower bound in input
+      // order so we never read a later host getter ahead of a validation error.
+      positions = length;
       const keys = new Set<string>();
-      copy = Object.freeze(clips.map((clip, ci): EditorClip => {
+      copy = Object.freeze(Array.from({ length }, (_, ci): EditorClip => {
+        const clip = clips[ci];
         const where = `Clip ${ci + 1}`;
         if (!clip || typeof clip !== "object") throw refusedError(invalid(`${where} is not an object.`));
         const { key, name, occurrences } = clip;
@@ -878,29 +894,47 @@ export class HostController implements HostEditorController {
         if (keys.has(key)) throw refusedError(invalid(`Two clips have the key "${key}".`));
         keys.add(key);
         if (typeof name !== "string" || name.length > 200) throw refusedError(invalid(`Clip "${key}" needs a name of at most 200 characters.`));
-        if (!Array.isArray(occurrences) || !occurrences.length) throw refusedError(invalid(`Clip "${key}" has no frames.`));
-        if (occurrences.length > MAX_FRAMES) throw refusedError(invalid(`Clip "${key}" has more than ${MAX_FRAMES} positions.`));
+        const count = Array.isArray(occurrences) ? occurrences.length : 0;
+        if (!count) throw refusedError(invalid(`Clip "${key}" has no frames.`));
+        if (count > MAX_FRAMES) throw refusedError(invalid(`Clip "${key}" has more than ${MAX_FRAMES} positions.`));
+        positions += count - 1;
+        const at = (i: number) => `Clip "${key}" position ${i + 1}`;
         return Object.freeze({
           key,
           name,
-          occurrences: Object.freeze(occurrences.map((o, oi) => {
-            const at = `Clip "${key}" position ${oi + 1}`;
-            if (!o || typeof o !== "object" || typeof o.frameId !== "string") throw refusedError(invalid(`${at} needs a frameId.`));
-            if (!ed.doc.frame(o.frameId)) throw refusedError({ code: "unknown-address", message: `${at}: frame "${o.frameId}" is not in the current document.` });
-            if (o.alternateFrameId !== undefined && (typeof o.alternateFrameId !== "string" || !ed.doc.frame(o.alternateFrameId))) {
-              throw refusedError({ code: "unknown-address", message: `${at}: alternateFrameId is not in the current document.` });
-            }
-            if (o.duration !== undefined && (!Number.isFinite(o.duration) || o.duration < 1 || o.duration > 65_535)) throw refusedError(invalid(`${at}: duration must be 1 to 65535 milliseconds.`));
-            if (o.label !== undefined && (typeof o.label !== "string" || o.label.length > 40)) throw refusedError(invalid(`${at}: label must be at most 40 characters.`));
+          occurrences: Object.freeze(Array.from({ length: count }, (_, oi) => {
+            const o = occurrences[oi];
+            if (!o || typeof o !== "object") throw refusedError(invalid(`${at(oi)} needs a frameId.`));
+            const { frameId } = o;
+            if (typeof frameId !== "string") throw refusedError(invalid(`${at(oi)} needs a frameId.`));
+            checkFrame(key, oi, frameId, false);
+            const { alternateFrameId } = o;
+            if (alternateFrameId !== undefined) checkFrame(key, oi, alternateFrameId, true);
+            const { duration } = o;
+            if (duration !== undefined && (!Number.isFinite(duration) || duration < 1 || duration > 65_535)) throw refusedError(invalid(`${at(oi)}: duration must be 1 to 65535 milliseconds.`));
+            const { label } = o;
+            if (label !== undefined && (typeof label !== "string" || label.length > 40)) throw refusedError(invalid(`${at(oi)}: label must be at most 40 characters.`));
             return Object.freeze({
-              frameId: o.frameId,
-              ...(o.alternateFrameId !== undefined ? { alternateFrameId: o.alternateFrameId } : {}),
-              ...(o.duration !== undefined ? { duration: Math.round(o.duration) } : {}),
-              ...(o.label !== undefined ? { label: o.label } : {}),
+              frameId,
+              ...(alternateFrameId !== undefined ? { alternateFrameId } : {}),
+              ...(duration !== undefined ? { duration: Math.round(duration) } : {}),
+              ...(label !== undefined ? { label } : {}),
             });
           })),
         });
       }));
+      this.live();
+    }
+    // Preserve fail-fast field order. Recheck frozen positions only when a later
+    // host getter could have invalidated an earlier address.
+    if (copy && (ed.doc !== original || original.history.sequence !== sequence || original.mutating)) {
+      for (const clip of copy) {
+        for (let i = 0; i < clip.occurrences.length; i++) {
+          const { frameId, alternateFrameId } = clip.occurrences[i]!;
+          checkFrame(clip.key, i, frameId, false);
+          if (alternateFrameId !== undefined) checkFrame(clip.key, i, alternateFrameId, true);
+        }
+      }
     }
     this.host.stopPlay();
     ed.setClips(copy);

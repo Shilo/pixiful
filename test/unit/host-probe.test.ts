@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { SHADE, VARIANT, BODY, backData, bodyData, composeDisplay, frontData, harness, probePolicy, sessionInput, W } from "./host-fixture.js";
-import { toHex, rgba } from "../../src/core/index.js";
+import { PixelBuffer, toHex, rgba } from "../../src/core/index.js";
 import type { EditProposal } from "../../src/index.js";
 
 const P = (x: number, y: number) => ({ x: x + 0.5, y: y + 0.5, button: 0, shift: false, alt: false, ctrl: false });
@@ -20,6 +20,31 @@ function setup() {
 }
 
 const at = (data: Uint8ClampedArray, w: number, x: number, y: number) => [...data.subarray((y * w + x) * 4, (y * w + x) * 4 + 4)];
+
+it("places a paste with transparent padding and refuses visible overhang at the same bounds", () => {
+  const { ctl, editor } = harness();
+  const ids = ctl.load({
+    width: 4, height: 1, layers: [{ key: "art" }], frames: [{ key: "frame" }],
+    cels: [{ layer: "art", frame: "frame", x: 1, y: 0, width: 2, height: 1, data: new Uint8ClampedArray(8) }],
+    policy: { preset: "fixed-structure" },
+  });
+  const address = { layerId: ids.layers.art!, frameId: ids.frames.frame! };
+  const paint = rgba(70, 40, 90, 128);
+  const paste = new PixelBuffer(4, 1, Uint32Array.from([0x00123456, paint, paint, 0x00654321]));
+  editor.paste(paste, { x: 0, y: 0 });
+  expect(editor.floatingOverhangs).toBe(false);
+  expect(editor.placeFloating()).toBe(true);
+  expect(new Uint32Array(ctl.readCel(address)!.data.buffer)).toEqual(Uint32Array.from([paint, paint]));
+  editor.undo();
+
+  paste.data[0] = paint;
+  editor.paste(paste, { x: 0, y: 0 });
+  expect(editor.floatingOverhangs).toBe(true);
+  expect(editor.placeFloating()).toBe(false);
+  expect(editor.floating).not.toBeNull();
+  editor.cancelFloating();
+  expect(new Uint32Array(ctl.readCel(address)!.data.buffer)).toEqual(Uint32Array.from([0, 0]));
+});
 
 describe("probe 1: source and display", () => {
   it("ingests host keys and reads every cel back exactly, with its offset and size", () => {

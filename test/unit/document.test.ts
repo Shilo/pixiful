@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PixelDocument, rgba, PATCH_TILE } from "../../src/core/index.js";
+import { PixelBuffer, PixelDocument, rgba, PATCH_TILE } from "../../src/core/index.js";
 
 const red = rgba(255, 0, 0);
 const half = rgba(0, 0, 255, 128);
@@ -53,6 +53,70 @@ describe("PixelDocument", () => {
     expect(d.history.retainedBytes).toBeLessThan(tiles * PATCH_TILE * PATCH_TILE * 8 + 10_000);
     d.history.undo();
     expect(d.cel(l, f).isEmpty()).toBe(true);
+  });
+
+  it("flushes the last sample in a tile and keeps history independent of later previews", () => {
+    const d = new PixelDocument({ width: 64, height: 8 });
+    const l = d.layers[0]!.id, f = d.frames[0]!.id;
+    const e = d.beginEdit(l, f, "Draw");
+    e._prepareStroke();
+    const mark = (x: number) => e.previewPaint(() => {
+      e.buffer.set(x, 0, red);
+      e.touch({ x, y: 0, w: 1, h: 1 });
+    });
+    mark(0);
+    mark(1);
+    expect(e.commit()).toBe(true);
+    mark(2);
+    mark(33); // A new tile would flush any still-attached redo data.
+    d.history.undo();
+    d.history.redo();
+    expect([...d.cel(l, f).data.slice(0, 3)]).toEqual([red, red, 0]);
+  });
+
+  it("falls back to the current pixels for direct writes and strokes larger than the preparation limit", () => {
+    const d = new PixelDocument({ width: 513, height: 513 });
+    const l = d.layers[0]!.id, f = d.frames[0]!.id;
+    const data = d.cel(l, f).data;
+    for (const direct of [false, true]) {
+      const e = d.beginEdit(l, f, "Draw");
+      e._prepareStroke();
+      const paint = (color: number, size: number) => {
+        data[0] = color;
+        e.touch({ x: 0, y: 0, w: size, h: size });
+      };
+      e.previewPaint(() => paint(red, 1));
+      if (direct) paint(half, 1);
+      else e.previewPaint(() => paint(half, 513));
+      expect(e.commit()).toBe(true);
+      d.history.undo();
+      expect(data[0]).toBe(0);
+      d.history.redo();
+      expect(data[0]).toBe(half);
+      d.history.undo();
+    }
+  });
+
+  it("keeps interior and corner changes on clipped undo tiles and skips identical strokes", () => {
+    const d = new PixelDocument({ width: 45, height: 43 });
+    const layer = d.layers[0]!.id, frame = d.frames[0]!.id;
+    const data = d.cel(layer, frame).data;
+    data.fill(half);
+    for (const [x, y] of [[38, 36], [44, 42], [44, 32], [32, 42], [32, 32]] as const) {
+      const paint = () => {
+        const edit = d.beginEdit(layer, frame, "Pencil");
+        edit.buffer.set(x, y, red);
+        edit.touch({ x: 0, y: 0, w: 45, h: 43 });
+        return edit.commit();
+      };
+      expect(paint()).toBe(true);
+      expect(paint()).toBe(false);
+      d.history.undo();
+      expect(data.every(c => c === half)).toBe(true);
+      d.history.redo();
+      expect(data[y * 45 + x]).toBe(red);
+      d.history.undo();
+    }
   });
 
   it("restore() reverts a preview so shape tools can redraw", () => {
@@ -171,6 +235,72 @@ describe("PixelDocument", () => {
     expect(new Uint32Array(d.readRect(layer, frame, rect, { committed: true }).buffer)).toEqual(expected);
     edit.cancel();
     expect(original.data).toEqual(new Uint32Array([half, red, 1, 2, red, half, 3, 4]));
+  });
+
+  it("copies full-width rows without exposing or normalizing packed storage", () => {
+    const d = new PixelDocument({ width: 2, height: 3 });
+    const layer = d.layers[0]!.id;
+    const frame = d.frames[0]!.id;
+    const data = d.cel(layer, frame).data;
+    data.set([0, red, 0x00abcdef, half, red, 0x0000ffff]);
+    const rows = { x: 0, y: 1, w: 2, h: 2 };
+    const result = d.readRect(layer, frame, rows);
+    expect(new Uint32Array(result.buffer)).toEqual(new Uint32Array([0x00abcdef, half, red, 0x0000ffff]));
+    result.fill(0);
+    expect(data).toEqual(new Uint32Array([0, red, 0x00abcdef, half, red, 0x0000ffff]));
+  });
+
+  it("pads reads that clip to fewer words than the requested byte count", () => {
+    const d = new PixelDocument({ width: 2, height: 1 });
+    const layer = d.layers[0]!.id, frame = d.frames[0]!.id;
+    d.cel(layer, frame).data.set([red, half]);
+    let width = 2;
+    const rect = { x: 0, y: 0, get w() { const w = width; width = 1; return w; }, h: 1 };
+    expect(new Uint32Array(d.readRect(layer, frame, rect).buffer)).toEqual(new Uint32Array([red, 0]));
+  });
+
+  it("copies the result of a replaced read method without exposing cel storage", () => {
+    const d = new PixelDocument({ width: 2, height: 1 });
+    const layer = d.layers[0]!.id, frame = d.frames[0]!.id;
+    const data = d.cel(layer, frame).data;
+    data.set([red, half]);
+    const read = PixelBuffer.prototype.read;
+    try {
+      PixelBuffer.prototype.read = function () { return this.data.subarray(1); };
+      const result = d.readRect(layer, frame, { x: 1, y: 0, w: 1, h: 1 });
+      expect(new Uint32Array(result.buffer)).toEqual(new Uint32Array([half]));
+      result.fill(0);
+      expect(data).toEqual(new Uint32Array([red, half]));
+    } finally {
+      PixelBuffer.prototype.read = read;
+    }
+  });
+
+  it("reads the cel copy method once before reusing native output", () => {
+    const d = new PixelDocument({ width: 2, height: 1 });
+    const layer = d.layers[0]!.id, frame = d.frames[0]!.id;
+    const cel = d.cel(layer, frame);
+    cel.data.set([red, half]);
+    let reads = 0;
+    Object.defineProperty(cel, "read", {
+      get: () => ++reads === 1 ? PixelBuffer.prototype.read : () => cel.data.subarray(1),
+    });
+    const result = d.readRect(layer, frame, { x: 1, y: 0, w: 1, h: 1 });
+    expect(reads).toBe(1);
+    expect(new Uint32Array(result.buffer)).toEqual(new Uint32Array([half]));
+    result.fill(0);
+    expect(cel.data).toEqual(new Uint32Array([red, half]));
+  });
+
+  it("captures existing bytes when an overridden allocation check reports a fresh cel", () => {
+    const d = new PixelDocument({ width: 2, height: 1 });
+    const layer = d.layers[0]!.id, frame = d.frames[0]!.id;
+    d.cel(layer, frame).data.set([red, half]);
+    d.hasCel = () => false;
+    const edit = d.beginEdit(layer, frame, "Pencil");
+    edit.touch({ x: 0, y: 0, w: 1, h: 1 });
+    expect(edit.original[0]).toBe(red);
+    expect(edit.commit()).toBe(false);
   });
 
   it("batches multiple commands into one undo step", () => {

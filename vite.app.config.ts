@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { editorChunk } from "./scripts/editor-chunk.js";
 import { offlineApp } from "./app/pwa-build.js";
 import { preloadEditorChunk } from "./app/preload-build.js";
 import { buildIdentity } from "./scripts/release-plan.mjs";
@@ -19,8 +20,22 @@ export default defineConfig({
     emptyOutDir: true,
     target: "es2022",
     sourcemap: true,
-    // License notices of ported code (/*! … */) stay, moved to the end of their chunk.
-    rolldownOptions: { output: { minify: { codegen: { legalComments: "eof" } }, comments: { legal: true } } },
+    rolldownOptions: {
+      output: {
+        // License notices of ported code (/*! … */) stay, moved to the end of their chunk.
+        minify: { codegen: { legalComments: "eof" } },
+        comments: { legal: true },
+        codeSplitting: {
+          groups: [{
+            // These modules already load with the editor. Keep the list explicit
+            // so optional codecs and GPU backends keep their own load paths.
+            name: "editor-core",
+            test: /[/\\]src[/\\](?:errors|core[/\\](?:buffer(?:-share)?|codec(?:-offload)?|color|composite|document|export|history|palette|project(?:-owned)?|raster|selection|session))\.ts$/,
+            includeDependenciesRecursively: false,
+          }, editorChunk],
+        },
+      },
+    },
   },
   server: { port: 5173, strictPort: false },
   preview: { port: 4173 },

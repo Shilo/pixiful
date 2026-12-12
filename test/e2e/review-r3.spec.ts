@@ -1,6 +1,6 @@
 /** Regressions for the round-3 challenger review (docs/design/iteration2-codex-review.md). */
 import { expect, test } from "@playwright/test";
-import { click, openApp, pixelAt, shadow } from "./helpers.js";
+import { click, docToClient, openApp, pixelAt, shadow } from "./helpers.js";
 
 test.describe("round-3 review regressions", () => {
   test("#1 typing a hex value keeps focus and commits the full color", async ({ page }) => {
@@ -19,10 +19,51 @@ test.describe("round-3 review regressions", () => {
     expect(await pixelAt(page, 1, 1)).toEqual([0x12, 0xab, 0xef, 255]);
   });
 
-  test("#5 chrome is interactive again after a stroke ends", async ({ page }) => {
+  test("#5 a stroke keeps the rail steady and releases it for the next click", async ({ page }) => {
     await openApp(page);
     await click(page, 2, 2);
-    await expect(shadow(page).locator(".app")).not.toHaveClass(/stroking/);
+    const ed = shadow(page);
+    const eraser = ed.getByRole("button", { name: "Eraser", exact: true });
+    const box = (await eraser.boundingBox())!;
+    const point = await docToClient(page, 5, 5);
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const during = await ed.locator(".rail").evaluate(el => {
+      const css = getComputedStyle(el);
+      return [css.opacity, ...el.getAnimations().filter(a => a instanceof CSSTransition && a.transitionProperty === "opacity").map(a => a.playState)];
+    });
+    await page.mouse.up();
+    expect(during).toEqual(["1"]);
+    await expect(ed.locator(".app")).not.toHaveClass(/stroking/);
+    await expect(eraser).toHaveAttribute("aria-pressed", "false");
+    await eraser.click();
+    await expect(eraser).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("touch and pen strokes block the rail until release or cancellation", async ({ page }) => {
+    await openApp(page);
+    await click(page, 2, 2); // dismiss the first-mark hint
+    const point = await docToClient(page, 5, 5);
+    const states = await shadow(page).evaluate(async (host, point) => {
+      const root = host.shadowRoot!;
+      const canvas = root.querySelector<HTMLCanvasElement>(".stage canvas")!;
+      const rail = root.querySelector(".rail")!;
+      canvas.setPointerCapture = canvas.releasePointerCapture = () => {};
+      const result: string[] = [];
+      for (const [pointerType, end] of [["touch", "pointerup"], ["pen", "pointercancel"]] as const) {
+        for (const type of ["pointerdown", end]) {
+          canvas.dispatchEvent(new PointerEvent(type, {
+            pointerId: 11, pointerType, isPrimary: true, clientX: point.x, clientY: point.y,
+            button: 0, buttons: type === "pointerdown" ? 1 : 0, bubbles: true, composed: true, cancelable: true,
+          }));
+          await new Promise(requestAnimationFrame);
+          result.push(getComputedStyle(rail).pointerEvents);
+        }
+      }
+      return result;
+    }, point);
+    expect(states).toEqual(["none", "auto", "none", "auto"]);
   });
 
   test("#6 dialogs stay inside the editor and return focus", async ({ page }) => {

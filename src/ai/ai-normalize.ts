@@ -5,7 +5,7 @@
  * no DOM, so it runs in Node tests. Pixels are straight RGBA; the Uint32 views
  * read them as 0xAABBGGRR (little-endian, as everywhere in Pixiful).
  */
-import { nearestColor } from "../core/gif.js";
+import { nearestColor } from "../core/nearest-color.js";
 import { withKey } from "./ai-error.js";
 import type { AiMask, AiRaster, AiWarning } from "./types.js";
 

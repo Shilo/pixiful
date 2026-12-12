@@ -78,6 +78,7 @@ export function bindTips(ws: Workspace): void {
   const over = (ev: PointerEvent) => {
     if (ev.pointerType !== "mouse") return;
     if (pressedAt && Math.hypot(ev.clientX - pressedAt.x, ev.clientY - pressedAt.y) < 3) return void hide();
+    if (pressedAt) app.removeEventListener("pointermove", moved);
     pressedAt = null;
     const target = find(ev);
     if (target === shown && target) return;
@@ -96,9 +97,12 @@ export function bindTips(ws: Workspace): void {
   const press = (ev: PointerEvent) => {
     keyNav = false;
     pressedAt = { x: ev.clientX, y: ev.clientY };
+    // Only the first movement away from the press can re-enable hover tips.
+    app.addEventListener("pointermove", moved);
   };
   const moved = (ev: PointerEvent) => {
     if (pressedAt && Math.hypot(ev.clientX - pressedAt.x, ev.clientY - pressedAt.y) >= 3) {
+      app.removeEventListener("pointermove", moved);
       pressedAt = null;
       over(ev);
     }
@@ -106,7 +110,6 @@ export function bindTips(ws: Workspace): void {
   window.addEventListener("keydown", key, true);
   window.addEventListener("pointerdown", press, true);
   app.addEventListener("pointerover", over);
-  app.addEventListener("pointermove", moved);
   app.addEventListener("pointerleave", hide);
   app.addEventListener("pointerdown", hide, true);
   app.addEventListener("focusin", focus);
@@ -115,6 +118,7 @@ export function bindTips(ws: Workspace): void {
   ws.disposers.push(() => {
     clearTimeout(timer);
     watch.disconnect();
+    app.removeEventListener("pointermove", moved);
     window.removeEventListener("keydown", key, true);
     window.removeEventListener("pointerdown", press, true);
   });

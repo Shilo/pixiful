@@ -15,17 +15,13 @@ export type SaveDetail = SaveResult & { waitUntil(promise: Promise<unknown>): vo
 declare const __PIXIFUL_LIB__: boolean | undefined;
 
 /**
- * Loads the editor chunk. In the library build the chunk imports `core.js`, which the browser would
- * request only after the editor chunk had arrived: one more round trip on a cold mount. Requesting it
- * together with the editor chunk loads both at once. (The GIF codec chunk `core.js` imports still follows
- * `core.js`, which arrives before the larger editor chunk: importing it here would make it build a module
- * namespace, 0.14 KiB more for the editor and the PixelLab entry, for about 40 ms.)
+ * Request the editor and its shared engine together. Import the engine module
+ * directly to avoid pulling the public core entry's GIF codec into startup.
  * A failed request here only loses the head start: the editor chunk's own import reports the error.
  */
 function loadEditorChunk(): Promise<typeof import("./ui/mount.js")> {
   if (typeof __PIXIFUL_LIB__ !== "undefined" && __PIXIFUL_LIB__) {
-    void import("./core/index.js").catch(() => {});
-    void import("./core/project.js").catch(() => {});
+    void import("./core/engine.js").catch(() => {});
   }
   return import("./ui/mount.js");
 }

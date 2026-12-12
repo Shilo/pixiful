@@ -7,7 +7,10 @@ import { createI18n } from "../../src/ui/i18n.js";
 
 const opened: string[] = [];
 vi.mock("../../src/ui/rare-dialogs.js", () => {
-  return { openRenameDialog: (ws: { name: string }) => void opened.push(`rename ${ws.name}`) };
+  return {
+    styleDialogs: (ws: { name: string }) => void opened.push(`style ${ws.name}`),
+    openRenameDialog: (ws: { name: string }) => void opened.push(`rename ${ws.name}`),
+  };
 });
 
 const editor = (name: string) => ({
@@ -32,7 +35,10 @@ describe("lazy dialogs", () => {
     lazy.openRenameDialog(a as never);
     a.destroyed = true;
     lazy.openRenameDialog(b as never);
-    await vi.waitFor(() => expect(opened).toEqual(["rename b"]));
+    await vi.waitFor(() => expect(opened).toEqual(["style b", "rename b"]));
+    const c = editor("c");
+    lazy.openRenameDialog(c as never);
+    expect(opened).toEqual(["style b", "rename b", "style c", "rename c"]);
   });
 
   it("reports a failed fetch on the editor whose open waits", async () => {

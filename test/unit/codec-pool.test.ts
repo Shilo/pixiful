@@ -139,11 +139,12 @@ describe("codec pool", () => {
   it("makes the inputs of jobs queued in one task in separate tasks once they take long", async () => {
     vi.useRealTimers();
     const pool = await freshPool();
-    await pool.run("deflate", () => new Uint8Array(4)); // proven: the pool may grow to its full size
-    await new Promise((r) => setTimeout(r, 0)); // a new task: that job's input time no longer counts
+    // Start the simulated clock before warming the pool. A zero-delay timer
+    // can run before the MessageChannel budget reset and leave a real timestamp.
     let now = 0;
     const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
     try {
+      await pool.run("deflate", () => new Uint8Array(4)); // proven, zero simulated time spent
       // Each input takes 20 ms to make (a 4K cel), and every job is queued from the same task.
       let made = 0;
       const jobs = [1, 2, 3, 4].map((n) => pool.run("deflate", () => {

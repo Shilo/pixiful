@@ -759,7 +759,8 @@ const MEASURED_CLASSES = "ctx-tight ctx-below export-tight zen-tight tight tight
  */
 export function layoutSignature(ws: Workspace): string {
   return JSON.stringify([layoutKey(ws), ...[ws.app, ...floatingGroups(ws), ws.els.paletteZoom].map((el) =>
-    [el.className, el.getAttribute("style"), el.hidden, el.getAttribute("data-artwork-overlay"), el.offsetWidth, el.offsetHeight, el.scrollWidth, el.scrollHeight])]);
+    [el.className, el.getAttribute("style"), el.hidden, el.getAttribute("data-artwork-overlay"),
+      el.hasAttribute("data-docked"), el.hasAttribute("data-launcher"), el.offsetWidth, el.offsetHeight, el.scrollWidth, el.scrollHeight])]);
 }
 
 export function layoutFeedback(ws: Workspace): void {
@@ -835,10 +836,11 @@ export function syncQuickFade(ws: Workspace): void {
  * Lays out the chrome at the end of the current task. `always: false` (a render) lays out only
  * when an input in layoutKey() changed; observers and explicit chrome changes always lay out.
  */
-export function requestLayout(ws: Workspace, opts: { always?: boolean; refit?: boolean; refitIfPending?: boolean; reconsiderLauncher?: boolean } = {}): void {
+export function requestLayout(ws: Workspace, opts: Partial<NonNullable<Workspace["layoutRequest"]>> = {}): void {
   const queued = ws.layoutRequest;
-  const r = ws.layoutRequest ??= { always: false, refit: false, refitIfPending: false, reconsiderLauncher: false };
+  const r = ws.layoutRequest ??= { always: false, refit: false, refitIfPending: false, reconsiderLauncher: false, toolOnly: true };
   r.always ||= opts.always ?? true;
+  r.toolOnly &&= !!opts.toolOnly;
   r.refit ||= !!opts.refit;
   r.refitIfPending ||= !!opts.refitIfPending;
   r.reconsiderLauncher ||= !!opts.reconsiderLauncher;
@@ -849,7 +851,7 @@ export function flushLayout(ws: Workspace): void {
   const r = ws.layoutRequest;
   ws.layoutRequest = null;
   if (!r || ws.destroyed) return;
-  if (r.always || layoutKey(ws) !== ws.lastLayoutKey) ws.layoutChrome(r.reconsiderLauncher);
+  if (r.always || layoutKey(ws) !== ws.lastLayoutKey) ws.layoutChrome(r.reconsiderLauncher, !r.always && r.toolOnly);
   // Nothing moved the chrome, but an open popover's content may have changed size.
   else ws.repositionPopover?.();
   if (r.refit || (r.refitIfPending && ws.refitPending)) refitChrome(ws);
@@ -870,7 +872,8 @@ export function layoutKey(ws: Workspace): string {
   return JSON.stringify([
     // Zen mode lays out on its own toggle (setZenMode); a peek never changes the layout, but a
     // host timeline selector collapses the strip in zen mode (timelineCollapsed).
-    ws.title, ed.dirty, ws.hasHistory, ws.app.dataset.chrome, ws.zenMode, ws.timelineCollapsed,
+    // The unsaved dot is absolutely positioned. Only revealing history changes the bar's size.
+    ws.title, ws.hasHistory, ws.app.dataset.chrome, ws.zenMode, ws.timelineCollapsed,
     ws.lastOptionsKey, e.options.childElementCount, e.nativeOptions.childElementCount, e.hostOptions.childElementCount,
     // Save is a fixed-size icon: its label and state never change the layout.
     save?.hidden,

@@ -461,6 +461,10 @@ export class Viewport {
     return this.#input.interactionCursor;
   }
 
+  get drawingWithMouse(): boolean {
+    return this.#input.drawingWithMouse;
+  }
+
   get gestureActive(): boolean {
     return this.#input.gestureActive;
   }

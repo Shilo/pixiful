@@ -5,7 +5,7 @@
  * subpath exports them.
  */
 import type { AiActionInfo, AiCost, AiErrorCode, AiModelInfo, AiRaster, AiRequest } from "./types.js";
-import { withCaptions } from "./ai-captions.js";
+import { CLAUSE, lastBreak, SENTENCE, withCaptions } from "./ai-captions.js";
 
 /** A token count as an AiCost, with who bills it. */
 export const tokenCost = (total: unknown, note: string): AiCost =>
@@ -112,3 +112,16 @@ export function enhancePictures(r: AiRequest): AiRaster[] {
 
 /** Tokens for the rewrite's longest answer (a few characters a token, with room for a model that thinks a little). */
 export const enhanceTokens = (max: number) => Math.ceil(enhanceLimit(max) / 2) + 256;
+
+/**
+ * The whole part of a reply cut off by its length limit: up to its last complete sentence, else its last clause
+ * break; "" when nothing whole remains.
+ */
+export function wholeWords(t: string): string {
+  const s = t.trim();
+  if (/[.!?。！？]["'”’)]?$/.test(s)) return s;
+  const at = lastBreak(s + " ", SENTENCE, true, 1, s.length);
+  if (at > 0) return s.slice(0, at).trim();
+  const c = lastBreak(s, CLAUSE, false, 1, s.length);
+  return c > 0 ? s.slice(0, c).trim() : "";
+}

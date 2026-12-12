@@ -7,8 +7,8 @@
 import { baseUrl } from "../ai-error.js";
 import { fail, http, redact, type HttpFailure, type HttpOptions } from "../ai-http.js";
 import { chooseRatio, fitSource, RATIOS } from "../ai-image.js";
-import { betweenPrompt, ENHANCE, enhanceInstruction, enhancePictures, enhanceTokens, FILL_BETWEEN, inBetweens, listOr, pixelPrompt, tokenCost } from "../ai-shared.js";
-import { wholeWords, withCaptions } from "../ai-captions.js";
+import { betweenPrompt, ENHANCE, enhanceInstruction, enhancePictures, enhanceTokens, FILL_BETWEEN, inBetweens, listOr, pixelPrompt, tokenCost, wholeWords } from "../ai-shared.js";
+import { withCaptions } from "../ai-captions.js";
 import type { AiEnhanceContext, AiModelInfo, AiOutputImage, AiProvider, AiRaster, AiReadContext, AiRequest, AiResult, AiRunContext } from "../types.js";
 
 const WIDE = [...RATIOS, "1:4", "4:1", "1:8", "8:1"] as const;
@@ -236,20 +236,20 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string } = {
     const block = body.promptFeedback?.blockReason;
     const cand = body.candidates?.[0];
     if (block || REFUSED.test(cand?.finishReason ?? "")) throw fail("refused", "", { detail: block ?? cand?.finishReason ?? "" });
-    const images = [];
     const texts: string[] = [];
     for (const p of cand?.content?.parts ?? []) {
       if (p.thought) continue;
       const data = p.inlineData?.data ?? p.inline_data?.data;
       const type = p.inlineData?.mimeType ?? p.inline_data?.mime_type ?? "image/png";
-      if (data && type.startsWith("image/")) images.push({ image: ctx.codec.blob(data, type), fit: "resample" as const });
-      else if (typeof p.text === "string") texts.push(p.text);
+      // Each request consumes just the first image. Avoid decoding later parts.
+      if (data && type.startsWith("image/")) {
+        const image = ctx.codec.blob(data, type);
+        return { images: [{ image, fit: "resample" as const }], model: body.modelVersion ?? r.model, tokens: body.usageMetadata?.totalTokenCount };
+      }
+      if (typeof p.text === "string") texts.push(p.text);
     }
-    if (!images.length) {
-      const detail = redact(texts.join(" ") || cand?.finishReason || "No image in the response", key).slice(0, 500);
-      throw fail("bad-response", "", { detail });
-    }
-    return { images: images.slice(0, 1), model: body.modelVersion ?? r.model, tokens: body.usageMetadata?.totalTokenCount };
+    const detail = redact(texts.join(" ") || cand?.finishReason || "No image in the response", key).slice(0, 500);
+    throw fail("bad-response", "", { detail });
   }
 
   function mapError(body: unknown, { status, detail, retryAfterMs }: HttpFailure) {

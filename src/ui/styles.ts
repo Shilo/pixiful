@@ -171,18 +171,10 @@ export const STYLES = TOAST_STYLES + /* css */ `
 @media (pointer: coarse) {
   /* Touch rows keep Hide and Lock on screen and a larger thumbnail: the panel widens to keep the names' room. */
   :host { --pixiful-panel-w: 288px; --pixiful-ctl: 44px; --pixiful-tool: 44px; --pixiful-swatch: 44px; --pixiful-quick: 44px; --pixiful-quick-dot: 30px; font-size: 15px; }
-  .colors .target { width: 44px !important; height: 44px !important; }
-  .colors .section-title button { height: 44px !important; min-width: 44px !important; }
-  .hue, .alpha { height: 28px !important; border-radius: 14px !important; }
-  .picker { padding-inline: 12px; }
-  .hue::before, .alpha::before { content: ""; position: absolute; inset: -8px 0; }
-  .knob { width: 24px !important; height: 24px !important; margin: -12px 0 0 -12px !important; }
   input[type="range"] { height: 44px; }
   .timeline .ms input { height: 44px !important; }
   .frame .num { font-size: 11px; line-height: 14px; }
   .menu .kbd { display: none; }
-  .anchor-grid { grid-template-columns: repeat(3, 44px) !important; }
-  .anchor-grid button { width: 44px !important; height: 44px !important; }
   dialog .presets button, dialog .seg button { height: 44px !important; min-width: 44px !important; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -360,54 +352,6 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .app:is(.file-compact, .zen-mode) .file-menu-glyph { display: inline-flex; }
 .bar button:not(.primary):not(.doc-btn) { border-radius: 999px; }
 .app:not(.has-history, [data-host-session]) .bar.lead .hist { display: none; }
-/* Host controls and the canvas keep their positions when history first becomes available. */
-.app[data-host-session]:not(.has-history) .bar.lead .hist { visibility: hidden; }
-/* Reserve the history space for fit, but paint only the document pill until history exists. */
-.app[data-host-session]:not(.has-history) .bar.lead {
-  background: transparent; border-color: transparent; box-shadow: none;
-  -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none;
-}
-.app[data-host-session]:not(.has-history) .bar.lead .doc-btn { position: relative; pointer-events: auto; }
-.app[data-host-session]:not(.has-history) .bar.lead .doc-btn::before {
-  content: ""; position: absolute; inset: -6.5px; z-index: -1;
-  background: var(--pixiful-surface); border: 0.5px solid var(--pixiful-border);
-  -webkit-backdrop-filter: var(--pixiful-blur); backdrop-filter: var(--pixiful-blur);
-  box-shadow: var(--pixiful-shadow); border-radius: inherit; pointer-events: none;
-}
-/* The Zen mode toggle beside it joins the painted pill. */
-.app[data-host-session]:not(.has-history) .bar.lead .zen-btn { pointer-events: auto; }
-.app[data-host-session]:not(.has-history, .zen-tight) .bar.lead .doc-btn::before { right: calc(-8.5px - var(--pixiful-ctl)); }
-
-/* Host-supplied controls use the same floating capsule and native fields. */
-.host-controls {
-  left: calc(50% + (var(--pixiful-safe-l) - var(--pixiful-safe-r)) / 2);
-  transform: translateX(-50%);
-  max-width: calc(100% - var(--pixiful-edge-l) - var(--pixiful-edge-r));
-  width: max-content; height: auto; min-height: calc(var(--pixiful-ctl) + 12px); padding-block: 5px;
-  flex-wrap: wrap; justify-content: center; gap: 4px 6px; border-radius: 24px;
-}
-.host-controls > * { max-width: 100%; }
-.host-select { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.host-select .select-box, .host-select select { min-width: calc(var(--pixiful-ctl) + 2ch); }
-.host-select select { cursor: pointer; }
-.host-select select:disabled { color: var(--pixiful-label-3); cursor: default; }
-.host-controls .host-select { min-width: min(100%, 112px); }
-.host-controls .host-select .select-box { max-width: min(21ch, 100%); }
-.host-control-label { min-width: 0; color: var(--pixiful-label-2); font-weight: 600; }
-.host-controls .host-control-label { padding-inline-start: 4px; overflow-wrap: anywhere; }
-.host-controls .host-button, .host-options-full .host-button {
-  min-height: var(--pixiful-ctl); height: auto; max-width: 100%; padding-block: 4px; text-align: start; overflow-wrap: anywhere;
-}
-.host-button > span:first-child { flex: none; }
-.host-options-inline .host-button { white-space: nowrap; flex: none; }
-.host-button svg { width: 16px; height: 16px; vertical-align: middle; }
-.host-options-inline { display: inline-flex; align-items: center; gap: 4px; flex: none; }
-.host-options-full { display: flex; flex-wrap: wrap; gap: 4px; }
-.host-options-full .host-select { width: 100%; justify-content: space-between; min-height: calc(var(--pixiful-ctl) + 8px); padding: 2px 4px 2px 10px; }
-.host-options-full .host-select .select-box { max-width: 65%; }
-.host-option-details { overflow-wrap: anywhere; }
-.host-option-details p { margin: 4px 10px 8px; color: var(--pixiful-label-2); }
-
 /* tool rail */
 .rail {
   left: var(--pixiful-edge-l); top: 50%; transform: translateY(-50%);
@@ -601,39 +545,6 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .frame.frame-current .num { left: 0; bottom: 0; max-width: 100%; padding: 0 3px 2px 5px; border-radius: 0 4px 0 8px; background: var(--pixiful-accent); color: var(--pixiful-on-accent); }
 /* The frame on screen during playback; the edit frame keeps its own highlight. */
 .frame.frame-playing { outline: 2px solid var(--pixiful-accent); outline-offset: 1px; }
-/* Host clips: the clip's name before its positions; a position repeating an earlier frame is marked in its number. */
-.timeline .clip-name { flex: none; max-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--pixiful-label-2); padding: 0 4px; }
-.timeline-context:not([hidden]) { display: flex; gap: 4px; flex: none; max-width: 100%; }
-.timeline-context .host-select { flex: 0 1 auto; min-width: 0; }
-.timeline-context .host-control-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.timeline-context .select-box { min-width: 0; max-width: 100%; }
-.timeline-context .select-box select {
-  height: 28px;
-  padding-block: 0; padding-inline-start: 9px; line-height: 1.25;
-  max-width: 100%; text-overflow: ellipsis;
-}
-@media (pointer: coarse) {
-  .timeline-context .select-box select { height: var(--pixiful-ctl); }
-}
-.timeline-context option { background: var(--pixiful-surface-solid); color: var(--pixiful-label); }
-@supports (appearance: base-select) {
-  .timeline-context select, .timeline-context select::picker(select) { appearance: base-select; }
-  .timeline-context select { align-items: center; }
-  .timeline-context select::picker-icon { display: none; }
-  .timeline-context select::picker(select) {
-    border: 1px solid var(--pixiful-border); border-radius: var(--pixiful-r-panel);
-    background: var(--pixiful-surface-solid); color: var(--pixiful-label); box-shadow: var(--pixiful-shadow-pop);
-    margin-block: 4px; padding: 4px;
-  }
-  .timeline-context option { padding: 8px 12px; border-radius: var(--pixiful-r-control); }
-  .timeline-context option:is(:hover, :focus-visible) { background: var(--pixiful-fill); }
-}
-.timeline.context-only { padding: 0 8px; }
-.timeline.context-only > :not(.timeline-context) { display: none; }
-.app.tl-compact .timeline:has(.timeline-context:not([hidden])) { flex-wrap: wrap; height: auto; padding-block: 4px; }
-.app.tl-compact .timeline-context { flex-basis: 100%; justify-content: center; order: -1; }
-.timeline .clip-name[hidden] { display: none; }
-.frame.frame-repeat .num { font-style: italic; }
 .timeline .ms { display: flex; align-items: center; gap: 6px; color: var(--pixiful-label-2); white-space: nowrap; }
 .timeline .ms input { width: 64px; height: 28px; }
 
@@ -649,10 +560,8 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .feedback:has(.notice:not([hidden]), .host-status:not([hidden])) .recovery-notice { display: none; }
 .exit-zen { left: 50%; top: var(--pixiful-edge-t); transform: translateX(-50%); border-radius: 999px; padding: 0 16px; font-weight: 600; }
 
-/* recede while drawing */
-.float { transition: opacity 160ms var(--pixiful-ease); }
-.app.stroking .float { opacity: 0.5; transition: opacity 240ms var(--pixiful-ease) 350ms; pointer-events: none; }
-@media (prefers-reduced-motion: reduce) { .float, .app.stroking .float { transition: none; } }
+/* A second contact during a stroke goes to the canvas, even over controls. */
+.app.stroking .float { pointer-events: none; }
 .app:not([data-chrome="minimal"]) > .exit-zen { display: none; }
 
 /* ---------------------------------------------------------------- zen mode (docs/design/zen-mode.md)
@@ -717,8 +626,6 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 }
 /* Handles step aside during a stroke, like the rest of the chrome. */
 .app.zen-mode.stroking > .zen-handle:not([hidden]) { opacity: 0; pointer-events: none; }
-.app[data-host-session].zen-mode .bar.lead { background: var(--pixiful-surface); border-color: var(--pixiful-border); box-shadow: var(--pixiful-shadow); pointer-events: auto; }
-.app[data-host-session].zen-mode .bar.lead .doc-btn::before { content: none; }
 
 /* ---------------------------------------------------------------- popovers, menus, dialogs */
 .pop, .menu {
@@ -797,108 +704,18 @@ dialog .row > span:first-child { min-width: 64px; color: var(--pixiful-label-2);
 dialog .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 12px 20px 20px; position: sticky; bottom: 0; background: var(--pixiful-surface-solid); }
 dialog .actions button { border-radius: 999px; padding: 0 16px; white-space: nowrap; }
 dialog .actions button:not(.primary) { background: var(--pixiful-fill); font-weight: 500; }
-.recovery-body { display: grid; gap: 10px; min-width: 0; }
-.recovery-preview { display: grid; place-items: center; }
-.recovery-artwork {
-  container-type: size;
-  display: grid; place-items: center; inline-size: 36px; block-size: 36px; background: var(--pixiful-matte);
-  flex: none; overflow: hidden; border-radius: var(--pixiful-r-ctl); border: 1px solid var(--pixiful-border);
-}
-.recovery-preview .recovery-artwork { inline-size: 100%; block-size: 144px; }
-.recovery-artwork img {
-  display: block; inline-size: min(100cqw, calc(100cqh * var(--pixiful-recovery-image-ratio)));
-  block-size: auto; aspect-ratio: var(--pixiful-recovery-image-ratio);
-}
-.recovery-preview-unavailable { padding: 4px 8px; border-radius: var(--pixiful-r-ctl); background: var(--pixiful-surface-solid); color: var(--pixiful-label-2); }
-@container (max-height: 460px) {
-  .recovery-preview .recovery-artwork { block-size: 92px; }
-  .recovery-multiple .recovery-preview { display: none; }
-}
-.recovery-description, .recovery-reason, .recovery-confirmation p { margin: 0; color: var(--pixiful-label-2); }
-.recovery-description:empty, .recovery-reason:empty, .recovery-entry-details:empty { display: none; }
-.recovery-list { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; }
-.recovery-entry {
-  display: flex; align-items: center; gap: 10px; min-height: 44px;
-  padding: 6px 8px; border-radius: var(--pixiful-r-ctl); cursor: pointer;
-}
-.recovery-entry:has(input:checked) { background: var(--pixiful-accent-tint); }
-.recovery-entry:has(input:focus-visible) { outline: 2px solid var(--pixiful-accent); outline-offset: -2px; }
-.recovery-entry input { flex: none; margin: 0; accent-color: var(--pixiful-accent); }
-.recovery-entry-copy { min-width: 0; display: grid; overflow-wrap: anywhere; }
-.recovery-entry-title { font-weight: 600; }
-.recovery-entry-details { font-size: 12px; color: var(--pixiful-label-2); }
-.recovery-confirmation { display: grid; gap: 4px; overflow-wrap: anywhere; }
-.recovery-dialog .actions button.danger {
-  margin-inline-end: auto; color: var(--pixiful-danger); background: transparent;
-  box-shadow: inset 0 0 0 1px var(--pixiful-border);
-}
 dialog .actions button[aria-disabled="true"] { opacity: .55; cursor: default; }
-@container (max-width: 360px) {
-  .recovery-dialog .actions button.danger { flex: 1 0 100%; margin: 0; }
-}
-.recovery-dialog .actions button.danger:last-child { flex: 0 0 auto; margin: 0; }
-dialog .presets { display: flex; flex-wrap: wrap; gap: 6px; }
-dialog .presets button { background: var(--pixiful-fill-2); height: 32px; padding: 0 12px; border-radius: 999px; font-variant-numeric: tabular-nums; }
-dialog .presets button[aria-pressed="true"] { background: var(--pixiful-accent-tint); color: var(--pixiful-accent); font-weight: 600; }
-.anchor-grid { display: grid; grid-template-columns: repeat(3, 26px); gap: 4px; }
-.anchor-grid button { width: 26px; height: 26px; min-width: 0; padding: 0; background: var(--pixiful-fill-2); border-radius: 6px; }
-.anchor-grid button[aria-checked="true"] { background: var(--pixiful-accent-fill); }
 .error-text { color: var(--pixiful-danger); }
 .error-text:empty { display: none; }
 .select-box { position: relative; display: inline-flex; flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .select-box select { padding-inline-end: calc(var(--dropdown-size) + var(--dropdown-inset) + 4px); min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .select-box .dropdown-chevron { position: absolute; inset-inline-end: var(--dropdown-inset); inset-block-start: 50%; translate: 0 -50%; }
 
-/* color popover */
-.colors { width: min(296px, 100%); padding: 6px; display: grid; gap: 12px; }
-.colors-zoom { justify-self: end; border-radius: 999px; }
-.app:not([data-zoom-in-colors]) .colors-zoom { display: none; }
-.colors-body { display: grid; gap: 12px; }
-.palette-row { display: grid; }
-.sheet-done { display: none; font-weight: 600; color: var(--pixiful-accent); padding: 0 12px; border-radius: 999px; }
-.section-title .title-actions { display: inline-flex; gap: 2px; }
-@container pe (max-height: 520px) {
-  .sv { height: 96px; }
-}
-@container pe (max-height: 520px) or (max-width: 640px) {
-  .palette-row .swatches { max-height: 112px; overflow-y: auto; }
-}
-.colors .targets { display: flex; align-items: center; gap: 10px; }
-.colors .target { width: 30px; height: 30px; min-width: 0; padding: 0; border-radius: 50%; box-shadow: var(--pixiful-swatch-ring); }
-.colors .target[aria-checked="true"] { box-shadow: var(--pixiful-swatch-ring), 0 0 0 2px var(--pixiful-surface-solid), 0 0 0 4px var(--pixiful-accent); }
-.colors .targets .grow { flex: 1; }
-.colors .targets .which { font-weight: 600; }
-.colors .targets button.icon { border-radius: 999px; }
-.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--pixiful-swatch), 1fr)); gap: 8px; justify-items: center; }
 .layer .sub:empty { display: none; }
 .swatch { width: var(--pixiful-swatch); height: var(--pixiful-swatch); min-width: 0; padding: 0; border-radius: 50%; box-shadow: var(--pixiful-swatch-ring); }
 @media (hover: hover) { .swatch:hover:not(:disabled) { transform: scale(1.06); } }
 .swatch:focus-visible { outline: 2px solid var(--pixiful-accent); outline-offset: 4px; }
 .swatch[aria-selected="true"] { box-shadow: var(--pixiful-swatch-ring), 0 0 0 2px var(--pixiful-surface-solid), 0 0 0 4px var(--pixiful-accent); }
-.swatch.add { background: var(--pixiful-fill-2); color: var(--pixiful-label-2); box-shadow: none; }
-.swatch.add svg { width: 16px; height: 16px; }
-.picker { display: grid; gap: 10px; padding-inline: 8px; }
-.sv { position: relative; height: 132px; border-radius: 10px; cursor: crosshair; touch-action: none;
-  background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--h) 100% 50%)); }
-.hue, .alpha { position: relative; height: 16px; border-radius: 8px; cursor: ew-resize; touch-action: none; }
-.hue { background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
-.alpha { --pixiful-checker-overlay: linear-gradient(to right, transparent, var(--opaque)); }
-.knob { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 0.5px rgba(0,0,0,.4), 0 1px 4px rgba(0,0,0,.4); pointer-events: none; }
-.hue .knob, .alpha .knob { top: 50%; }
-.picker .row { display: flex; gap: 8px; align-items: center; }
-.picker .row input { flex: 1; min-width: 0; }
-.picker .preview-chip { width: 32px; height: 32px; border-radius: 8px; flex: none; box-shadow: var(--pixiful-swatch-ring); }
-.colors .section-title { font-size: 12px; font-weight: 600; color: var(--pixiful-label-2); display: flex; align-items: center; justify-content: space-between; }
-.colors .section-title button { height: 24px; min-width: 24px; padding: 0 6px; color: var(--pixiful-label-2); border-radius: 999px; }
-
-/* shortcuts sheet */
-.sheet { columns: 2 230px; column-gap: 28px; padding: 0 0 8px; }
-.sheet section { break-inside: avoid; padding-bottom: 14px; }
-.scrim > dialog.wide { inline-size: min(100%, 640px); max-width: min(640px, calc(100% - 24px)); }
-dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-surface-solid); border-top: 0.5px solid var(--pixiful-separator); }
-.sheet div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; break-inside: avoid; border-bottom: 0.5px solid var(--pixiful-separator); }
-.sheet kbd { font: inherit; color: var(--pixiful-label-2); }
-.sheet h3 { font-size: 12px; font-weight: 600; margin: 0 0 4px; color: var(--pixiful-label-2); }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
@@ -938,24 +755,6 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 .tool-options-trigger { flex: none; }
 .tool-options-trigger .tool-glyph { display: inline-flex; }
 .tool-options-trigger[aria-expanded="true"] { background: var(--pixiful-fill); }
-
-/* ---------------------------------------------------------------- export preview */
-.export-stage { display: grid; place-items: center; min-height: 120px; padding: 16px; border-radius: 12px; background: var(--pixiful-fill-2); }
-.export-preview {
-  max-width: 100%; border-radius: 3px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
-}
-.host-image-export { display: grid; gap: 10px; }
-.host-image-export p { margin: 0; overflow-wrap: anywhere; }
-.host-image-export img { width: var(--host-image-preview-width); height: auto; }
-.host-image-export .host-image-name { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
-.host-image-export .host-image-name > span:first-child { min-width: 0; }
-@container (max-height: 460px) {
-  .host-image-export .export-stage { min-height: 96px; padding: 12px; }
-  .host-image-export img {
-    width: min(var(--host-image-preview-width), calc(112px * var(--host-image-preview-ratio)));
-  }
-}
 
 /* ---------------------------------------------------------------- motion */
 /* Controls answer a press; sheets settle; a picked color pops. Nothing on the canvas animates. */
@@ -1137,13 +936,6 @@ button.toggle svg { width: 18px; height: 18px; }
   .app.ctx-live:not(.ctx-top) .bar.ctx { display: flex; }
   .app:not(.ctx-top) .bar.ctx :is(.tool-options-trigger, .seg, .value, .native-options > button.icon, .native-options > button.toggle, .native-options > .sep, .host-options-inline) { display: none; }
   .app.ctx-tight .bar.ctx .acts .xf { display: none; }
-  /* The color popover becomes a bottom sheet. */
-  .pop:has(.colors) { left: 12px !important; right: 12px !important; top: auto !important; bottom: var(--pixiful-edge-b) !important; width: auto !important; border-radius: 20px; max-height: 60%; overflow: auto; overscroll-behavior: contain; }
-  .pop:has(.colors) .colors { width: 100%; }
-  .pop:has(.colors) .sheet-done { display: inline-flex; }
-  .pop:has(.colors) .targets { flex-wrap: wrap; gap: 6px; min-width: 0; }
-  .pop:has(.colors) .targets .pin { display: none; }
-  .pop:has(.colors) .colors, .pop:has(.colors) .colors-body { grid-template-columns: minmax(0, 1fr); min-width: 0; }
   .pop:has(.options-pop) { max-width: calc(100% - 16px); }
   .app:has(.timeline-context:not([hidden])) .layer-list { min-height: 0; }
   .panel {
@@ -1185,8 +977,6 @@ button.toggle svg { width: 18px; height: 18px; }
   }
 }
 @container pe (max-width: 440px) {
-  .host-controls .host-select { flex-direction: column; align-items: stretch; gap: 2px; min-width: calc(var(--pixiful-ctl) + 2ch); }
-  .host-controls .host-select select { width: 100%; padding-inline-start: 6px; }
   .bar.lead .sep { display: none; }
 }
 

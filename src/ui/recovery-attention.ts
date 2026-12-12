@@ -2,7 +2,7 @@
  * The Main menu's recoverable-work attention: the badge, the notice and its announcement. The
  * Recover work dialog itself loads with the other rare dialogs (lazy-dialogs.ts).
  */
-import { describeTip, h, read, type Text } from "./dom.js";
+import { describeTip, h, read, setAttr, setProp, type Text } from "./dom.js";
 import { icon } from "./icons.js";
 import * as LazyDialogs from "./lazy-dialogs.js";
 import type { Workspace } from "./workspace.js";
@@ -14,10 +14,10 @@ export function refreshRecoveryAttention(ws: Workspace): void {
   const pending = provider.list().some((entry) => entry.attention && !entry.unavailable);
   // The host's words as given; the editor's own follow the language.
   const text: Text = provider.labels?.attention ?? ws.l("chrome.recovery.attention");
-  recoveryBadge.hidden = !pending;
+  setProp(recoveryBadge, "hidden", !pending);
   ws.recoveryAttention = pending ? text : null;
   // While work is waiting, the description says so instead of repeating the tooltip.
-  if (pending) docBtn.setAttribute("aria-description", read(text));
+  if (pending) setAttr(docBtn, "aria-description", read(text));
   else describeTip(docBtn);
   if (!pending) ws.recoveryToast.hide();
   else if (!ws.recoveryNoticeShown) {

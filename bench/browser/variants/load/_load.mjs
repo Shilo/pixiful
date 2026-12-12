@@ -184,5 +184,11 @@ export function iframe(root, src) {
   return f;
 }
 
+/** After timing, return focus inside the same tab before its active document disappears. */
+export function removeFrame(f) {
+  if (document.activeElement === f && document.hasFocus()) window.focus();
+  f.remove();
+}
+
 /** Times on the iframe's clock as times on this page's clock. */
 export const toParentClock = (win, t) => t + win.performance.timeOrigin - performance.timeOrigin;

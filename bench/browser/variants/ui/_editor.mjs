@@ -94,7 +94,8 @@ export const rendererOf = (el) => el?.shadowRoot?.querySelector(".stage")?.datas
  * leaks into the next page of the same browser context.
  */
 export async function mountEditor(lib, root, { project, options = {}, renderer = null } = {}) {
-  const el = document.createElement("pixiful-editor");
+  // Frozen builds from before the rename register <pixel-editor>.
+  const el = document.createElement(lib.DEFAULT_TAG);
   el.options = options;
   el.style.cssText = "display:block;width:100%;height:100%";
   if (renderer) localStorage.setItem("pixiful-renderer", renderer);
@@ -177,15 +178,23 @@ export async function settle(frames = 3) {
  * without it composites inside the first frame's draw, so it gets the same single frame: an extra
  * frame there would add about one frame interval to that build only.
  */
-export async function untilPresented(el, maxFrames = 2000) {
+export async function untilPresented(el, start) {
   const vp = el.ws?.viewport;
   const busy = () => vp?.source?.busy ?? vp?.frameSource?.busy ?? false;
-  await nextFrame();
-  await nextTask();
-  for (let i = 0; i < maxFrames && busy(); i++) {
+  // The longest interval between post-frame tasks includes the wait for refresh.
+  // It is a responsiveness proxy, not a measurement of CPU time.
+  let longest = 0;
+  for (let i = 0; i <= 2000; i++) {
     await nextFrame();
     await nextTask();
+    if (start !== undefined) {
+      const end = now();
+      longest = Math.max(longest, end - start);
+      start = end;
+    }
+    if (!busy()) return longest;
   }
+  throw new Error("Recomposite did not finish within 2000 additional frames");
 }
 
 let pointerKind = "mouse";
@@ -259,8 +268,8 @@ export async function measureEvent(fire, { counter, frames = 2, profiler, shown 
     await nextTask();
     const scriptMs = now() - t0;
     const writes = counter?.take() ?? 0;
-    await untilPresented(shown);
-    return { scriptMs: now() - t0, syncMs: scriptMs, frameMs: 0, writes, frameWrites: counter?.take() ?? 0 };
+    const maxGapMs = await untilPresented(shown, t0);
+    return { scriptMs: now() - t0, syncMs: scriptMs, maxGapMs, frameMs: 0, writes, frameWrites: counter?.take() ?? 0 };
   }
   const frameStarts = [];
   const frameEnds = [];
@@ -306,6 +315,7 @@ export async function runEvents(n, fireAt, opts) {
   const writes = [];
   const frameWrites = [];
   const sync = [];
+  const gaps = [];
   opts.profiler?.reset();
   for (let i = 0; i < n; i++) {
     // Untimed; may be async (an idle gap before the event).
@@ -317,9 +327,11 @@ export async function runEvents(n, fireAt, opts) {
     writes.push(m.writes);
     frameWrites.push(m.frameWrites);
     if (m.syncMs !== undefined) sync.push(m.syncMs);
+    if (m.maxGapMs !== undefined) gaps.push(m.maxGapMs);
   }
   const metrics = { events: n, frameMs: frame, writes, frameWrites };
   if (sync.length) metrics.syncMs = sync;
+  if (gaps.length) metrics.maxGapMs = gaps;
   if (opts.profiler) metrics.profile = opts.profiler.snapshot();
   return { samples, metrics };
 }

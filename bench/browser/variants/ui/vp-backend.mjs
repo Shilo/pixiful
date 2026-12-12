@@ -6,6 +6,7 @@
 // Params: res (1080 | 2160), layers, zoom (optional, set after the fit), gap (ms idle before
 // each frame step, default 0), op:
 //   stroke   one pencil segment per animation frame (pointer moves over the existing image)
+//   tour     verified stroke, overlay, pan, zoom and fresh-device mount, once per fresh page
 //   overlay  an overlay-only frame per animation frame (what an ants tick or hover costs)
 //   pan      panBy 7 device px per animation frame
 //   zoom     one zoom step in or out per animation frame
@@ -162,8 +163,53 @@ async function untilShown(s, act) {
   return performance.now() - t;
 }
 
+// One page per backend per round. Keep readback, digest, undo, device teardown and
+// verification out of the per-frame samples. Reuse exactly the individual trajectories.
+async function tour(ctx) {
+  const s = ctx.state;
+  const ed = s.vp.editor;
+  const pixels = () => ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId).data;
+  const before = pixels().slice();
+  const edits = ed.doc.history.size;
+  const metrics = { renderer: s.renderer };
+  s.el.setColor("#fa6313");
+  s.el.setBrushSize(12);
+  await settle(2);
+  let samples;
+  for (const op of ["stroke", "overlay", "pan", "zoom"]) {
+    if (document.hidden) throw new Error("Background measurement");
+    s.op = op;
+    const result = await run(1, ctx);
+    if (rendererOf(s.el) !== s.renderer || result.samples.length !== 60) throw new Error("Backend or frame count changed");
+    metrics[op] = result.samples;
+    metrics[op + "Gap"] = result.metrics.interval;
+    if (op !== "stroke") continue;
+    samples = result.samples;
+    const x = s.w / 10, y = s.h / 2;
+    if (ed.doc.history.size !== edits + 1 || pixels()[y * s.w + x] !== 0xff1363fa) throw new Error("Stroke missed");
+    const [ox, oy, z] = s.canvas.dataset.view.split(",").map(Number);
+    const rgba = await s.canvas[Symbol.for("pixiful.readScreen")](
+      Math.floor(ox + (x + 0.5) * z), Math.floor(oy + (y + 0.5) * z), 1, 1, true,
+    );
+    if (String(rgba) !== "250,99,19,255") throw new Error("Unexpected stroke landmark " + rgba);
+    const hash = await crypto.subtle.digest("SHA-256", pixels());
+    metrics.sha256 = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+  }
+  ed.undo();
+  const restored = pixels();
+  if (ed.doc.history.size !== edits || before.some((word, i) => word !== restored[i])) throw new Error("Bad stroke undo");
+  s.el.remove();
+  s.el = null;
+  await settle(2);
+  const mount = await mountTimed(ctx.root, s.renderer);
+  metrics.first = mount.first;
+  metrics.backend = mount.shown;
+  return { samples, metrics };
+}
+
 export async function run(n, ctx) {
   const s = ctx.state;
+  if (s.op === "tour") return tour(ctx);
   const out = { samples: [], metrics: { interval: [] } };
   for (let k = 0; k < n; k++) {
     if (s.op === "init") {

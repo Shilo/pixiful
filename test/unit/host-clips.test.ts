@@ -171,6 +171,106 @@ describe("clips: onion skin", () => {
 });
 
 describe("clips: validation and lifetime", () => {
+  it("indexes only the needed prefix when all short clips use early frames", () => {
+    const { ctl, editor } = harness();
+    const frames = Array.from({ length: 128 }, (_, i) => ({ key: String(i) }));
+    const ids = ctl.load({ width: 4, height: 4, layers: [{ key: "art" }], frames }).frames;
+    const last = editor.doc.frames.at(-1)!;
+    const id = last.id;
+    let reads = 0;
+    Object.defineProperty(last, "id", { get() { reads++; return id; } });
+    ctl.setClips(Array.from({ length: 4 }, (_, i) => ({
+      key: String(i), name: "Loop",
+      occurrences: Array.from({ length: 8 }, (_, j) => ({ frameId: ids[String((i + j) % 4)]! })),
+    })));
+    expect(reads).toBe(0);
+  });
+
+  it("bounds repeated frame searches across many short clips during installation and pruning", () => {
+    const { ctl, editor } = harness();
+    const frames = Array.from({ length: 128 }, (_, i) => ({ key: String(i) }));
+    const ids = ctl.load({ width: 4, height: 4, layers: [{ key: "art" }], frames }).frames;
+    const clips = Array.from({ length: 64 }, (_, i) => ({
+      key: String(i), name: "Loop",
+      occurrences: [{ frameId: ids["126"]!, alternateFrameId: ids["127"]! }, { frameId: ids["127"]! }],
+    }));
+    const first = editor.doc.frames[0]!;
+    const id = first.id;
+    let reads = 0;
+    Object.defineProperty(first, "id", { get() { reads++; return id; } });
+    ctl.setClips([{ key: "long", name: "Loop", occurrences: clips.flatMap((c) => c.occurrences) }]);
+    expect.soft(reads).toBeLessThan(10);
+    reads = 0;
+    ctl.setClips(clips);
+    const installation = reads;
+    reads = 0;
+    editor.doc.removeFrame(ids["127"]!);
+    const removal = reads;
+    expect(editor.clips).toHaveLength(clips.length);
+    for (const clip of editor.clips!) expect(clip.occurrences).toEqual([{ frameId: ids["126"]! }]);
+    expect.soft(installation).toBeLessThan(clips.length);
+    expect(removal).toBeLessThan(clips.length);
+  });
+
+  it("refuses an unknown address before reading any later host fields", () => {
+    const { ctl, editor } = harness();
+    const occurrences = [{ frameId: "missing", get duration(): number { throw new Error("read too far"); } }];
+    expect(() => ctl.setClips([{ key: "walk", name: "Walk", occurrences }])).toThrow(/position 1: frame/);
+    expect(editor.clips).toBeNull();
+  });
+
+  it("reports sparse clip and position arrays as invalid input", () => {
+    const { ctl, editor } = harness();
+    expect(() => ctl.setClips(new Array(1))).toThrow(/Clip 1 is not an object/);
+    expect(() => ctl.setClips([{ key: "walk", name: "Walk", occurrences: new Array(1) }])).toThrow(/position 1 needs a frameId/);
+    expect(editor.clips).toBeNull();
+  });
+
+  it("does not install stale positions when reading a later label removes a referenced frame", () => {
+    const { ctl, editor } = harness();
+    const frames = Array.from({ length: 66 }, (_, i) => ({ key: String(i) }));
+    const ids = ctl.load({ width: 4, height: 4, layers: [{ key: "art" }], frames }).frames;
+    const removed = ids["65"]!;
+    const occurrences = Array.from({ length: 32 }, (_, i) => ({
+      frameId: i ? ids["0"]! : removed,
+      get label() {
+        if (i === 31) expect(ctl.execute({ type: "delete-frame", frameId: removed }).ok).toBe(true);
+        return "";
+      },
+    }));
+    expect(() => ctl.setClips([{ key: "walk", name: "Walk", occurrences }])).toThrow(/position 1: frame/);
+    expect(editor.clips).toBeNull();
+  });
+
+  it("copies long clip replacements and validates reused input against the current frames", () => {
+    const { ctl, editor } = harness();
+    const frames = Array.from({ length: 65 }, (_, i) => ({ key: String(i) }));
+    const ids = ctl.load({ width: 4, height: 4, layers: [{ key: "art" }], frames }).frames;
+    const occurrences = Array.from({ length: 128 }, (_, i) => ({
+      frameId: ids[String(i % frames.length)]!, alternateFrameId: ids["64"]!, label: "", duration: 100.6,
+    }));
+    const clip = { key: "loop", name: "Loop", occurrences };
+    ctl.setClips([clip]);
+    ctl.setActiveClip("loop", 0);
+    const original = editor.activeClip!;
+    expect(original.occurrences[0]).toEqual({ ...occurrences[0], duration: 101 });
+    expect(Object.isFrozen(original.occurrences[0])).toBe(true);
+    occurrences[0]!.label = "Start";
+    ctl.setClips([{ ...clip, name: "Walk" }]);
+    expect(original.occurrences[0]!.label).toBe("");
+    expect(editor.activeClip?.occurrences[0]!.label).toBe("Start");
+    expect(editor.activeOccurrence).toBe(0);
+
+    // The same input now names an alternate that no longer exists in the document.
+    expect(ctl.execute({ type: "delete-frame", frameId: ids["64"]! }).ok).toBe(true);
+    const before = editor.clips;
+    expect(() => ctl.setClips([clip])).toThrow(/position 1: alternateFrameId is not in the current document/);
+    expect(editor.clips).toBe(before);
+    ctl.undo();
+    ctl.setClips([clip]);
+    expect(editor.activeClip?.occurrences[0]?.alternateFrameId).toBe(ids["64"]);
+  });
+
   it("refuses unknown frames, empty clips, duplicate keys and bad positions, changing nothing", () => {
     const { ctl, F } = working();
     ctl.setActiveClip("walk", 1);

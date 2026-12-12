@@ -8,8 +8,8 @@
 import { baseUrl } from "../ai-error.js";
 import { fail, http, type HttpFailure, type HttpOptions } from "../ai-http.js";
 import { fitMask, fitSource, type Size } from "../ai-image.js";
-import { betweenPrompt, ENHANCE, enhanceInstruction, enhancePictures, enhanceTokens, FILL_BETWEEN, inBetweens, listOr, pixelPrompt, tokenCost } from "../ai-shared.js";
-import { wholeWords, withCaptions } from "../ai-captions.js";
+import { betweenPrompt, ENHANCE, enhanceInstruction, enhancePictures, enhanceTokens, FILL_BETWEEN, inBetweens, listOr, pixelPrompt, tokenCost, wholeWords } from "../ai-shared.js";
+import { withCaptions } from "../ai-captions.js";
 import type { AiEnhanceContext, AiModelInfo, AiOutputImage, AiProvider, AiRaster, AiReadContext, AiRequest, AiResult, AiRunContext } from "../types.js";
 import { chooseSize, ENHANCE_MODELS, responseRefusal, responseText, type ResponsesReply } from "./openai-util.js";
 

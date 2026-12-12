@@ -12,10 +12,18 @@ export interface Replacement {
   mount(): void;
 }
 
+export type StandaloneSaveFormat = "pixiful" | "aseprite";
+
+interface SaveDestination {
+  format: StandaloneSaveFormat;
+  write(blob: Blob): Promise<void>;
+}
+
 /** Private standalone integration. Hosts keep their existing document and save APIs. */
 export const standaloneRecovery = new WeakMap<Element, {
   replace(transition: Replacement): Promise<boolean>;
   saveBlocked(): string | undefined;
+  startSave(title: string): Promise<SaveDestination | Error>;
   saveFinished(): void;
   dialogsClosed(): void;
   supersedeLaunch(): void;

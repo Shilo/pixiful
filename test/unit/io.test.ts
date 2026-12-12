@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   PixelDocument, deserializeProject, encodeGif, projectToJSON, rgba, Selection, PixelBuffer,
-  flipHorizontal, rotateClockwise, spritesheet, parsePaletteText, toHex, parseHex, medianCut,
+  flipHorizontal, rotateClockwise, floodFill, spritesheet, parsePaletteText, toHex, parseHex, medianCut,
 } from "../../src/core/index.js";
 import { decodeGif } from "./gif-decoder.js";
 
@@ -83,6 +83,24 @@ describe("GIF encoder", () => {
 });
 
 describe("selection and transforms", () => {
+  it("extracts dense masks with live holes, nonbinary bytes and a partial final word", () => {
+    const w = 67, h = 65;
+    const pixels = Uint32Array.from({ length: w * h }, (_, i) => i + 1);
+    const buf = new PixelBuffer(w, h, pixels);
+    for (const offset of [0, 1, 4]) {
+      const mask = new Uint8Array(pixels.length + offset).subarray(offset).fill(1);
+      const sel = new Selection(w, h, mask, { x: 0, y: 0, w, h });
+      const solid = sel.extract(buf);
+      mask.fill(0, 127, 203);
+      mask.set([0, 255, 2, 0], mask.length - 4);
+      const result = sel.extract(buf);
+      expect(result.data).toEqual(pixels.map((value, i) => mask[i] ? value : 0));
+      result.data.fill(0);
+      expect(solid.data).toEqual(pixels);
+      expect(buf.data[0]).toBe(1);
+    }
+  });
+
   it("rect selection, invert and extract", () => {
     const s = Selection.rect(4, 4, { x: 1, y: 1, w: 2, h: 2 })!;
     expect(s.contains(1, 1)).toBe(true);
@@ -160,12 +178,116 @@ describe("selection and transforms", () => {
     }
     expect(selection.edges()).toEqual(reference);
   });
+  it("matches a four-neighbor search for disconnected, branching and solid wand regions", () => {
+    let seed = 31;
+    for (let n = 0; n < 80; n++) {
+      const w = 1 + n % 19, h = 1 + n % 13;
+      const data = Uint32Array.from({ length: w * h }, () => {
+        seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+        return seed >>> 28 < n % 17 ? 1 : 0xff123456;
+      });
+      const original = data.slice();
+      const start = seed % data.length;
+      const b = new PixelBuffer(w, h, data);
+      for (const global of [false, true]) {
+        const expected = new Uint8Array(w * h);
+        const queue = global ? Array.from(data.keys()) : [start];
+        for (const i of queue) {
+          if (expected[i] || data[i] !== original[start]) continue;
+          expected[i] = 1;
+          if (global) continue;
+          if (i % w) queue.push(i - 1);
+          if (i % w < w - 1) queue.push(i + 1);
+          if (i >= w) queue.push(i - w);
+          if (i + w < data.length) queue.push(i + w);
+        }
+        const sel = Selection.wand(b, start % w, Math.floor(start / w), global)!;
+        expect(sel.mask).toEqual(expected);
+        expect(sel.bounds).toEqual(floodFill(b.clone(), start % w, Math.floor(start / w), 2, { global }));
+        expect(data).toEqual(original);
+      }
+    }
+  });
+  it("preserves flood-fill bounds when both sides of a ring queue the same span", () => {
+    const b = new PixelBuffer(3, 3);
+    b.data[4] = 1;
+    const sel = Selection.wand(b, 0, 0)!;
+    expect([...sel.mask]).toEqual([1, 1, 1, 1, 0, 1, 1, 1, 1]);
+    expect(sel.bounds).toEqual({ x: -1, y: 0, w: 4, h: 3 });
+  });
+  it("keeps mask-derived bounds for fractional selection dimensions", () => {
+    const sel = Selection.rect(3.5, 2, { x: 1, y: 0, w: 1, h: 1 })!;
+    expect(sel.invert()!.bounds).toEqual({ x: 0, y: 0, w: 4, h: 1 });
+  });
+  it("keeps exact inverse bounds for every edge strip, corner and interior rectangle", () => {
+    for (let x = 0; x < 5; x++) for (let y = 0; y < 4; y++) {
+      for (let w = 1; w <= 5 - x; w++) for (let h = 1; h <= 4 - y; h++) {
+        const sel = Selection.rect(5, 4, { x, y, w, h })!;
+        const inv = sel.invert();
+        const bits = sel.mask.map(bit => 1 - bit);
+        const expected = Selection.fromMask(5, 4, bits);
+        expect(inv?.bounds).toEqual(expected?.bounds);
+        expect(inv?.mask).toEqual(expected?.mask);
+      }
+    }
+  });
+  it("rotates odd-sized strips including hidden RGB and offset input views", () => {
+    const data = new Uint32Array(521 * 515 + 1).subarray(1);
+    for (let i = 0; i < data.length; i++) data[i] = i;
+    const b = new PixelBuffer(521, 515, data);
+    const r = rotateClockwise(b);
+    expect(r.data.every((word, i) => word === (514 - i % 515) * 521 + Math.floor(i / 515))).toBe(true);
+    expect(rotateClockwise(rotateClockwise(rotateClockwise(r))).data.every((word, i) => word === i)).toBe(true);
+  });
   it("magic wand selects contiguous color", () => {
     const b = new PixelBuffer(3, 1);
     b.set(2, 0, red);
     const s = Selection.wand(b, 0, 0)!;
     expect(s.contains(1, 0)).toBe(true);
     expect(s.contains(2, 0)).toBe(false);
+  });
+  it("magic wand finds separated same-color pixels in global mode without selecting sentinel pixels", () => {
+    const b = new PixelBuffer(3, 4, Uint32Array.from([
+      1, 7, 1,
+      2, 1, 3,
+      3, 2, 1,
+      1, 7, 1,
+    ]));
+    const contiguous = Selection.wand(b, 1, 0)!;
+    const global = Selection.wand(b, 1, 0, true)!;
+    expect(contiguous.bounds).toEqual({ x: 1, y: 0, w: 1, h: 1 });
+    expect([...contiguous.mask]).toEqual([0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(global.bounds).toEqual({ x: 1, y: 0, w: 1, h: 4 });
+    expect([...global.mask]).toEqual([0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0]);
+  });
+  it("magic wand scans the full mask when a buffer slice can replace pixels", () => {
+    class ReplacingSlice extends Uint32Array<ArrayBuffer> {
+      override slice() { return Uint32Array.from([7, 0, 1]); }
+    }
+    const data = new ReplacingSlice(new ArrayBuffer(12));
+    data.set([7, 0, 7]);
+    const b = new PixelBuffer(1, 3, data);
+    expect([...Selection.wand(b, 0, 0)!.mask]).toEqual([1, 0, 1]);
+  });
+  it("magic wand leaves a caller's slice getter to the clone operation", () => {
+    const data = Uint32Array.from([7, 0, 7]);
+    let reads = 0;
+    Object.defineProperty(data, "slice", {
+      get: () => ++reads === 1 ? () => Uint32Array.from([7, 0, 1]) : Uint32Array.prototype.slice,
+    });
+    expect([...Selection.wand(new PixelBuffer(1, 3, data), 0, 0)!.mask]).toEqual([1, 0, 1]);
+    expect(reads).toBe(1);
+  });
+  it("magic wand keeps overridden clone bytes even when the slice getter removes itself", () => {
+    const data = Uint32Array.from([7, 0, 7]);
+    Object.defineProperty(data, "slice", {
+      configurable: true,
+      get() {
+        Reflect.deleteProperty(data, "slice");
+        return () => Uint32Array.from([7, 0, 1]);
+      },
+    });
+    expect([...Selection.wand(new PixelBuffer(1, 3, data), 0, 0)!.mask]).toEqual([1, 0, 1]);
   });
   it("flips and rotates", () => {
     const b = new PixelBuffer(2, 1, new Uint32Array([red, green]));

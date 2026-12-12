@@ -7,7 +7,7 @@
 // default document (the click must make the document dirty).
 // metrics: readyMs (editor ready), entryMs (main entry script response end), mountChunkMs
 // (editor chunk response end), requests (resource entries).
-import { appUrl, clearRecovery, click, dims, frameIn, iframe, projectText, rendererOf, taskIn, toParentClock, until, usePointer } from "./_load.mjs";
+import { appUrl, clearRecovery, click, dims, frameIn, iframe, projectText, removeFrame, rendererOf, taskIn, toParentClock, until, usePointer } from "./_load.mjs";
 
 export const meta = { description: "Standalone app cold start to first pencil input" };
 
@@ -20,7 +20,7 @@ export async function setup(params, ctx) {
   }
 }
 
-function seedDraft(project) {
+export function seedDraft(project) {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open("pixiful-recovery", 1);
     request.onupgradeneeded = () => {
@@ -81,7 +81,7 @@ async function once(ctx, i) {
   } finally {
     // This edit was a timing probe. Keep its pagehide write out of the next fixture.
     f.contentDocument?.querySelector("pixiful-editor")?.markSaved?.();
-    f.remove();
+    removeFrame(f);
   }
 }
 

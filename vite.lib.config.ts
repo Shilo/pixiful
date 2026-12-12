@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { editorChunk } from "./scripts/editor-chunk.js";
 import { minifyCssLiterals } from "./scripts/minify-css.mjs";
 import { buildIdentity } from "./scripts/release-plan.mjs";
 
@@ -39,6 +40,7 @@ export default defineConfig({
         comments: { legal: true },
         entryFileNames: "[name].js",
         chunkFileNames: "chunks/[name]-[hash].js",
+        codeSplitting: { groups: [editorChunk] },
       },
     },
   },

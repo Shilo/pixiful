@@ -10,7 +10,7 @@ import type { AiHost } from "./ai-surface.js";
 import { decodeImage, h, icon, tip } from "./ai-kit.js";
 import { KEYS } from "./ai-hints.js";
 
-export const PICS_CSS = `
+export const PICS_CSS = /* css */ `
 .ai-pics { flex: 0 1 auto; display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .ai-pic { flex: none; display: inline-flex; align-items: center; border-radius: 6px; background: var(--pixiful-fill); }
 .ai-pic button { min-width: 0; height: var(--pixiful-ctl); padding: 0 4px; border-radius: 6px; }
@@ -20,8 +20,7 @@ export const PICS_CSS = `
 .ai-pic-off canvas, .ai-pic-off .ai-pic-as { opacity: .45; }
 .ai-pic-off canvas { filter: grayscale(1); }
 .ai-pic-as { padding: 0 4px 0 2px; font-size: 11px; white-space: nowrap; color: var(--pixiful-muted); }
-.ai-pic-img { display: inline-flex; align-items: center; gap: 3px; }
-.ai-pic-img { position: relative; }
+.ai-pic-img { display: inline-flex; align-items: center; gap: 3px; position: relative; }
 .ai-pic-img.ai-noted::after { content: ""; position: absolute; right: 2px; top: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--pixiful-accent); }
 .ai-pic-note { width: 150px; height: var(--pixiful-ctl); padding: 0 4px; border: 0; border-radius: 6px; background: var(--pixiful-bg, transparent); color: inherit; font: inherit; font-size: 12px; }
 .ai-bar.ai-drop { outline: 2px dashed var(--pixiful-accent); outline-offset: -2px; }
@@ -65,11 +64,19 @@ function blocky(px: Uint32Array, w: number, hgt: number, n: number): boolean {
 }
 
 /** Nearest neighbor to `w` × `h`. */
-function nearest(r: AiRaster, w: number, h: number): AiRaster {
-  const px = new Uint32Array(r.data.slice().buffer);
+function nearest(r: AiRaster, w: number, h: number, px = pictureWords(r.data)): AiRaster {
   const out = new Uint32Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out[y * w + x] = px[Math.floor((y * r.height) / h) * r.width + Math.floor((x * r.width) / w)]!;
+  for (let y = 0; y < h; y++) {
+    const row = Math.floor((y * r.height) / h) * r.width;
+    for (let x = 0; x < w; x++) out[y * w + x] = px[row + Math.floor((x * r.width) / w)]!;
+  }
   return { width: w, height: h, data: new Uint8ClampedArray(out.buffer) };
+}
+
+/** Synchronous sampling only reads the input. Copy solely when a word view cannot use its offset. */
+function pictureWords(bytes: AiRaster["data"]): Uint32Array {
+  if (bytes.byteOffset % 4 || bytes.byteLength % 4) return new Uint32Array(bytes.slice().buffer);
+  return new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
 }
 
 /** Area average with alpha weighting (no dark fringes), for a photo or a shrink that isn't by a whole step. */
@@ -99,8 +106,8 @@ function smooth(r: AiRaster, w: number, h: number): AiRaster {
 export function fitPicture(r: AiRaster): AiRaster {
   const side = Math.max(r.width, r.height);
   if (side > MAX) {
-    const px = new Uint32Array(r.data.slice().buffer);
-    for (let n = Math.ceil(side / MAX); n <= 32; n++) if (blocky(px, r.width, r.height, n)) return nearest(r, r.width / n, r.height / n);
+    const px = pictureWords(r.data);
+    for (let n = Math.ceil(side / MAX); n <= 32; n++) if (blocky(px, r.width, r.height, n)) return nearest(r, r.width / n, r.height / n, px);
     const k = side / MAX;
     return smooth(r, Math.max(1, Math.round(r.width / k)), Math.max(1, Math.round(r.height / k)));
   }

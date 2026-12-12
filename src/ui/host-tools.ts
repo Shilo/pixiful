@@ -2,10 +2,11 @@
  * Host-provided chrome: host controls, tool options and status, host tool buttons and the host Save control.
  */
 import { parseHex, red, green, blue, TRANSPARENT, type Color } from "../core/index.js";
-import { h, mod, setAttr, setData, setProp, setText, setTip, tip } from "./dom.js";
+import { h, setAttr, setData, setProp, setText, setTip, tip } from "./dom.js";
 import type { HostChrome } from "../host/types.js";
-import { icon } from "./icons.js";
-import { RESERVED_KEYS, type HostToolEntry, hostTip, hostIcon } from "./workspace-shared.js";
+import { renderSaveButton, hostSaveText } from "./save-button.js";
+import { updateHostControls } from "./host-chrome.js";
+import type { HostToolEntry } from "./workspace-shared.js";
 import * as Popovers from "./popovers.js";
 import * as OptionsBar from "./tool-options.js";
 import * as Layout from "./layout.js";
@@ -41,9 +42,9 @@ export function setHostChrome(ws: Workspace, chrome: HostChrome | null, matchesT
     ws.queueRender();
   }
   ws.matchesHostTool = matchesTool;
-  ws.hostControls.update(chrome?.controls);
+  updateHostControls(ws.els.hostControls, chrome?.controls);
   setProp(ws.els.hostControls, "hidden", !chrome?.controls?.length);
-  ws.timelineControls.update(chrome?.timelineControls);
+  updateHostControls(ws.els.timelineControls, chrome?.timelineControls);
   setProp(ws.els.timelineControls, "hidden", !chrome?.timelineControls?.length);
   ws.syncPanels();
   setProp(ws.els.toolbarFit, "hidden", !chrome?.fitLabel);
@@ -65,8 +66,14 @@ export function setHostChrome(ws: Workspace, chrome: HostChrome | null, matchesT
   }
 }
 
+/**
+ * Letters the editor's own shortcuts use without a modifier (tools, L, O, X, H, F, W and so on). A host
+ * tool's shortcut may not take one of them.
+ */
+const RESERVED_KEYS = "abcdefghilmnosuvwxyz";
+
 /** True when a letter is one of the editor's own shortcuts (a host tool may not use it). */
-export function reservedKey(ws: Workspace, key: string): boolean {
+export function reservedKey(key: string): boolean {
   return RESERVED_KEYS.includes(key.toLowerCase());
 }
 
@@ -103,38 +110,6 @@ export function setHostTools(ws: Workspace, tools: HostToolEntry[]): void {
   Layout.requestLayout(ws);
 }
 
-export function renderSaveButton(ws: Workspace): void {
-  const btn = ws.els.saveBtn;
-  if (!btn) return;
-  setProp(btn, "hidden", !ws.saveShown);
-  // Inline feedback (a host's feedback: "button") shows the outcome on Save; otherwise it is a notice.
-  // A pending save is aria-disabled, never disabled, so a keyboard user keeps focus on Save;
-  // FileIO.save refuses a second request meanwhile.
-  const inline = !ws.saving && ws.hostSaveControl?.feedback === "button";
-  const pending = ws.saving || ws.hostSaveStatus === "saving";
-  setAttr(btn, "aria-disabled", pending ? "true" : null);
-  setAttr(btn, "aria-busy", String(pending));
-  const label = ws.saveLabel;
-  const text = pending && !inline ? ws.t("chrome.save.saving") : label;
-  const detail = [inline && hostSaveText(ws), ws.hostSaveControl?.detail].filter(Boolean).join(" ");
-  const shortcut = `${mod}S`;
-  const indicator = ws.els.saveIndicator;
-  const state = inline ? ws.hostSaveStatus : pending ? "saving" : "idle";
-  setProp(indicator, "hidden", state === "idle");
-  if (setData(indicator, "state", state)) {
-    indicator.innerHTML = state === "saved" ? icon("check") : state === "error" ? icon("close") : "";
-  }
-  setAttr(btn, "aria-label", text);
-  setTip(btn, tip(label.replaceAll("|", "/"), shortcut, detail.replaceAll("|", "/")));
-  setAttr(btn, "aria-description", [shortcut, detail].filter(Boolean).join(". "));
-}
-
-/** What the host said about its save, else the editor's words for the state, in the language of the moment. */
-export function hostSaveText(ws: Workspace): string {
-  const status = ws.hostSaveStatus;
-  return ws.hostSaveMessage || (status === "saved" ? ws.t("chrome.save.saved") : status === "error" ? ws.t("chrome.save.failed") : status === "saving" ? ws.t("chrome.save.saving") : "");
-}
-
 /** Shows or hides the native Save button and sets its label (host controller). */
 export function setHostSaveControl(ws: Workspace, control: { visible: boolean; label: string | null; compactLabel: string | null; feedback?: "button"; detail?: string } | null): void {
   ws.hostSaveControl = control;
@@ -155,3 +130,43 @@ export function setHostSaveState(ws: Workspace, status: "idle" | "saving" | "sav
   renderSaveButton(ws);
   for (const listener of [...ws.hostSaveListeners]) listener(status);
 }
+
+/** A host tool's tooltip ("|" separates the tooltip's parts, so host text never contains one). The host's own words: shown as given. */
+function hostTip(t: HostToolEntry): string {
+  const clean = (v: string | null) => (v ?? "").replaceAll("|", "/") || undefined;
+  return tip(clean(t.label)!, clean(t.key), clean(t.about));
+}
+
+/** Builds a host tool's icon from path data with createElementNS: host text never reaches innerHTML. */
+function hostIcon(paths: readonly string[]): SVGSVGElement {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  const attrs: Record<string, string> = { class: "icon", viewBox: "0 0 24 24", width: "20", height: "20", fill: "none", stroke: "currentColor", "stroke-width": "1.75", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", focusable: "false" };
+  for (const [k, v] of Object.entries(attrs)) svg.setAttribute(k, v);
+  for (const d of paths) {
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", d);
+    svg.append(p);
+  }
+  return svg;
+}
+
+function appendToolButtons(ws: Workspace, box: HTMLElement, anchor: HTMLElement): void {
+  ws.hostTools.forEach((t, i) => {
+    const b = h("button", {
+      type: "button",
+      "aria-label": t.label,
+      "aria-pressed": String(t.active()),
+      "data-tip": hostTip(t),
+      onclick: () => {
+        ws.callHost(() => t.select());
+        Popovers.closePopover(ws);
+        anchor.isConnected && ws.els.rail.querySelector<HTMLElement>(`[data-host-tool="${i}"]`)?.focus();
+      },
+    });
+    b.append(hostIcon(t.icon));
+    box.append(b);
+  });
+}
+
+export const hostUI = { updateHostControls, appendToolButtons, hostIcon };

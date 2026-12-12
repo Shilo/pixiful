@@ -17,6 +17,10 @@ export class KeyedList<T> {
     private readonly create: (item: T, index: number) => KeyedRow<T>,
   ) {}
 
+  get(key: string): HTMLElement | null {
+    return this.rows.get(key)?.node ?? null;
+  }
+
   /** Removes every row, for a change every row was built from (the document, its size, a policy). */
   reset(): void {
     for (const row of this.rows.values()) row.node.remove();

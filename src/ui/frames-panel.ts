@@ -2,11 +2,12 @@
  * The Animate panel: keyed frame tiles, playback, frame menu and frame timing.
  */
 import { keyed } from "../index.js";
-import { clear, h, setAttr, setProp, setText, toggleClass } from "./dom.js";
+import type { PixelDocument } from "../core/index.js";
+import type { ClipOccurrence } from "../editor/editor.js";
+import { h, setAttr, setProp, setText, toggleClass } from "./dom.js";
 import { icon } from "./icons.js";
 import type { MenuItem } from "./menu.js";
 import { KeyedList, type KeyedRow } from "./keyed.js";
-import type { FrameTile } from "./workspace-shared.js";
 import * as Dialogs from "./dialogs.js";
 import * as Popovers from "./popovers.js";
 import type { Workspace } from "./workspace.js";
@@ -18,7 +19,7 @@ export function presentTimeline(ws: Workspace, open: boolean): void {
   toggleClass(ws.els.frames, "context-only", !open && hasContext);
 }
 
-export function revealFrame(ws: Workspace, tile = ws.els.frameList.querySelector<HTMLElement>(".frame-current")): void {
+export function revealFrame(ws: Workspace, tile = ws.filmstrip?.current): void {
   const list = ws.els.frameList;
   if (!tile || !list.clientWidth) return;
   const track = list.getBoundingClientRect();
@@ -32,23 +33,8 @@ export function renderFrames(ws: Workspace): void {
   const ed = ws.editor;
   const doc = ed.doc;
   const e = ws.els;
-  // With host clips the filmstrip shows the active clip's positions in order: a repeated source frame
-  // has a tile per position, and each tile edits that source frame. With clips but none active, none.
   const clipped = ed.clips !== null;
   const clip = ed.activeClip;
-  const tiles: FrameTile[] = clipped
-    ? (clip?.occurrences ?? []).flatMap((o, i, all): FrameTile[] => {
-        if (!doc.frame(o.frameId)) return [];
-        const first = all.findIndex((x) => x.frameId === o.frameId);
-        const label = o.label ?? String(i + 1);
-        // One sentence for each form, so another language orders its parts its own way.
-        const name = ws.t(o.label ? (first < i ? "frames.clipTileLabeledRepeat" : "frames.clipTileLabeled") : first < i ? "frames.clipTileRepeat" : "frames.clipTile", {
-          clip: clip!.name, position: i + 1, total: all.length, label: o.label, frame: doc.frameIndex(o.frameId) + 1, first: first + 1,
-        });
-        return [{ id: o.frameId, occ: i, label, name, repeat: first < i }];
-      })
-    : doc.frames.map((f, i) => ({ id: f.id, occ: null, label: String(i + 1), name: ws.t("frames.tile", { number: i + 1 }), repeat: false }));
-  const isCurrent = (t: { id: string; occ: number | null }) => (t.occ !== null ? t.occ === ed.activeOccurrence : t.id === ed.activeFrameId);
   const noClip = clipped && !clip;
   setProp(e.clipName, "hidden", !clipped || !e.timelineControls.hidden);
   setText(e.clipName, clipped ? (clip?.name ?? ws.t("frames.noClip")) : "");
@@ -57,46 +43,210 @@ export function renderFrames(ws: Workspace): void {
   setProp(e.playBtn, "disabled", noClip);
   const active = doc.frame(ed.activeFrameId);
   if (active && ws.root.activeElement !== e.frameDuration) setProp(e.frameDuration, "value", String(active.duration));
-  // Every tile is built from these: a change rebuilds them all (the document event clears the key).
-  const key = JSON.stringify([clipped, doc.width, doc.height, doc.can("frames")]);
-  const hadFocus = !!ws.root.activeElement && e.frameList.contains(ws.root.activeElement);
-  let list = ws.frameTiles;
-  if (key !== ws.lastFramesKey || !list) {
-    ws.lastFramesKey = key;
-    ws.lastTilesKey = "";
-    list?.reset();
-    clear(e.frameList);
-    list = ws.frameTiles = new KeyedList(e.frameList, (t) => `${t.occ ?? ""}:${t.id}`, (t) => frameTile(ws, t, isCurrent(t)));
+  (ws.filmstrip ??= new Filmstrip(ws)).render();
+}
+
+interface Tile {
+  id: string;
+  occ: number | null;
+  label: string;
+  repeat: boolean;
+  frame: number;
+  first: number;
+  customLabel?: string;
+}
+
+const tileKey = (id: string, occurrence: number | null) => `${occurrence ?? ""}:${id}`;
+
+function samePositions(a: readonly ClipOccurrence[] | null, b: readonly ClipOccurrence[] | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  // Timing and alternate artwork do not change a tile's source, label or key.
+  for (let i = 0; i < a.length; i++) {
+    const old = a[i];
+    const next = b[i];
+    if (old?.frameId !== next?.frameId || old?.label !== next?.label) return false;
   }
-  const tilesKey = JSON.stringify(tiles);
-  const moved = tilesKey !== ws.lastTilesKey;
-  if (moved) {
-    ws.lastTilesKey = tilesKey;
-    const created = new Set(list.update(tiles));
-    // A new tile's thumbnail is blank: paint it. Tiles that stay keep theirs.
-    for (const t of tiles) if (created.has(`${t.occ ?? ""}:${t.id}`)) ws.staleFrameThumbs.ids.add(t.id);
-    if (created.size) Thumbnails.queueThumbs(ws);
+  return true;
+}
+
+/** Rows and labels have separate inputs. Stepping only changes the current row. */
+export class Filmstrip {
+  current: HTMLElement | null = null;
+  private playing: HTMLElement | null = null;
+  private tabStop: HTMLElement | null = null;
+  private readonly rows: KeyedList<Tile>;
+  private doc: PixelDocument | null = null;
+  private width = 0;
+  private height = 0;
+  private editable = false;
+  private clipped = false;
+  private framesDirty = true;
+  private frameIds: string[] = [];
+  private positions: readonly ClipOccurrence[] | null = null;
+  private tiles: Tile[] = [];
+  private name: string | undefined;
+  private locale: string | null = null;
+
+  constructor(private readonly ws: Workspace) {
+    this.rows = new KeyedList(ws.els.frameList, (t) => tileKey(t.id, t.occ), (t) => {
+      ws.staleFrameThumbs.ids.add(t.id);
+      return frameTile(ws, t);
+    });
+    ws.els.frameList.addEventListener("keydown", (ev) => this.moveFocus(ev));
   }
-  // The selection: patch tiles in place.
-  for (const t of e.frameList.querySelectorAll<HTMLElement>(".frame")) {
-    const on = isCurrent({ id: t.dataset.id!, occ: t.dataset.occ !== undefined ? Number(t.dataset.occ) : null });
-    if (t.classList.contains("frame-current") === on) continue;
-    t.classList.toggle("frame-current", on);
-    t.setAttribute("aria-selected", String(on));
-    t.tabIndex = on ? 0 : -1;
-    if (on) {
-      revealFrame(ws, t);
-      if (e.frameList.contains(ws.root.activeElement)) t.focus({ preventScroll: true });
+
+  invalidateFrames(): void {
+    this.framesDirty = true;
+  }
+
+  invalidateNames(): void {
+    this.locale = null;
+  }
+
+  render(): void {
+    const { ws } = this;
+    const ed = ws.editor;
+    const { doc, activeClip } = ed;
+    const list = ws.els.frameList;
+    const hadFocus = list.contains(ws.root.activeElement);
+    const clipped = ed.clips !== null;
+    const editable = doc.can("frames");
+    const reset = doc !== this.doc || doc.width !== this.width || doc.height !== this.height ||
+      editable !== this.editable || clipped !== this.clipped;
+    if (reset) {
+      this.doc = doc;
+      this.width = doc.width;
+      this.height = doc.height;
+      this.editable = editable;
+      this.clipped = clipped;
+      this.rows.reset();
+    }
+    const framesChanged = (reset || this.framesDirty) &&
+      (doc.frames.length !== this.frameIds.length || doc.frames.some((frame, i) => frame.id !== this.frameIds[i]));
+    if (framesChanged) this.frameIds = doc.frames.map((frame) => frame.id);
+    this.framesDirty = false;
+    const positions = activeClip?.occurrences ?? null;
+    const changed = reset || framesChanged || !samePositions(positions, this.positions);
+    this.positions = positions;
+    if (changed) {
+      this.tiles = this.buildTiles();
+      if (this.rows.update(this.tiles).length) Thumbnails.queueThumbs(ws);
+    }
+    const name = activeClip?.name;
+    const namesChanged = changed || name !== this.name || ws.locale !== this.locale;
+    if (namesChanged) {
+      this.name = name;
+      this.locale = ws.locale;
+      // Rows are already in order. A rename or locale change only touches their accessible names.
+      let node = list.firstElementChild;
+      for (const tile of this.tiles) {
+        setAttr(node!, "aria-label", this.tileName(tile));
+        node = node!.nextElementSibling;
+      }
+    }
+
+    const next = this.findTile(ed.activeFrameId, ed.activeOccurrence);
+    const selectionChanged = this.current !== next;
+    if (selectionChanged) {
+      if (this.current) {
+        toggleClass(this.current, "frame-current", false);
+        setAttr(this.current, "aria-selected", "false");
+      }
+      this.current = next;
+      if (next) {
+        toggleClass(next, "frame-current", true);
+        setAttr(next, "aria-selected", "true");
+      }
+      this.setTabStop(next);
+    } else if (changed && !list.contains(this.tabStop)) this.setTabStop(next);
+    if (changed) this.syncPlayback(ed.displayFrameId);
+    if (selectionChanged || namesChanged) revealFrame(ws, next);
+    // Keep the roving focus when its row survives. When it leaves or the selection moves, follow selection.
+    if (hadFocus) {
+      if (!list.contains(ws.root.activeElement)) next?.focus();
+      else if (selectionChanged) next?.focus({ preventScroll: true });
     }
   }
-  if (!moved) return;
-  revealFrame(ws);
-  // The focused tile went with its frame: focus stays in the strip, on the current tile.
-  if (hadFocus && !e.frameList.contains(ws.root.activeElement)) e.frameList.querySelector<HTMLElement>(".frame-current")?.focus();
+
+  syncPlayback(id: string): void {
+    const ed = this.ws.editor;
+    const next = ed.playing ? this.findTile(id, ed.playOccurrence) : null;
+    if (next === this.playing) return;
+    if (this.playing) toggleClass(this.playing, "frame-playing", false);
+    this.playing = next;
+    if (next) toggleClass(next, "frame-playing", true);
+  }
+
+  private findTile(id: string, occurrence: number | null): HTMLElement | null {
+    if (!this.clipped) return this.rows.get(tileKey(id, null));
+    const position = occurrence === null ? undefined : this.positions?.[occurrence];
+    return position ? this.rows.get(tileKey(position.frameId, occurrence)) : null;
+  }
+
+  private setTabStop(next: HTMLElement | null): void {
+    if (this.tabStop === next) return;
+    if (this.tabStop) setProp(this.tabStop, "tabIndex", -1);
+    this.tabStop = next;
+    if (next) setProp(next, "tabIndex", 0);
+  }
+
+  private moveFocus(ev: KeyboardEvent): void {
+    const list = this.ws.els.frameList;
+    const focused = this.ws.root.activeElement;
+    if (focused?.parentElement !== list) return;
+    let next: Element | null;
+    switch (ev.key) {
+      case "ArrowLeft": case "ArrowUp": next = focused.previousElementSibling; break;
+      case "ArrowRight": case "ArrowDown": next = focused.nextElementSibling; break;
+      case "Home": next = list.firstElementChild; break;
+      case "End": next = list.lastElementChild; break;
+      default: return;
+    }
+    ev.preventDefault();
+    ev.stopPropagation();
+    const target = (next ?? focused) as HTMLElement;
+    this.setTabStop(target);
+    target.focus();
+  }
+
+  private buildTiles(): Tile[] {
+    const { frameIds, positions } = this;
+    if (!this.clipped) return frameIds.map((id, i) => ({ id, occ: null, label: String(i + 1), repeat: false, frame: i + 1, first: 0 }));
+    if (!positions) return []; // Clips set, none active.
+    // Long clips can repeat thousands of positions. Resolve both numbers once per source frame.
+    const numbers = positions.length >= 64 && frameIds.length <= positions.length * 4
+      ? new Map(frameIds.map((id, i) => [id, i + 1]))
+      : null;
+    const firsts = new Map<string, number>();
+    const tiles: Tile[] = [];
+    positions.forEach(({ frameId: id, label }, i) => {
+      const frame = numbers ? numbers.get(id) : frameIds.indexOf(id) + 1;
+      if (!frame) return;
+      const position = i + 1;
+      const first = firsts.get(id) ?? position;
+      if (first === position) firsts.set(id, first);
+      tiles.push({ id, occ: i, label: label ?? String(position), repeat: first < position, frame, first, customLabel: label });
+    });
+    return tiles;
+  }
+
+  private tileName(tile: Tile): string {
+    const t = this.ws.t;
+    if (tile.occ === null) return t("frames.tile", { number: tile.frame });
+    // One sentence for each form, so another language orders its parts its own way.
+    const key = tile.customLabel
+      ? tile.repeat ? "frames.clipTileLabeledRepeat" : "frames.clipTileLabeled"
+      : tile.repeat ? "frames.clipTileRepeat" : "frames.clipTile";
+    return t(key, {
+      clip: this.name, position: tile.occ + 1, total: this.positions!.length,
+      label: tile.customLabel, frame: tile.frame, first: tile.first,
+    });
+  }
 }
 
 /** One filmstrip tile: a frame, or a position of the active clip. */
-export function frameTile(ws: Workspace, tile: FrameTile, current: boolean): KeyedRow<FrameTile> {
+function frameTile(ws: Workspace, tile: Tile): KeyedRow<Tile> {
   const ed = ws.editor;
   const doc = ed.doc;
   const c = h("canvas", { class: "artwork-checker", width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-frame": tile.id });
@@ -105,11 +255,10 @@ export function frameTile(ws: Workspace, tile: FrameTile, current: boolean): Key
     "button",
     {
       type: "button",
-      class: `frame${current ? " frame-current" : ""}${tile.repeat ? " frame-repeat" : ""}`,
+      class: "frame",
       role: "option",
-      "aria-selected": String(current),
-      tabindex: current ? 0 : -1,
-      "aria-label": tile.name,
+      "aria-selected": "false",
+      tabindex: -1,
       "data-id": tile.id,
       ...(tile.occ !== null ? { "data-occ": String(tile.occ) } : {}),
       onclick: () => (tile.occ !== null ? ed.selectOccurrence(tile.occ) : ed.setActiveFrame(tile.id)),
@@ -134,7 +283,6 @@ export function frameTile(ws: Workspace, tile: FrameTile, current: boolean): Key
     node: btn,
     update: (next, i) => {
       index = i;
-      setAttr(btn, "aria-label", next.name);
       setText(label, next.label);
       toggleClass(btn, "frame-repeat", next.repeat);
     },

@@ -8,7 +8,7 @@ import { h } from "./dom.js";
 import * as Dialogs from "./dialogs.js";
 import * as FileIO from "./file-io.js";
 import { keyed } from "../index.js";
-import { hostSaveText } from "./host-tools.js";
+import { hostSaveText } from "./save-button.js";
 import type { Workspace } from "./workspace.js";
 
 /** True while there is work a close would lose: unsaved edits or a floating paste. */

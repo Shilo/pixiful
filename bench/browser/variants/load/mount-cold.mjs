@@ -8,7 +8,7 @@
 // up to 2 s after the sample; null if it never does).
 // Params: size (default 256, the budget's document). The variant query ?renderer= forces a backend
 // (the `pixiful-renderer` localStorage override, shared with the same-origin iframe; removed in teardown).
-import { click, frameIn, iframe, libUrl, rendererOf, taskIn, toParentClock, until, usePointer } from "./_load.mjs";
+import { click, frameIn, iframe, libUrl, removeFrame, rendererOf, taskIn, toParentClock, until, usePointer } from "./_load.mjs";
 import { rendererQuery } from "../ui/_editor.mjs";
 
 const forced = rendererQuery(import.meta.url);
@@ -56,7 +56,7 @@ async function once(ctx, i) {
       .map((r) => `${r.name.split("/").pop()} ${at(r.startTime)}-${at(r.responseEnd)}`);
     return { total, readyMs, gpuMs, waterfall, renderer: rendererOf(el) };
   } finally {
-    f.remove();
+    removeFrame(f);
   }
 }
 

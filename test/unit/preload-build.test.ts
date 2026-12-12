@@ -19,6 +19,12 @@ describe("editorPreloads", () => {
     expect(editorPreloads(bundle, "/src/ui/mount.ts")).toEqual(["assets/mount.js", "assets/document.js", "assets/buffer.js"]);
   });
 
+  it("finds a grouped editor by its modules when the bundler emits no facade", () => {
+    const grouped = { ...bundle["assets/mount.js"], facadeModuleId: null, moduleIds: ["C:\\repo\\src\\ui\\mount.ts"] };
+    expect(editorPreloads({ ...bundle, "assets/mount.js": grouped }, "/src/ui/mount.ts"))
+      .toEqual(["assets/mount.js", "assets/document.js", "assets/buffer.js"]);
+  });
+
   it("fails the build when the editor chunk is missing", () => {
     expect(() => editorPreloads(bundle, "/src/ui/missing.ts")).toThrow(/No chunk/);
   });

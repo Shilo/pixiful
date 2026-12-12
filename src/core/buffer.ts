@@ -31,6 +31,15 @@ export interface Rect {
   h: number;
 }
 
+/** Copies an in-bounds rectangle into packed rows. */
+export function copyRows(data: Uint32Array, width: number, r: Rect, out = new Uint32Array(r.w * r.h)): Uint32Array<ArrayBuffer> {
+  for (let row = 0; row < r.h; row++) {
+    const start = (r.y + row) * width + r.x;
+    out.set(data.subarray(start, start + r.w), row * r.w);
+  }
+  return out;
+}
+
 /** A width×height grid of packed RGBA colors. */
 export class PixelBuffer {
   readonly width: number;
@@ -82,12 +91,7 @@ export class PixelBuffer {
   /** Copies `rect` (clipped to bounds) into a new buffer. */
   read(rect: Rect): Uint32Array<ArrayBuffer> {
     const r = clipRect(rect, this.width, this.height);
-    const out = new Uint32Array(r.w * r.h);
-    for (let row = 0; row < r.h; row++) {
-      const start = (r.y + row) * this.width + r.x;
-      out.set(this.data.subarray(start, start + r.w), row * r.w);
-    }
-    return out;
+    return copyRows(this.data, this.width, r);
   }
 
   /** Writes a w×h block at x,y. Caller guarantees the rect is inside bounds. */

@@ -1,4 +1,4 @@
-import { PixelBuffer, clipRect, unionRect, type Rect } from "./buffer.js";
+import { PixelBuffer, clipRect, copyRows, unionRect, type Rect } from "./buffer.js";
 import { release, shareBuffer, unshare } from "./buffer-share.js";
 import { blendOver, type Color } from "./color.js";
 import { compositeInto, type CompositeSource } from "./composite.js";
@@ -9,6 +9,8 @@ import {
   type Capabilities, type CelAddress, type EditProposal, type HostSessionState,
 } from "./session.js";
 import { EditRefusedError, keyed, type Refusal } from "../index.js";
+
+const readPixels = PixelBuffer.prototype.read;
 
 export interface Layer {
   readonly id: string;
@@ -913,15 +915,21 @@ export class PixelDocument {
 
   /** Copies a rectangle of a cel as straight RGBA bytes (R,G,B,A per pixel, row-major). Never allocates the cel. */
   readRect(layerId: string, frameId: string, r: Rect, opts: { committed?: boolean } = {}): Uint8ClampedArray<ArrayBuffer> {
-    const out = new Uint8ClampedArray(r.w * r.h * 4);
+    const bytes = r.w * r.h * 4;
     const cel = this.peekCel(layerId, frameId);
-    if (!cel) return out;
+    if (!cel) return new Uint8ClampedArray(bytes);
     const open = opts.committed ? [...this.openEdits].find((e) => e.layerId === layerId && e.frameId === frameId) : undefined;
-    if (open) {
-      // Pixels of an edit still in progress are left out: read what history last committed.
-      const src = new PixelBuffer(cel.width, cel.height, open.original);
-      new Uint32Array(out.buffer).set(src.read(r));
-    } else new Uint32Array(out.buffer).set(cel.read(r));
+    const source = open ? new PixelBuffer(cel.width, cel.height, open.original) : cel;
+    // Native rectangles already get their own storage from read(). Reuse that
+    // copy as RGBA when there is no clipping or padding to account for.
+    const read = source.read;
+    let packed: Uint32Array<ArrayBuffer> | undefined;
+    if (read === readPixels && bytes >= 0 && bytes <= cel.width * cel.height * 4 && bytes % 4 === 0) {
+      packed = Reflect.apply(read, source, [r]);
+      if (packed.byteLength === bytes) return new Uint8ClampedArray(packed.buffer);
+    }
+    const out = new Uint8ClampedArray(bytes);
+    new Uint32Array(out.buffer).set(packed ?? Reflect.apply(read, source, [r]));
     return out;
   }
 
@@ -1246,8 +1254,24 @@ export class PixelDocument {
   }
 }
 
+const getCel = PixelDocument.prototype.cel;
+const hasCel = PixelDocument.prototype.hasCel;
+
 /** Edge length of the square tiles that undo patches are recorded in. */
 export const PATCH_TILE = 32;
+
+/** A stroke often enters a tile from the bottom or right. Check the far corners
+ * before scanning the whole unchanged prefix. A miss still compares every word. */
+function changedTile(r: Rect, w: number, before: Uint32Array, data: Uint32Array): boolean {
+  const first = r.y * w + r.x, last = first + (r.h - 1) * w;
+  const right = r.w - 1;
+  if (data[last] !== before[last] || data[last + right] !== before[last + right] ||
+      data[first + right] !== before[first + right]) return true;
+  for (let row = first; row <= last; row += w) {
+    for (let i = row; i <= row + right; i++) if (data[i] !== before[i]) return true;
+  }
+  return false;
+}
 
 /**
  * An in-progress, undoable pixel edit of one cel. Tools draw into `buffer`,
@@ -1262,6 +1286,10 @@ export class CelEdit {
   private readonly before: Uint32Array<ArrayBuffer>;
   private readonly tilesX: number;
   private tiles = new Set<number>();
+  private stroke?: {
+    tiles: Map<number, { r: Rect; before: Uint32Array; after: Uint32Array<ArrayBuffer> }>;
+    pending: Set<number>;
+  };
   private bounds: Rect | null = null;
   private stagedPaint: { rect: Rect | null } | null = null;
   private done = false;
@@ -1283,7 +1311,10 @@ export class CelEdit {
     if (refusal) doc.refuseWith(refusal);
     this.createdCel = !doc.hasCel(layerId, frameId);
     this.buffer = doc.cel(layerId, frameId);
-    this.before = this.buffer.data.slice();
+    // The first edit of an unallocated cel already starts with all zero words.
+    this.before = this.createdCel && doc.cel === getCel && doc.hasCel === hasCel
+      ? new Uint32Array(this.buffer.data.length)
+      : this.buffer.data.slice();
     const b = doc.writeBounds(layerId, frameId);
     this.limit = b.x === 0 && b.y === 0 && b.w === this.buffer.width && b.h === this.buffer.height ? null : b;
     this.tilesX = Math.ceil(this.buffer.width / PATCH_TILE);
@@ -1345,18 +1376,51 @@ export class CelEdit {
     this.emitPixels({ ...dirty });
   }
 
+  /** @internal Prepare undo during wide freehand strokes. Only previewPaint flushes a sample. */
+  _prepareStroke(): void {
+    if (this.buffer.read === readPixels) this.stroke = { tiles: new Map(), pending: new Set() };
+  }
+
   private trackRect(r: Rect): void {
+    if (!this.stagedPaint) this.stroke = undefined;
     const tx0 = Math.floor(r.x / PATCH_TILE);
     const ty0 = Math.floor(r.y / PATCH_TILE);
     const tx1 = Math.floor((r.x + r.w - 1) / PATCH_TILE);
     const ty1 = Math.floor((r.y + r.h - 1) / PATCH_TILE);
-    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) this.tiles.add(ty * this.tilesX + tx);
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+      const t = ty * this.tilesX + tx;
+      this.tiles.add(t);
+      this.stroke?.pending.add(t);
+    }
     this.bounds = unionRect(this.bounds, r);
   }
 
   private emitPixels(rect: Rect): void {
     if (this.stagedPaint) this.stagedPaint.rect = unionRect(this.stagedPaint.rect, rect);
     else this.doc.emit({ type: "pixels", layerId: this.layerId, frameId: this.frameId, rect });
+  }
+
+  private prepareTiles(): void {
+    if (!this.stroke) return;
+    // Bound the extra pixel storage to 2 MiB, even on a long no-op stroke.
+    if (this.tiles.size > 256) {
+      this.stroke = undefined;
+      return;
+    }
+    // One before-image per tile. Repeated samples over the same area share
+    // one redo copy until the stroke reaches another tile or commits.
+    const { data, width } = this.buffer;
+    const { tiles, pending } = this.stroke;
+    for (const t of pending) {
+      let patch = tiles.get(t);
+      if (!patch) {
+        const r = this.tileRect(t);
+        patch = { r, before: copyRows(this.before, width, r), after: new Uint32Array(r.w * r.h) };
+        tiles.set(t, patch);
+      }
+      copyRows(data, width, patch.r, patch.after);
+    }
+    pending.clear();
   }
 
   /**
@@ -1378,9 +1442,11 @@ export class CelEdit {
       } finally {
         this.stagedPaint = null;
       }
+      if (this.stroke && this.stroke.tiles.size !== this.tiles.size) this.prepareTiles();
       if (staged.rect) this.emitPixels(staged.rect);
       return null;
     }
+    this.stroke = undefined;
     const native = doc.writeBounds(layerId, frameId);
     const before = this.buffer.read(native);
     const previousBounds = this.bounds;
@@ -1426,6 +1492,7 @@ export class CelEdit {
 
   /** Puts the cel back to its pre-edit state wherever it was touched. */
   restore(): void {
+    this.stroke = undefined;
     if (!this.bounds) return;
     const { width, height, data } = this.buffer;
     const b = this.bounds;
@@ -1468,34 +1535,30 @@ export class CelEdit {
     }
     const { width: w, height: h, data } = this.buffer;
     const rects: Rect[] = [];
-    for (const t of [...this.tiles].sort((a, b) => a - b)) {
-      const r = this.tileRect(t);
-      let changed = false;
-      tile: for (let y = r.y; y < r.y + r.h; y++) {
-        const start = y * w + r.x;
-        for (let i = start; i < start + r.w; i++) {
-          if (data[i] === this.before[i]) continue;
-          changed = true;
-          break tile;
-        }
+    const patches: Array<{ r: Rect; before: Uint32Array; after: Uint32Array }> = [];
+    let bounds: Rect | null = null;
+    if (this.stroke?.pending.size) this.prepareTiles();
+    const prepared = this.stroke?.tiles;
+    // History owns these arrays once committed. A stale edit must not refill them.
+    this.stroke = undefined;
+    for (const t of prepared ? this.tiles : [...this.tiles].sort((a, b) => a - b)) {
+      const patch = prepared?.get(t);
+      const r = patch?.r ?? this.tileRect(t);
+      if (!changedTile(r, w, this.before, data)) continue;
+      if (patch) {
+        patches.push(patch);
+        bounds = unionRect(bounds, r);
+        continue;
       }
-      if (!changed) continue;
       // Keep sparse changes as tiles, but copy adjacent changed tiles in one strip.
       // Large edits then need one copy per strip row instead of a copy per tile row.
       const last = rects.at(-1);
       if (last?.y === r.y && last.x + last.w === r.x) last.w += r.w;
       else rects.push(r);
     }
-    const patches: Array<{ r: Rect; before: Uint32Array; after: Uint32Array }> = [];
-    let bounds: Rect | null = null;
     for (const r of rects) {
-      const before = new Uint32Array(r.w * r.h);
-      for (let row = 0; row < r.h; row++) {
-        const s = (r.y + row) * w + r.x;
-        before.set(this.before.subarray(s, s + r.w), row * r.w);
-      }
-      patches.push({ r, before, after: this.buffer.read(r) });
       bounds = unionRect(bounds, r);
+      patches.push({ r, before: copyRows(this.before, w, r), after: this.buffer.read(r) });
     }
     if (!patches.length || !bounds) {
       this.doc._trackEdit(this, false);

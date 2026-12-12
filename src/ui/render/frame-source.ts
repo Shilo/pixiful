@@ -600,28 +600,24 @@ export class FrameSource {
     const ed = this.editor;
     const doc = ed.doc;
     const cur = ed.displayFrameId;
-    let seq: string[];
-    let i: number;
-    if (ed.clips) {
-      const c = ed.activeClip;
-      const at = ed.activeOccurrence;
-      if (!c || at === null || !c.occurrences.length) return [];
-      seq = c.occurrences.map((o) => o.frameId);
-      i = at;
-    } else {
-      seq = doc.frames.map((f) => f.id);
-      i = doc.frameIndex(cur);
-      if (i < 0) return [];
-    }
-    const n = seq.length;
+    // A settled redraw needs at most six positions, even on a very long timeline.
+    const positions = ed.clips ? ed.activeClip?.occurrences : undefined;
+    if (ed.clips && !positions?.length) return [];
+    const i = positions ? ed.activeOccurrence : doc.frameIndex(cur);
+    if (i === null || i < 0) return [];
+    const n = positions ? positions.length : doc.frames.length;
+    if (!positions && n < 2) return [];
+    const at = (j: number) => positions ? positions[j]?.frameId : doc.frames[j]?.id;
     const max = Math.floor(this.budget / this.frameBytes());
     const out: string[] = [];
     for (const d of [1, -1]) {
       const j = (((i + d) % n) + n) % n;
-      const group = this.onionWanted ? [seq[j], seq[j - 1], seq[j + 1]] : [seq[j]];
+      const target = at(j);
+      if (!target || target === cur || out.includes(target)) continue;
+      const group = this.onionWanted ? [target, at(j - 1), at(j + 1)] : [target];
       const add = group.filter((id, k): id is string => !!id && id !== cur && !!doc.frame(id) && !out.includes(id) && group.indexOf(id) === k);
       // The step's own frame must be there; without it the group is of no use.
-      if (!add.includes(seq[j]!) || out.length + add.length > max) continue;
+      if (!add.includes(target) || out.length + add.length > max) continue;
       out.push(...add);
     }
     return out;

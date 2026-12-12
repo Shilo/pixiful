@@ -13,7 +13,7 @@ import type { Keyed } from "../errors.js";
 import { alt, clear, dropdownButton, h, mod, setAttr, setData, setProp, setStyle, setText, setTip, shift, tip, toggleAttr, toggleClass } from "./dom.js";
 import { ALL_PARTS, Part, partsForChange } from "./render-plan.js";
 import type { HostChrome } from "../host/types.js";
-import { HostChromeControls } from "./host-chrome.js";
+import type { hostUI } from "./host-tools.js";
 import { icon, type IconName } from "./icons.js";
 import { ANIMATE_PANEL, CLOSE_BAR, endBar, LAYERS_PANEL, QUICK_ACTIONS_PANEL, PANELS_MENU_KEY, TOOLBARS, PanelRegistration, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
 import { createSidePanel } from "./side-panel.js";
@@ -25,7 +25,7 @@ import { KeyedList } from "./keyed.js";
 import type { HostController } from "../host/controller.js";
 import { EditRefusedError } from "../index.js";
 import { refusedError } from "../core/session.js";
-import { TOOLS, AI_TOOL, HAND_TOOL_KEY, type HostToolEntry, type FrameTile, sharedSheet, adoptStyles, roving, maxExportScale, zoomLabel, defaultExportScale, canvasLabel } from "./workspace-shared.js";
+import { TOOLS, AI_TOOL, HAND_TOOL_KEY, type HostToolEntry, sharedSheet, adoptStyles, roving, maxExportScale, zoomLabel, defaultExportScale, canvasLabel } from "./workspace-shared.js";
 import * as LazyDialogs from "./lazy-dialogs.js";
 import * as RecoveryAttention from "./recovery-attention.js";
 import * as Popovers from "./popovers.js";
@@ -42,7 +42,7 @@ import * as LayersPanel from "./layers-panel.js";
 import * as FramesPanel from "./frames-panel.js";
 import * as Thumbnails from "./thumbnails.js";
 import * as Layout from "./layout.js";
-import * as HostTools from "./host-tools.js";
+import * as SaveButton from "./save-button.js";
 import * as Zen from "./zen.js";
 import * as AiTool from "./ai-tool.js";
 import { watchPageLeave } from "./page-leave.js";
@@ -267,7 +267,6 @@ export class Workspace {
     };
     e.nativeOptions = h("div", { class: "native-options" });
     e.hostOptions = h("div", { class: "host-options-inline", hidden: true });
-    this.hostOptionControls = new HostChromeControls(e.hostOptions);
     e.toolOptionsTrigger = toolOptionsButton("icon");
     e.options = h("div", { class: "float bar ctx", role: "toolbar", "aria-label": l("panels.options") }, e.toolOptionsTrigger, e.nativeOptions, e.hostOptions);
     e.optionsMore = toolOptionsButton("float options-more");
@@ -295,7 +294,6 @@ export class Workspace {
       : null;
 
     e.hostControls = h("div", { class: "float bar host-controls", hidden: true });
-    this.hostControls = new HostChromeControls(e.hostControls);
     e.hostStatus = this.hostToast.element;
     e.hostStatusLive = h("div", { class: "sr-only", role: "status", "aria-atomic": "true" });
 
@@ -412,7 +410,6 @@ export class Workspace {
     // The active host clip's name (controller.setClips); hidden without clips.
     e.clipName = h("span", { class: "clip-name", hidden: true });
     e.timelineControls = h("div", { class: "timeline-context", hidden: true });
-    this.timelineControls = new HostChromeControls(e.timelineControls);
     e.frames = h(
       "section",
       { class: "float timeline", "aria-label": l(ANIMATE_PANEL.labelKey), hidden: true },
@@ -480,7 +477,7 @@ export class Workspace {
       },
       surface: {
         element: e.frames,
-        focusTarget: () => e.frameList.querySelector(".frame-current"),
+        focusTarget: () => this.filmstrip?.current ?? null,
       },
       menu: () => FramesPanel.animatePanelItems(this),
     });
@@ -513,8 +510,25 @@ export class Workspace {
   /** Asks for a coalesced chrome frame (layout, then refit); set by Layout.observeChrome. */
   requestChromeFrame: () => void = () => {};
 
-  layoutChrome(reconsiderLauncher = false): void {
-    return Layout.layoutChrome(this, reconsiderLauncher);
+  /** At most one settled chrome signature per built-in tool, never a saved DOM tree. */
+  private readonly toolLayouts = new Map<ToolId, string>();
+
+  layoutChrome(reconsiderLauncher = false, toolOnly = false): void {
+    // When returning to a tool, the new options may already fit exactly as they did last
+    // time. Check the same live measurements as the resize observer before undocking.
+    if (!toolOnly || this.popover || this.zenMode || this.aiOn || this.hostChrome || this.editor.hostTool || this.viewport.gestureActive) {
+      this.toolLayouts.clear();
+      return Layout.layoutChrome(this, reconsiderLauncher);
+    }
+    const tool = this.editor.tool;
+    const previous = this.toolLayouts.get(tool);
+    if (previous && previous === Layout.layoutSignature(this)) {
+      this.lastLayoutKey = Layout.layoutKey(this);
+      this.layoutSignature = previous;
+      return Layout.layoutFeedback(this);
+    }
+    Layout.layoutChrome(this, reconsiderLauncher);
+    this.toolLayouts.set(tool, this.layoutSignature);
   }
 
   lastCompact: boolean | null = null;
@@ -566,6 +580,7 @@ export class Workspace {
     // Each editor event renders only the parts it can change (render-plan.ts); one microtask
     // renders everything asked for in the task.
     sub(ed.events.on("state", (change) => {
+      if (!change || change === "structure" || change === "document") this.filmstrip?.invalidateFrames();
       this.queueRender(partsForChange(change));
       // Layer and frame counts: announce additions and deletions.
       const nl = ed.doc.layers.length;
@@ -589,7 +604,6 @@ export class Workspace {
       this.drawerTouched = false;
       this.aiTool.quietLayers.clear();
       this.lastLayersKey = "";
-      this.lastFramesKey = "";
       FramesPanel.stopPlay(this);
       this.queueRender();
     }));
@@ -650,12 +664,7 @@ export class Workspace {
     Zen.bindZen(this);
     // Playback marks the frame on screen in the timeline; the edit frame stays highlighted as before.
     // With host clips the mark goes on the position playing, so a repeated frame is marked once.
-    sub(ed.events.on("display", (id) => {
-      for (const b of this.els.frameList.querySelectorAll<HTMLElement>(".frame")) {
-        const on = ed.playing && (b.dataset.occ !== undefined ? b.dataset.occ === String(ed.playOccurrence) : b.dataset.id === id);
-        toggleClass(b, "frame-playing", on);
-      }
-    }));
+    sub(ed.events.on("display", (id) => this.filmstrip?.syncPlayback(id)));
     // A change of clip stops playback where the edit target is.
     sub(ed.events.on("clip", () => {
       if (this.playing) FramesPanel.stopPlay(this, false);
@@ -667,7 +676,6 @@ export class Workspace {
       this.app.dispatchEvent(new CustomEvent("pixiful-dirty", { detail: d, bubbles: true, composed: true }));
     }));
 
-    roving(e.frameList, ".frame");
     Popovers.bindPopoverButton(this, e.docBtn, () => MainMenu.openDocMenu(this));
     Popovers.bindPopoverButton(this, e.zoom, () => Popovers.menu(this, e.zoom, Status.zoomItems(this), undefined, this.t("chrome.zoom.name")));
     Popovers.bindPopoverButton(this, e.paletteZoom, () => Popovers.menu(this, e.paletteZoom, Status.zoomItems(this), undefined, this.t("chrome.zoom.name")));
@@ -749,7 +757,6 @@ export class Workspace {
       ev.stopPropagation();
       if (!dropOnGenerate(ev)) void FileIO.onDrop(this, ev.dataTransfer);
     });
-    this.els.canvas.addEventListener("pointermove", () => (this.kbdCursor = false));
     const scheme = matchMedia("(prefers-color-scheme: dark)");
     const onScheme = () => this.refreshTheme();
     scheme.addEventListener("change", onScheme);
@@ -759,7 +766,6 @@ export class Workspace {
       if (err instanceof EditRefusedError) return; // already shown
       this.notify(this.say(err), "error");
     });
-    // The chrome fades while a stroke is in progress; the class always mirrors editor state.
     this.app.addEventListener("pointerdown", (ev) => {
       const b = (ev.composedPath()[0] as HTMLElement | undefined)?.closest?.("button");
       this.lastPressed = b instanceof HTMLButtonElement ? b : null;
@@ -797,7 +803,6 @@ export class Workspace {
 
   /** Parts asked for by queueRender since the queued render last ran. */
   renderParts = 0;
-
   hasFocus = false;
 
   /** Puts focus back on the canvas when a re-render removed the focused control. */
@@ -809,7 +814,7 @@ export class Workspace {
   }
 
   /** Layout work asked for in this task. One microtask runs it, however many changes asked. */
-  layoutRequest: { always: boolean; refit: boolean; refitIfPending: boolean; reconsiderLauncher: boolean } | null = null;
+  layoutRequest: { always: boolean; refit: boolean; refitIfPending: boolean; reconsiderLauncher: boolean; toolOnly: boolean } | null = null;
   /** The layout inputs the chrome was last laid out with (see layoutKey). */
   lastLayoutKey = "";
   /** The chrome as the last layout pass left it (see layoutSignature). */
@@ -821,7 +826,10 @@ export class Workspace {
    */
   render(parts: number = ALL_PARTS): void {
     queueMicrotask(() => this.restoreFocus());
-    toggleClass(this.app, "stroking", this.editor.stroking);
+    // Mouse capture already keeps the drag on the canvas. Keep the hit shield for
+    // other inputs and hybrid screens, and preserve Zen and first-mark behavior.
+    toggleClass(this.app, "stroking", this.editor.stroking &&
+      (!this.viewport.drawingWithMouse || navigator.maxTouchPoints > 0 || this.zenMode || !this.els.startHint.hidden));
     Zen.syncScreenButton(this);
     // A label or value can move a bar without changing its outer size: a host chrome change
     // always lays out and refits. Otherwise layout runs only when a layout input changed.
@@ -829,7 +837,7 @@ export class Workspace {
     // render that ends the stroke.
     if (!this.editor.stroking) {
       if (this.hostChromeChanged) Layout.requestLayout(this, { refit: true });
-      else Layout.requestLayout(this, { always: false, refitIfPending: true });
+      else Layout.requestLayout(this, { always: false, refitIfPending: true, toolOnly: parts === partsForChange("tool") });
       this.hostChromeChanged = false;
     }
     const ed = this.editor;
@@ -872,7 +880,7 @@ export class Workspace {
     }
     for (const action of Object.values(this.panelActions)) action.sync();
     toggleClass(e.exportBtn, "opt", this.saveShown);
-    HostTools.renderSaveButton(this);
+    SaveButton.renderSaveButton(this);
     if (parts & Part.tool) {
       // A host tool with a native button (controller.setHostTools) is current while its interaction is active.
       const hostOn = this.hostTools.findIndex((t) => t.active());
@@ -921,9 +929,8 @@ export class Workspace {
   hostChrome: HostChrome | null = null;
   matchesHostTool = () => false;
 
-  hostControls!: HostChromeControls;
-  timelineControls!: HostChromeControls;
-  hostOptionControls!: HostChromeControls;
+  /** Installed when a host requests the controller. */
+  hostUI?: typeof hostUI;
   protectedChromeBottom = 0;
   paintPaletteSession: string | undefined;
 
@@ -1032,11 +1039,7 @@ export class Workspace {
   opacityOut: HTMLOutputElement | null = null;
 
   lastFrameListWidth = 0;
-  lastFramesKey = "";
-
-  /** The frame tiles, keyed by position and frame: a tile and its thumbnail live as long as both stay. */
-  frameTiles: KeyedList<FrameTile> | null = null;
-  lastTilesKey = "";
+  filmstrip: FramesPanel.Filmstrip | null = null;
 
   /** Thumbnails needing a redraw, tracked separately for the two panels. */
   staleLayerThumbs = { all: true, ids: new Set<string>() };
@@ -1250,24 +1253,11 @@ export class Workspace {
   /** Host tools with native buttons (controller.setHostTools), in rail order. */
   hostTools: HostToolEntry[] = [];
 
-  /** True when a letter is one of the editor's own shortcuts (a host tool may not use it). */
-  reservedKey(key: string): boolean {
-    return HostTools.reservedKey(this, key);
-  }
-
-  /**
-   * Puts the host's tools in the native tool controls, after the built-in tools: the rail, the compact
-   * dock (the same element) and the tools popover. An empty list removes them.
-   */
-  setHostTools(tools: HostToolEntry[]): void {
-    return HostTools.setHostTools(this, tools);
-  }
-
   /** Host session Save button: set by controller.setSaveControl(); null leaves the `onSave` default. */
   hostSaveControl: { visible: boolean; label: string | null; compactLabel: string | null; feedback?: "button"; detail?: string } | null = null;
   /** Host session Save state: set by controller.setSaveState(). */
   hostSaveStatus: "idle" | "saving" | "saved" | "error" = "idle";
-  /** The host's own message for its save state, or "" (HostTools.hostSaveText adds the editor's words). */
+  /** The host's own message for its save state, or "" (SaveButton.hostSaveText adds the editor's words). */
   hostSaveMessage = "";
 
   /**
@@ -1302,17 +1292,7 @@ export class Workspace {
 
   /** What the host said about its save, else the editor's words for the save state. */
   get hostSaveText(): string {
-    return HostTools.hostSaveText(this);
-  }
-
-  /** Shows or hides the native Save button and sets its label (host controller). */
-  setHostSaveControl(control: { visible: boolean; label: string | null; compactLabel: string | null; feedback?: "button"; detail?: string } | null): void {
-    return HostTools.setHostSaveControl(this, control);
-  }
-
-  /** Reflects the host's save in the native Save button: pending, saved or failed (host controller). */
-  setHostSaveState(status: "idle" | "saving" | "saved" | "error", message?: string): void {
-    return HostTools.setHostSaveState(this, status, message);
+    return SaveButton.hostSaveText(this);
   }
 
   async save(): Promise<boolean> {
@@ -1438,6 +1418,7 @@ export class Workspace {
     // Parts that skip a render when their inputs are unchanged: their words changed.
     const memo = this as unknown as Record<string, unknown>;
     for (const name of Object.keys(memo)) if (/Key$/.test(name) && typeof memo[name] === "string") memo[name] = "";
+    this.filmstrip?.invalidateNames();
     // A menu was written in the language it opened in: it closes, and focus goes back to its control.
     // Dialogs and popovers follow the language and stay.
     while (this.popover?.classList.contains("menu-host")) {
@@ -1516,29 +1497,8 @@ export class Workspace {
 
   /** The host controller for this mounted editor, loaded on first use (standalone editors never fetch it). */
   controller(): Promise<HostController> {
-    this.hostControllerLoading ??= import("../host/controller.js").then(({ HostController }) => {
-      const ws = this;
-      const ctl = new HostController({
-        editor: this.editor,
-        viewport: this.viewport,
-        adoptDocument: (doc, title) => FileIO.adoptDocument(this, doc, title),
-        setTool: (t) => this.setTool(t),
-        undoAnnounced: () => this.undoAnnounced(),
-        redoAnnounced: () => this.redoAnnounced(),
-        togglePlay: () => FramesPanel.togglePlay(this),
-        stopPlay: () => FramesPanel.stopPlay(this),
-        get isPlaying() {
-          return ws.playing !== 0;
-        },
-        historyOptions: () => this.historyOptions,
-        announce: (t) => this.announce(t),
-        setHostSaveControl: (c) => HostTools.setHostSaveControl(this, c),
-        setHostSaveState: (s, m) => HostTools.setHostSaveState(this, s, m),
-        setHostTools: (t) => HostTools.setHostTools(this, t),
-        setHostChrome: (chrome, matchesTool) => HostTools.setHostChrome(this, chrome, matchesTool),
-        dismissTransient: () => Popovers.dismissTransient(this),
-        reservedKey: (k) => HostTools.reservedKey(this, k),
-      });
+    this.hostControllerLoading ??= import("./controller.js").then(({ createController }) => {
+      const ctl = createController(this);
       // Removed while loading: hand back a disposed controller (its methods throw InvalidStateError).
       if (this.destroyed) ctl.dispose();
       else {

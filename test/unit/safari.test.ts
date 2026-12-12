@@ -83,7 +83,7 @@ function router(zoom = 4) {
     listeners.get(type)!({ type, preventDefault: () => (prevented = true), ...init } as unknown as Event);
     return prevented;
   };
-  return { input, fire, zooms, steps, moves, view };
+  return { input, fire, zooms, steps, moves, view, canvas, editor };
 }
 
 const pointer = (init: Record<string, unknown>) => ({ pointerId: 1, pointerType: "mouse", button: 0, buttons: 1, clientX: 50, clientY: 60, timeStamp: 0, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, ...init });
@@ -123,6 +123,27 @@ describe("Safari trackpad pinch (gesture events)", () => {
 });
 
 describe("pointer input without coalesced or predicted events (Safari before 18.2)", () => {
+  it.each(["pencil", "eraser"] as const)("commits %s without reading layout on release", (tool) => {
+    const { fire, canvas, editor } = router();
+    editor.tool = tool;
+    const rect = vi.spyOn(canvas, "getBoundingClientRect");
+    const up = vi.spyOn(editor, "pointerUp");
+    fire("pointerdown", pointer({}));
+    rect.mockClear();
+    fire("pointerup", pointer({ buttons: 0 }));
+    expect(up).toHaveBeenCalledTimes(1);
+    expect(rect).not.toHaveBeenCalled();
+  });
+
+  it.each(["shape", "select", "move"] as const)("passes final coordinates and modifiers to %s", (tool) => {
+    const { fire, editor } = router();
+    editor.tool = tool;
+    const up = vi.spyOn(editor, "pointerUp");
+    fire("pointerdown", pointer({}));
+    fire("pointerup", pointer({ buttons: 0, clientX: 72, clientY: 95, shiftKey: true }));
+    expect(up).toHaveBeenCalledWith(expect.objectContaining({ x: 72, y: 95, shift: true }));
+  });
+
   it("draws from the event itself", () => {
     const { fire, moves } = router();
     fire("pointerdown", pointer({ pointerType: "pen" }));

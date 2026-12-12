@@ -11,9 +11,9 @@
       // An already-loaded host page (bench/browser/variants/load/mount-cold.mjs): __mount imports the
       // library for the first time in this realm and mounts <pixiful-editor> with a blank document.
       window.__mount = async (lib, width, height) => {
-        const { definePixelEditor } = await import(lib);
+        const { definePixelEditor, DEFAULT_TAG } = await import(lib);
         definePixelEditor();
-        const el = document.createElement("pixiful-editor");
+        const el = document.createElement(DEFAULT_TAG);
         el.options = { width, height };
         el.style.cssText = "display:block;width:100%;height:100%";
         document.getElementById("host").append(el);
