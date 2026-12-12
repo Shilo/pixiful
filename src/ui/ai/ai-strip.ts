@@ -32,7 +32,7 @@ export const STRIP_CSS = /* css */ `
 .ai-thumb:focus-visible { outline: 2px solid var(--pixiful-accent); outline-offset: 1px; }
 @media (hover: hover) { .ai-thumb:hover { background: var(--pixiful-hover); } }
 @media (pointer: coarse) { .ai-thumb { width: 44px; height: 44px; } .ai-strip { max-width: min(calc(100% - 16px), 396px); } }
-.app.stroking .ai-strip { opacity: 0.5; pointer-events: none; }
+.app.stroking .ai-strip { pointer-events: none; }
 /* No room under the bar without covering the art: a column beside the art, clear of every panel (round 6 QA, F1, D4); 16 or more in two columns. */
 .ai-strip.ai-col { flex-direction: column; max-width: none; overflow: hidden auto; }
 .ai-strip.ai-col2 { display: grid; grid-template-columns: repeat(2, auto); align-content: start; }

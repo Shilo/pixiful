@@ -1407,8 +1407,8 @@ export class CelEdit {
       this.stroke = undefined;
       return;
     }
-    // One before-image per tile. Revisit its redo pixels once per changed
-    // sample, even if many overlapping stamps hit it in that sample.
+    // One before-image per tile. Repeated samples over the same area share
+    // one redo copy until the stroke reaches another tile or commits.
     const { data, width } = this.buffer;
     const { tiles, pending } = this.stroke;
     for (const t of pending) {
@@ -1442,7 +1442,7 @@ export class CelEdit {
       } finally {
         this.stagedPaint = null;
       }
-      this.prepareTiles();
+      if (this.stroke && this.stroke.tiles.size !== this.tiles.size) this.prepareTiles();
       if (staged.rect) this.emitPixels(staged.rect);
       return null;
     }
@@ -1537,7 +1537,10 @@ export class CelEdit {
     const rects: Rect[] = [];
     const patches: Array<{ r: Rect; before: Uint32Array; after: Uint32Array }> = [];
     let bounds: Rect | null = null;
-    const prepared = this.stroke?.pending.size === 0 ? this.stroke.tiles : undefined;
+    if (this.stroke?.pending.size) this.prepareTiles();
+    const prepared = this.stroke?.tiles;
+    // History owns these arrays once committed. A stale edit must not refill them.
+    this.stroke = undefined;
     for (const t of prepared ? this.tiles : [...this.tiles].sort((a, b) => a - b)) {
       const patch = prepared?.get(t);
       const r = patch?.r ?? this.tileRect(t);

@@ -55,6 +55,25 @@ describe("PixelDocument", () => {
     expect(d.cel(l, f).isEmpty()).toBe(true);
   });
 
+  it("flushes the last sample in a tile and keeps history independent of later previews", () => {
+    const d = new PixelDocument({ width: 64, height: 8 });
+    const l = d.layers[0]!.id, f = d.frames[0]!.id;
+    const e = d.beginEdit(l, f, "Draw");
+    e._prepareStroke();
+    const mark = (x: number) => e.previewPaint(() => {
+      e.buffer.set(x, 0, red);
+      e.touch({ x, y: 0, w: 1, h: 1 });
+    });
+    mark(0);
+    mark(1);
+    expect(e.commit()).toBe(true);
+    mark(2);
+    mark(33); // A new tile would flush any still-attached redo data.
+    d.history.undo();
+    d.history.redo();
+    expect([...d.cel(l, f).data.slice(0, 3)]).toEqual([red, red, 0]);
+  });
+
   it("falls back to the current pixels for direct writes and strokes larger than the preparation limit", () => {
     const d = new PixelDocument({ width: 513, height: 513 });
     const l = d.layers[0]!.id, f = d.frames[0]!.id;
