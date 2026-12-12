@@ -91,6 +91,8 @@ try {
     el.setColor("#fa6313");
     el.setBrushSize(1);
     const { viewport: vp, editor: ed } = el.ws;
+    window.historyEvents = 0;
+    ed.events.on("history", () => window.historyEvents++);
     const x = Math.floor(ed.doc.width / 2),
       y = Math.floor(ed.doc.height / 2);
     const point = (dx, dy) => vp.toClient(x + dx + 0.5, y + dy + 0.5);
@@ -194,36 +196,64 @@ try {
     log.events.every((e) => e[2]) &&
       log.events.filter((e) => e[0] === "pointerdown" && e[1] === (opt.cdp ? "touch" : "mouse")).length >= 2,
   );
-  await page.waitForFunction(
-    async () => {
+  // This Playwright version tests the truthiness of the predicate's Promise
+  // before awaiting it. Poll the resolved transaction result instead.
+  log.stored = await page.evaluate(async () => {
+    const text = await (await document.querySelector("pixiful-editor").getProject()).text();
+    const read = async () => {
       const ptr = JSON.parse(sessionStorage.getItem("pixiful:recovery-drawing"));
       if (!ptr) return false;
-      const el = document.querySelector("pixiful-editor");
-      const text = await (await el.getProject()).text();
       return new Promise((resolve, reject) => {
         const open = indexedDB.open("pixiful-recovery");
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
           const db = open.result;
           const tx = db.transaction(["heads", "projects"]);
+          tx.onabort = () => {
+            db.close();
+            reject(tx.error);
+          };
           const head = tx.objectStore("heads").get(ptr.docId),
             project = tx.objectStore("projects").get(ptr.docId);
           tx.oncomplete = () => {
             db.close();
-            resolve(head.result?.draft?.writeId === ptr.writeId && project.result === text);
+            const draft = head.result?.draft;
+            // The pre-undo save can have exactly the same bytes as the final redo.
+            // Require the acknowledgement of this history event as well as its pixels.
+            if (draft?.writeId !== ptr.writeId || project.result !== text) return resolve(false);
+            window.firstMatchingSeq ??= draft.seq;
+            resolve(
+              draft.seq === window.historyEvents && {
+                firstMatchingSeq: window.firstMatchingSeq,
+                finalSeq: draft.seq,
+                historyEvents: window.historyEvents,
+              },
+            );
           };
         };
       });
-    },
-    null,
-    { polling: 100, timeout: 10000 },
-  );
+    };
+    const end = performance.now() + 10000;
+    do {
+      const confirmed = await read();
+      if (confirmed) return confirmed;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } while (performance.now() < end);
+    throw new Error("No matching committed project for history event " + window.historyEvents);
+  });
+  assert.equal(log.stored.finalSeq, log.stored.historyEvents);
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
   });
   await page.reload();
   await ready();
   await backend();
+  log.resume = await editor.evaluate((el) => ({
+    dirty: el.dirty,
+    hasPointer: !!sessionStorage.getItem("pixiful:recovery-drawing"),
+    hasCel: el.ws.editor.doc.hasCel(el.ws.editor.activeLayerId, el.ws.editor.activeFrameId),
+    visible: !document.hidden,
+  }));
   log.recovered = await verify(3);
   log.warm = await page.evaluate(() => ({ ms: performance.now(), controlled: !!navigator.serviceWorker.controller }));
   await editor.evaluate(async (el) => {
@@ -249,10 +279,14 @@ try {
     return selection.bounds;
   }, points);
   assert.deepEqual(log.errors, []);
+  assert(log.warm.controlled && log.resume.dirty && log.resume.visible);
   for (const step of [log.draw, log.move, log.undo, log.redo, log.recovered, log.reopen]) {
     assert.equal(step.renderer, opt.renderer ?? "webgl2");
   }
   console.log("Verified", log.device, log.app, log.reopen);
+} catch (error) {
+  log.failure = String(error);
+  throw error;
 } finally {
   if (disposable) {
     await page.goto(origin + "/blank", { timeout: 5000 }).catch(() => {});
