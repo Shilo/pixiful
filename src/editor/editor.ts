@@ -38,7 +38,7 @@ export interface ToolSettings {
 export interface Floating {
   buffer: PixelBuffer;
   /** Null for a rectangle; otherwise 1 where the floating block owns the pixel. */
-  mask: PixelBuffer | null;
+  mask: Uint8Array | null;
   /** Every pixel in the buffer replaces its destination, including translucent pixels. */
   coversBounds: boolean;
   x: number;
@@ -1213,6 +1213,41 @@ export class Editor {
     const color = this.strokeColor;
     const w = e.buffer.width;
     const locked = this.paintLocked;
+    // Symmetry maps a solid rectangle to solid rectangles. Clip once per
+    // image, then fill whole spans. Keep the usual touch and host checks.
+    if (kind === "rect" && this.settings.shapeFilled && !locked && !this.selection &&
+        Number.isInteger(x0) && Number.isInteger(y0) && Number.isInteger(x1) && Number.isInteger(y1)) {
+      const r = rectFromPoints(x0, y0, x1, y1);
+      const { data, height } = e.buffer;
+      const fill = (x: number, y: number) => {
+        const left = Math.max(0, x), right = Math.min(w, x + r.w);
+        if (right <= left) return;
+        const end = Math.min(height, y + r.h);
+        for (let row = Math.max(0, y); row < end; row++) data.fill(color, row * w + left, row * w + right);
+      };
+      fill(r.x, r.y);
+      const mx = w - r.x - r.w, my = height - r.y - r.h;
+      if (this.settings.mirrorX) fill(mx, r.y);
+      if (this.settings.mirrorY) {
+        fill(r.x, my);
+        if (this.settings.mirrorX) fill(mx, my);
+      }
+      // A host sees the same proposal as before. Locally only the filled
+      // bounds need restoring, recompositing and comparing with history.
+      if (this.mirroring && this.doc.host) e.touch({ x: 0, y: 0, w, h: height });
+      else {
+        if (this.settings.mirrorX) {
+          r.w += Math.abs(mx - r.x);
+          r.x = Math.min(mx, r.x);
+        }
+        if (this.settings.mirrorY) {
+          r.h += Math.abs(my - r.y);
+          r.y = Math.min(my, r.y);
+        }
+        e.touch(r);
+      }
+      return;
+    }
     const plot = this.symmetricPlot((px, py) => {
       if (!e.buffer.inBounds(px, py) || this.selectionBlocks(px, py, locked)) return;
       e.buffer.data[py * w + px] = color;
@@ -1358,17 +1393,20 @@ export class Editor {
     this.edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, label);
     const buffer = sel.extract(this.edit.buffer);
     const b = sel.bounds;
-    let mask: PixelBuffer | null = null;
+    let mask: Uint8Array | null = null;
     if (!sel.rectangular) {
-      mask = new PixelBuffer(b.w, b.h);
+      // Keep a byte per cell like Selection. Normalize once, so every drag
+      // position can translate the owned mask with native row copies.
+      mask = new Uint8Array(b.w * b.h);
       const bits = sel.mask;
       for (let y = 0; y < b.h; y++) {
         const start = (b.y + y) * sel.width + b.x;
-        mask.data.set(bits.subarray(start, start + b.w), y * b.w);
+        mask.set(bits.subarray(start, start + b.w), y * b.w);
       }
+      for (let i = 0; i < mask.length; i++) if (mask[i]! > 1) mask[i] = 1;
       // A fill or other reader may have materialized a solid selection. Detect it
       // once at the lift, while still respecting mutations to the public mask.
-      if (b.x >= 0 && b.y >= 0 && b.x + b.w <= sel.width && b.y + b.h <= sel.height && !mask.data.includes(0)) mask = null;
+      if (b.x >= 0 && b.y >= 0 && b.x + b.w <= sel.width && b.y + b.h <= sel.height && !mask.includes(0)) mask = null;
     }
     this.selection = sel;
     this.floating = { buffer, mask, coversBounds: coversBounds(buffer), x: b.x, y: b.y, lifted: true };
@@ -1648,8 +1686,19 @@ export class Editor {
       f.x += Math.trunc((f.buffer.width - next.width) / 2);
       f.y += Math.trunc((f.buffer.height - next.height) / 2);
     }
+    if (f.mask) {
+      // Transform the byte mask without expanding it to two RGBA buffers.
+      const { width, height } = f.buffer;
+      const mask = new Uint8Array(f.mask.length);
+      for (let y = 0; y < height; y++) {
+        const start = kind === "rotate" ? height - 1 - y :
+          kind === "flipH" ? (y + 1) * width - 1 : (height - 1 - y) * width;
+        const step = kind === "rotate" ? height : kind === "flipH" ? -1 : 1;
+        for (let x = 0, j = start; x < width; x++, j += step) mask[j] = f.mask[y * width + x]!;
+      }
+      f.mask = mask;
+    }
     f.buffer = next;
-    if (f.mask) f.mask = fn(f.mask);
     this.selection = selectionFromFloating(this.doc.width, this.doc.height, f);
     this.renderFloating();
     // Placing a block that hangs over the canvas edge (or, in a host session, over its piece's
@@ -1822,16 +1871,16 @@ function selectionFromFloating(w: number, h: number, f: Floating): Selection | n
   const mask = new Uint8Array(w * h);
   let minX = w, maxX = -1, minY = h, maxY = -1;
   for (let y = dest.y; y < dest.y + dest.h; y++) {
-    const src = (y - f.y) * m.width - f.x;
+    const src = (y - f.y) * rect.w - f.x;
     const end = dest.x + dest.w;
     let left = dest.x;
-    while (left < end && !m.data[src + left]) left++;
+    while (left < end && !m[src + left]) left++;
     if (left === end) continue;
     let right = end - 1;
-    while (right > left && !m.data[src + right]) right--;
+    while (right > left && !m[src + right]) right--;
     // Bounds only depend on each row's first and last selected pixel.
     const row = y * w;
-    for (let x = left; x <= right; x++) mask[row + x] = m.data[src + x] ? 1 : 0;
+    mask.set(m.subarray(src + left, src + right + 1), row + left);
     if (left < minX) minX = left;
     if (right > maxX) maxX = right;
     if (minY === h) minY = y;

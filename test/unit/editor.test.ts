@@ -494,6 +494,48 @@ describe("Editor tools", () => {
     expect(cel().data.slice(0, 7)).toEqual(new Uint32Array([red, blue, 0, 0, 0, 0, 0]));
   });
 
+  it("keeps translated mask holes and nonzero bytes through flips, rotation, clipping and undo", () => {
+    const { ed, cel } = setup(8, 6);
+    const mask = new Uint8Array(48);
+    mask[9] = 1;
+    mask[11] = 255;
+    mask[17] = 2;
+    const original = cel().data;
+    original.fill(red);
+    ed.setSelection(Selection.fromMask(8, 6, mask));
+    ed.nudge(1, 1);
+    const first = ed.selection!.mask;
+    ed.transform("flipH");
+    ed.transform("rotate");
+    ed.nudge(-3, 0);
+    expect([...first.keys()].filter(i => first[i])).toEqual([18, 20, 26]);
+    expect(ed.selection!.mask.every(b => b === 0 || b === 1)).toBe(true);
+    expect([...ed.selection!.mask.keys()].filter(i => ed.selection!.mask[i])).toEqual([16, 32]);
+    ed.placeFloating();
+    ed.undo();
+    expect(original.every(word => word === red)).toBe(true);
+  });
+
+  it.each([[true, false], [false, true], [true, true], [false, false]])(
+    "clips filled rectangles before mirroring X=%s Y=%s and redraws at release", (mirrorX, mirrorY) => {
+      const { ed, cel } = setup(13, 9);
+      ed.setTool("shape");
+      ed.updateSettings({ shapeKind: "rect", shapeFilled: true, mirrorX, mirrorY });
+      ed.pointerDown(P(3, 2));
+      ed.pointerMove(P(12, 8));
+      ed.pointerUp(P(-2, -1, { alt: true }));
+      const expected = new Uint32Array(117);
+      for (let y = 0; y <= 5; y++) for (let x = 0; x <= 8; x++) {
+        for (const [px, py] of ed.mirrored(x, y)) expected[py * 13 + px] = red;
+      }
+      expect(cel().data).toEqual(expected);
+      ed.undo();
+      expect(cel().isEmpty()).toBe(true);
+      ed.redo();
+      expect(cel().data).toEqual(expected);
+    },
+  );
+
   it("moves a floating paste to the Select release position", () => {
     const { ed, cel } = setup(8, 2);
     ed.paste(new PixelBuffer(1, 1, new Uint32Array([red])), { x: 0, y: 0 });
