@@ -29,8 +29,8 @@ export const dims = (params) => {
 export const layerCount = (params, fallback) => Number(params.doc ? String(params.doc).split("x")[1] : params.layers ?? fallback);
 
 /** Mounts a blank editor filling `root` and resolves once it is ready and settled. */
-export async function mountBlank(root, options = {}) {
-  const el = document.createElement("pixiful-editor");
+export async function mountBlank(root, options = {}, tag = "pixiful-editor") {
+  const el = document.createElement(tag);
   el.options = options;
   el.style.cssText = "display:block;width:100%;height:100%";
   root.append(el);

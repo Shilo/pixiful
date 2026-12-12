@@ -10,10 +10,10 @@ import { adoptFilled, dims, layerCount, loadLib, libUrl, mountBlank, projectText
 export const meta = { description: "Project save (getProject) or load (loadProject) to first frame" };
 
 export async function setup(params, ctx) {
-  await loadLib(libUrl(import.meta.url));
+  const { lib } = await loadLib(libUrl(import.meta.url));
   const [w, h] = dims(params);
   const layers = layerCount(params, 4);
-  const el = (ctx.state.el = await mountBlank(ctx.root));
+  const el = (ctx.state.el = await mountBlank(ctx.root, {}, lib.DEFAULT_TAG));
   ctx.state.op = String(params.op ?? "save");
   ctx.state.size = [w, h, layers];
   if (ctx.state.op === "save") await adoptFilled(el, w, h, layers);
