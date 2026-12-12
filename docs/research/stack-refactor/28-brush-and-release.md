@@ -25,6 +25,16 @@ Ordinary controls stay at their resting opacity throughout a stroke. Dragging ov
 
 **Transparency and shadows.** Backdrop blur was already off by default. In seven interleaved rounds of HD panning at fit, we compared the steady-control build with solid panels without panel shadows, then also disabled the artboard shadow. Median frame intervals were 16.68 / 16.67 / 16.67 ms on Chromium and 16.65 / 16.68 / 16.71 ms on the Pixel. No significant improvement in dispatch, frame work or intervals on either device. The test used 40 moves, four layers, no zoom steps, a duplicate control and seed 3331. We kept the resting colors and shadows. This does not cover host-supplied custom blur.
 
+## Review after the timed comparison
+
+The tables below identify the measured code precisely. A subsequent review fix in `577965de` detaches the prepared pixel arrays when history takes ownership. A probe that reused a finished internal edit reproduced a corrupted redo before this fix. The new regression test and 400 randomized comparisons against the per-pixel implementation passed afterward. The AI results strip also keeps its resting opacity during strokes.
+
+The reviewer found extra copying on repeated small moves within the same tiles. The measured version copied the touched redo tiles after each sample. The revised version batches those updates until a new tile is reached or the stroke commits. It still refreshes the last sample, and direct writes bypass the cache. The 2 MiB limit remains. Long 4K strokes can exceed it, so the HD release gains should not be extrapolated to them.
+
+After review, type checking, localization, both builds, all size checks and 1,553 unit tests passed with 17 unit skips. The editor was 119,677 bytes gzip, and first interaction was 145,354 bytes gzip. The focused browser rerun passed 30 cases with 12 configured skips. The earlier run across Canvas 2D, WebGL 2 and explicit WebGPU included 343 passes and 35 skips.
+
+The revised code also passed the checked-in stroke benchmark's correctness checks alongside two copies of P. All 33 measured strokes had matching native artwork hashes within their run and restored their original pixels on undo. This check used two rounds in each headless Windows browser engine and five on foreground Pixel Chrome, seed 3407, no warmup. These shorter checks verify the fix and the new timing fields. They do not replace the foreground timing tables.
+
 ## Measurements
 
 N is the Canvas 2D tag [pre-optimizations](https://github.com/Shilo/pixiful/commit/c861684cb035e5a3b152572a849d66212309e3ce). It precedes the November 30 Move work and the December campaign. P is the previous PR production code `e885eea2`. F is `39cb8134`, including steady controls from `e5c19171`. The automatic renderer was unchanged between P and F. They used WebGL 2 on the machines where available. The benchmark and documentation commits that follow do not change editor behavior.
