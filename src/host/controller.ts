@@ -59,7 +59,6 @@ const MAX_HOST_TOOLS = 8;
 const PATH_DATA = /^[MmLlHhVvCcSsQqTtAaZz0-9eE.,+\-\s]+$/;
 const MAX_LAYERS = 256;
 const MAX_FRAMES = 4096;
-const findFrame = PixelDocument.prototype.frame;
 
 function makeToken(info: TokenInfo): SnapshotToken {
   const t = Object.freeze({ sessionId: info.sessionId }) as unknown as SnapshotToken;
@@ -868,16 +867,11 @@ export class HostController implements HostEditorController {
     const ed = this.host.editor;
     const original = ed.doc;
     const sequence = original.history.sequence;
-    let index: Set<string> | undefined;
-    const checkFrame = (key: string, i: number, id: string, alternate: boolean, count: number) => {
+    const hasFrame = ed.clipFrameLookup();
+    const checkFrame = (key: string, i: number, id: string, alternate: boolean) => {
       const doc = ed.doc;
-      if (typeof id === "string") {
-        if (count >= 32 && doc.frames.length >= 64 && !doc.mutating && doc.frame === findFrame &&
-            doc === original && doc.history.sequence === sequence) {
-          index ??= new Set(doc.frames.map((f) => f.id));
-          if (index.has(id)) return;
-        } else if (doc.frame(id)) return;
-      }
+      const stable = doc === original && doc.history.sequence === sequence && !doc.mutating;
+      if (typeof id === "string" && (stable ? hasFrame(id) : doc.frame(id))) return;
       const field = alternate ? "alternateFrameId" : `frame "${id}"`;
       throw refusedError({ code: "unknown-address", message: `Clip "${key}" position ${i + 1}: ${field} is not in the current document.` });
     };
@@ -908,9 +902,9 @@ export class HostController implements HostEditorController {
             if (!o || typeof o !== "object") throw refusedError(invalid(`${at(oi)} needs a frameId.`));
             const { frameId } = o;
             if (typeof frameId !== "string") throw refusedError(invalid(`${at(oi)} needs a frameId.`));
-            checkFrame(key, oi, frameId, false, count);
+            checkFrame(key, oi, frameId, false);
             const { alternateFrameId } = o;
-            if (alternateFrameId !== undefined) checkFrame(key, oi, alternateFrameId, true, count);
+            if (alternateFrameId !== undefined) checkFrame(key, oi, alternateFrameId, true);
             const { duration } = o;
             if (duration !== undefined && (!Number.isFinite(duration) || duration < 1 || duration > 65_535)) throw refusedError(invalid(`${at(oi)}: duration must be 1 to 65535 milliseconds.`));
             const { label } = o;
@@ -932,8 +926,8 @@ export class HostController implements HostEditorController {
       for (const clip of copy) {
         for (let i = 0; i < clip.occurrences.length; i++) {
           const { frameId, alternateFrameId } = clip.occurrences[i]!;
-          checkFrame(clip.key, i, frameId, false, clip.occurrences.length);
-          if (alternateFrameId !== undefined) checkFrame(clip.key, i, alternateFrameId, true, clip.occurrences.length);
+          checkFrame(clip.key, i, frameId, false);
+          if (alternateFrameId !== undefined) checkFrame(clip.key, i, alternateFrameId, true);
         }
       }
     }

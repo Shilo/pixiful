@@ -171,6 +171,29 @@ describe("clips: onion skin", () => {
 });
 
 describe("clips: validation and lifetime", () => {
+  it("bounds repeated frame searches across many short clips during installation and pruning", () => {
+    const { ctl, editor } = harness();
+    const frames = Array.from({ length: 128 }, (_, i) => ({ key: String(i) }));
+    const ids = ctl.load({ width: 4, height: 4, layers: [{ key: "art" }], frames }).frames;
+    const clips = Array.from({ length: 64 }, (_, i) => ({
+      key: String(i), name: "Loop",
+      occurrences: [{ frameId: ids["126"]!, alternateFrameId: ids["127"]! }, { frameId: ids["127"]! }],
+    }));
+    const first = editor.doc.frames[0]!;
+    const id = first.id;
+    let reads = 0;
+    Object.defineProperty(first, "id", { get() { reads++; return id; } });
+    ctl.setClips(clips);
+    const installation = reads;
+    reads = 0;
+    editor.doc.removeFrame(ids["127"]!);
+    const removal = reads;
+    expect(editor.clips).toHaveLength(clips.length);
+    for (const clip of editor.clips!) expect(clip.occurrences).toEqual([{ frameId: ids["126"]! }]);
+    expect.soft(installation).toBeLessThan(clips.length);
+    expect(removal).toBeLessThan(clips.length);
+  });
+
   it("refuses an unknown address before reading any later host fields", () => {
     const { ctl, editor } = harness();
     const occurrences = [{ frameId: "missing", get duration(): number { throw new Error("read too far"); } }];

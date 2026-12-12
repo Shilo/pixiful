@@ -544,6 +544,20 @@ export class Editor {
     this.clipChanged();
   }
 
+  /** One synchronous pass over clip addresses. Count across clips, including alternates. */
+  clipFrameLookup(): (id: string) => boolean {
+    const doc = this.doc;
+    let lookups = 0;
+    let ids: Set<string> | undefined;
+    return (id) => {
+      if (++lookups < 32 || doc.frames.length < 64 || doc.frame !== findFrame || doc.frames.find !== findInArray) {
+        return !!doc.frame(id);
+      }
+      ids ??= new Set(doc.frames.map((f) => f.id));
+      return ids.has(id);
+    };
+  }
+
   /**
    * Drops positions whose primary frame was removed, then clips left empty. Frame insertions and removals
    * carry their clips (`clipStep`), so this only acts when clips were set after a frame change that is
@@ -551,9 +565,10 @@ export class Editor {
    */
   private pruneClips(): void {
     if (!this.clips) return;
-    const live = (o: ClipOccurrence) => !!this.doc.frame(o.frameId);
+    const hasFrame = this.clipFrameLookup();
+    const live = (o: ClipOccurrence) => hasFrame(o.frameId);
     const alternateLive = (o: ClipOccurrence) =>
-      o.alternateFrameId === undefined || !!this.doc.frame(o.alternateFrameId);
+      o.alternateFrameId === undefined || hasFrame(o.alternateFrameId);
     if (this.clips.every((c) => c.occurrences.every((o) => live(o) && alternateLive(o)))) return;
     const pruned = this.clips.map((c) => {
       const occurrences = c.occurrences.filter(live).map((o) =>
