@@ -10,6 +10,8 @@ import assert from "node:assert/strict";
 const { values: opt } = parseArgs({
   options: {
     cdp: { type: "string" },
+    channel: { type: "string" },
+    renderer: { type: "string" },
     app: { type: "string", default: "dist-app" },
     out: { type: "string", default: "test-results/journey.json" },
   },
@@ -49,7 +51,7 @@ try {
     adb("shell", "input", "keyevent", "KEYCODE_WAKEUP");
     browser = await chromium.connectOverCDP(opt.cdp);
   } else {
-    local = await chromium.launchServer({ headless: false });
+    local = await chromium.launchServer({ headless: false, channel: opt.channel });
     browser = await chromium.connect(local.wsEndpoint());
   }
   const context = opt.cdp ? browser.contexts()[0] : await browser.newContext();
@@ -68,6 +70,13 @@ try {
     ),
   );
   disposable = true;
+  if (opt.renderer) await page.evaluate((name) => localStorage.setItem("pixiful-renderer", name), opt.renderer);
+  const backend = () =>
+    page.waitForFunction(
+      (name) => document.querySelector("pixiful-editor").shadowRoot.querySelector(".stage").dataset.renderer === name,
+      opt.renderer ?? "webgl2",
+      { timeout: 10000 },
+    );
   const ready = () => page.waitForFunction(() => document.body.classList.contains("ready"));
   const editor = page.locator("pixiful-editor");
   await page.goto(origin);
@@ -75,9 +84,7 @@ try {
   log.version = browser.version();
   log.readyMs = await page.evaluate(() => performance.now());
   await page.evaluate(() => navigator.wakeLock?.request("screen").catch(() => {}));
-  await page.waitForFunction(
-    () => document.querySelector("pixiful-editor").shadowRoot.querySelector(".stage").dataset.renderer === "webgl2",
-  );
+  await backend();
   const points = await editor.evaluate((el) => {
     if (document.hidden) throw new Error("Hidden");
     el.setTool("pencil");
@@ -96,7 +103,11 @@ try {
     window.events = [];
     requestAnimationFrame(tick);
     for (const name of ["pointerdown", "pointerup", "gotpointercapture", "pointercancel"]) {
-      window.addEventListener(name, (e) => window.events.push([name, e.pointerType, e.isTrusted, performance.now()]), true);
+      window.addEventListener(
+        name,
+        (e) => window.events.push([name, e.pointerType, e.isTrusted, performance.now()]),
+        true,
+      );
     }
     return { x, y, start: point(-3, 0), end: point(2, 0), moved: point(2, 3), center: point(0, 0), zoom: vp.zoom };
   });
@@ -212,6 +223,7 @@ try {
   });
   await page.reload();
   await ready();
+  await backend();
   log.recovered = await verify(3);
   log.warm = await page.evaluate(() => ({ ms: performance.now(), controlled: !!navigator.serviceWorker.controller }));
   await editor.evaluate(async (el) => {
@@ -237,6 +249,9 @@ try {
     return selection.bounds;
   }, points);
   assert.deepEqual(log.errors, []);
+  for (const step of [log.draw, log.move, log.undo, log.redo, log.recovered, log.reopen]) {
+    assert.equal(step.renderer, opt.renderer ?? "webgl2");
+  }
   console.log("Verified", log.device, log.app, log.reopen);
 } finally {
   if (disposable) {

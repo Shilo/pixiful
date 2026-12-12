@@ -8,8 +8,13 @@ export async function setup(params, ctx) {
   const controller = await el.getController();
   const count = Number(params.frames ?? 256);
   const frames = Array.from({ length: count }, (_, i) => ({ key: "frame-" + i, duration: 80 + i % 90 }));
+  const cels = Number(params.painted) ? frames.map(({ key }, i) => {
+    const data = new Uint8ClampedArray(8 * 8 * 4);
+    data.set([i % 256, 40, 200, 255]);
+    return { layer: "art", frame: key, width: 8, height: 8, data };
+  }) : [];
   const ids = controller.load({
-    width: 8, height: 8, layers: [{ key: "art" }], frames, cels: [],
+    width: 8, height: 8, layers: [{ key: "art" }], frames, cels,
     policy: { preset: "fixed-structure" },
   });
   const occurrences = Array.from({ length: count * 2 }, (_, i) => ({

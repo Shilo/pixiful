@@ -41,6 +41,7 @@ for (const file of files.sort()) {
       line: line(node.start),
       calls: new Set(),
       tasks: new Set(),
+      samples: {},
     };
     functions.push(entry);
     return entry;
@@ -51,7 +52,11 @@ for (const file of files.sort()) {
       if (node.source?.value) imports.add(node.source.value);
     }
     if (["ArrowFunctionExpression", "FunctionExpression", "FunctionDeclaration"].includes(node.type)) {
-      fn = add(node, name(node.id) ?? name(parent.key) ?? name(parent.id) ?? "<callback>");
+      // V8 points to the method name, before the FunctionExpression's opening parenthesis.
+      fn = add(
+        parent.type === "MethodDefinition" ? parent : node,
+        name(node.id) ?? name(parent.key) ?? name(parent.id) ?? "<callback>",
+      );
     }
     if (node.type === "CallExpression" || node.type === "NewExpression") {
       const key = name(node.callee);
@@ -111,8 +116,17 @@ if (process.argv[3]) {
   }
 }
 const unmapped = new Set();
+function ownerAt(file, row, column) {
+  const { map } = bundle(file);
+  const pos = map.findEntry(row, column);
+  if (!pos?.originalSource) return;
+  const src = entries.get(slash(relative(".", resolve(dirname(file), pos.originalSource))));
+  if (!src) return;
+  const at = src.offsets[pos.originalLine] + pos.originalColumn;
+  return src.functions.findLast((x) => x.start <= at && at < x.end);
+}
 for (const f of readdirSync(directory).filter((f) => f.endsWith(".profile.json"))) {
-  const { params, coverage } = JSON.parse(read(join(directory, f)));
+  const { params, coverage, profile } = JSON.parse(read(join(directory, f)));
   for (const script of coverage) {
     const file = new URL(script.url).pathname.slice(1);
     if (!/^dist(-app)?\/[^.]+\.js$/.test(file) || file.endsWith("/sw.js")) continue;
@@ -120,19 +134,20 @@ for (const f of readdirSync(directory).filter((f) => f.endsWith(".profile.json")
       unmapped.add(file);
       continue;
     }
-    const { map, offsets } = bundle(file);
+    const { offsets } = bundle(file);
     for (const fn of script.functions) {
       const first = fn.ranges[0];
       if (!first.count || first.startOffset === 0) continue;
       const row = offsets.findLastIndex((n) => n <= first.startOffset);
-      const pos = map.findEntry(row, first.startOffset - offsets[row]);
-      if (!pos?.originalSource) continue;
-      const src = entries.get(slash(relative(".", resolve(dirname(file), pos.originalSource))));
-      if (!src) continue;
-      const at = src.offsets[pos.originalLine] + pos.originalColumn;
-      const owner = src.functions.findLast((x) => x.start <= at && at < x.end);
-      owner?.tasks.add(params.task);
+      ownerAt(file, row, first.startOffset - offsets[row])?.tasks.add(params.task);
     }
+  }
+  for (const { callFrame, hitCount } of profile.nodes) {
+    if (!hitCount || !callFrame.url.startsWith("http")) continue;
+    const file = new URL(callFrame.url).pathname.slice(1);
+    if (!maps.has(file)) continue;
+    const owner = ownerAt(file, callFrame.lineNumber, callFrame.columnNumber);
+    if (owner) owner.samples[params.task] = (owner.samples[params.task] ?? 0) + hitCount;
   }
 }
 
@@ -143,12 +158,12 @@ const graph = Object.fromEntries(
     file,
     {
       imports,
-      functions: functions.map(({ name, line, calls, tasks }) => {
+      functions: functions.map(({ name, line, calls, tasks, samples }) => {
         if (name !== "<module>") {
           count++;
           if (tasks.size) seen++;
         }
-        return { name, line, calls: [...calls], tasks: [...tasks].sort() };
+        return { name, line, calls: [...calls], tasks: [...tasks].sort(), samples };
       }),
     },
   ]),

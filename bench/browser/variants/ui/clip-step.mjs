@@ -3,6 +3,18 @@ import * as clip from "./host-play-sequence.mjs";
 
 // Exercise the controller's repeated clip through the actual keyboard and panel path.
 export async function setup(params, ctx) {
+  if (Number(params.probe)) {
+    const put = CanvasRenderingContext2D.prototype.putImageData;
+    ctx.state.writes = 0;
+    ctx.state.painted = !!Number(params.painted);
+    CanvasRenderingContext2D.prototype.putImageData = function (...args) {
+      if (this.canvas.dataset.frame) ctx.state.writes++;
+      return put.apply(this, args);
+    };
+    ctx.state.restore = () => {
+      CanvasRenderingContext2D.prototype.putImageData = put;
+    };
+  }
   await clip.setup({ ...params, lib: new URL(import.meta.url).searchParams.get("lib") ?? params.lib }, ctx);
   const s = ctx.state;
   s.canvas = stage(s.el);
@@ -42,7 +54,19 @@ export async function run(n, ctx) {
       throw new Error("Wrong clip occurrence after step");
     }
   }
-  return { samples, metrics: { frameTask } };
+  if (ctx.state.restore) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const count = tiles.length / 2;
+    for (const [i, tile] of tiles.entries()) {
+      const rgba = tile.querySelector("canvas").getContext("2d").getImageData(0, 0, 1, 1).data;
+      const expected = ctx.state.painted ? [((i * 13) % count) % 256, 40, 200, 255] : [0, 0, 0, 0];
+      if (String(rgba) !== String(expected)) throw new Error("Wrong thumbnail at " + i);
+    }
+  }
+  return { samples, metrics: { frameTask, writes: ctx.state.writes ?? 0 } };
 }
 
-export const teardown = clip.teardown;
+export async function teardown(ctx) {
+  ctx.state.restore?.();
+  await clip.teardown(ctx);
+}

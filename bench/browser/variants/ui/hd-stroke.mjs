@@ -23,6 +23,10 @@ export async function setup(params, ctx) {
   ctx.state.size = Number(params.size ?? 4);
   ctx.state.metric = params.metric;
   ctx.state.prepareMove = prepareMove(Number(params.samples ?? 1));
+  if (Number(params.verify)) {
+    const ed = workspace(ctx.state.el).editor;
+    ctx.state.before = ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId).data.slice();
+  }
 }
 export async function run(n, ctx) {
   const s = ctx.state;
@@ -64,12 +68,20 @@ export async function run(n, ctx) {
     if (ed.doc.history.size !== edits + 1 || check.some(([x, y]) => read(x, y) !== painted)) {
       throw new Error("HD stroke missed a landmark");
     }
+    if (s.before) {
+      const hash = await crypto.subtle.digest("SHA-256", ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId).data);
+      (out.metrics.sha256 ??= []).push(Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join(""));
+    }
     // Warmup and every timed replay start with the same artwork. Painting the
     // warmup stroke again in the same color would measure a no-op.
     ed.undo();
     await untilPresented(s.el);
     if (ed.doc.history.size !== edits || check.some(([x, y], i) => read(x, y) !== original[i])) {
       throw new Error("HD stroke reset did not restore the cel");
+    }
+    if (s.before) {
+      const restored = ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId).data;
+      if (s.before.some((word, i) => word !== restored[i])) throw new Error("HD undo changed native pixels");
     }
   }
   return out;
