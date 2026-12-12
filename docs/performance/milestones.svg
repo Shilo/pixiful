@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="864" viewBox="0 0 960 864" role="img" aria-labelledby="title desc">
+<title id="title">Median time per action in milliseconds</title>
+<desc id="desc">Shorter bars mean less time. Each action and device has its own scale. The latest brush result comes from a separate run. See the accompanying table for all values.</desc>
+<rect width="960" height="864" rx="14" fill="#101c2c"/>
+<g font-family="system-ui,sans-serif" font-size="17" fill="#f4f8fa">
+<text x="22" y="34" fill="#f4f8fa" text-anchor="start" font-weight="500">MEDIAN TIME  /  ms</text>
+<text x="226" y="34" fill="#f4f8fa" text-anchor="start" font-weight="500">Windows · Chromium</text>
+<text x="598" y="34" fill="#f4f8fa" text-anchor="start" font-weight="500">Pixel 8 Pro · Chrome</text>
+<rect x="22" y="60" width="15" height="15" fill="#a0aec3"/><text x="46" y="74" fill="#f4f8fa" text-anchor="start" font-weight="500">November baseline</text>
+<rect x="265" y="60" width="15" height="15" fill="#f9c15e"/><text x="289" y="74" fill="#f4f8fa" text-anchor="start" font-weight="500">Optimized · 0.5.67</text>
+<rect x="493" y="60" width="15" height="15" fill="#53e1c0"/><text x="517" y="74" fill="#f4f8fa" text-anchor="start" font-weight="500">Latest measured for each action</text>
+<path d="M20 102H940" stroke="#344153"/>
+<text x="22" y="148" fill="#f4f8fa" text-anchor="start" font-weight="650">32 px brush move</text>
+<text x="22" y="174" fill="#b7c5d8" text-anchor="start" font-weight="500">Separate runs</text>
+<rect x="226" y="124" width="188.00" height="10" fill="#a0aec3"/><text x="493" y="135" fill="#a0aec3" text-anchor="end" font-weight="500">3.17</text>
+<rect x="226" y="151" width="24.61" height="10" fill="#f9c15e"/><text x="493" y="162" fill="#f9c15e" text-anchor="end" font-weight="500">0.415</text>
+<rect x="226" y="178" width="9.49" height="10" fill="#53e1c0"/><text x="493" y="189" fill="#53e1c0" text-anchor="end" font-weight="500">0.16</text>
+<text x="569" y="189" fill="#53e1c0" text-anchor="end" font-weight="700">−95%</text>
+<rect x="598" y="124" width="188.00" height="10" fill="#a0aec3"/><text x="865" y="135" fill="#a0aec3" text-anchor="end" font-weight="500">7.21</text>
+<rect x="598" y="151" width="22.76" height="10" fill="#f9c15e"/><text x="865" y="162" fill="#f9c15e" text-anchor="end" font-weight="500">0.873</text>
+<rect x="598" y="178" width="16.43" height="10" fill="#53e1c0"/><text x="865" y="189" fill="#53e1c0" text-anchor="end" font-weight="500">0.63</text>
+<text x="941" y="189" fill="#53e1c0" text-anchor="end" font-weight="700">−91%</text>
+<path d="M20 210H940" stroke="#344153"/>
+<text x="22" y="256" fill="#f4f8fa" text-anchor="start" font-weight="650">Masked drag</text>
+<rect x="226" y="232" width="188.00" height="10" fill="#a0aec3"/><text x="493" y="243" fill="#a0aec3" text-anchor="end" font-weight="500">1158.52</text>
+<rect x="226" y="259" width="47.83" height="10" fill="#f9c15e"/><text x="493" y="270" fill="#f9c15e" text-anchor="end" font-weight="500">294.74</text>
+<rect x="226" y="286" width="47.52" height="10" fill="#53e1c0"/><text x="493" y="297" fill="#53e1c0" text-anchor="end" font-weight="500">292.86</text>
+<text x="569" y="297" fill="#53e1c0" text-anchor="end" font-weight="700">−75%</text>
+<rect x="598" y="232" width="188.00" height="10" fill="#a0aec3"/><text x="865" y="243" fill="#a0aec3" text-anchor="end" font-weight="500">2619.26</text>
+<rect x="598" y="259" width="22.97" height="10" fill="#f9c15e"/><text x="865" y="270" fill="#f9c15e" text-anchor="end" font-weight="500">320.01</text>
+<rect x="598" y="286" width="22.24" height="10" fill="#53e1c0"/><text x="865" y="297" fill="#53e1c0" text-anchor="end" font-weight="500">309.79</text>
+<text x="941" y="297" fill="#53e1c0" text-anchor="end" font-weight="700">−88%</text>
+<path d="M20 318H940" stroke="#344153"/>
+<text x="22" y="364" fill="#f4f8fa" text-anchor="start" font-weight="650">HD frame step</text>
+<rect x="226" y="340" width="188.00" height="10" fill="#a0aec3"/><text x="493" y="351" fill="#a0aec3" text-anchor="end" font-weight="500">139.81</text>
+<rect x="226" y="367" width="23.29" height="10" fill="#f9c15e"/><text x="493" y="378" fill="#f9c15e" text-anchor="end" font-weight="500">17.32</text>
+<rect x="226" y="394" width="21.80" height="10" fill="#53e1c0"/><text x="493" y="405" fill="#53e1c0" text-anchor="end" font-weight="500">16.21</text>
+<text x="569" y="405" fill="#53e1c0" text-anchor="end" font-weight="700">−88%</text>
+<rect x="598" y="340" width="188.00" height="10" fill="#a0aec3"/><text x="865" y="351" fill="#a0aec3" text-anchor="end" font-weight="500">95.78</text>
+<rect x="598" y="367" width="139.20" height="10" fill="#f9c15e"/><text x="865" y="378" fill="#f9c15e" text-anchor="end" font-weight="500">70.92</text>
+<rect x="598" y="394" width="124.19" height="10" fill="#53e1c0"/><text x="865" y="405" fill="#53e1c0" text-anchor="end" font-weight="500">63.27</text>
+<text x="941" y="405" fill="#53e1c0" text-anchor="end" font-weight="700">−34%</text>
+<path d="M20 426H940" stroke="#344153"/>
+<text x="22" y="472" fill="#f4f8fa" text-anchor="start" font-weight="650">Mirrored line release</text>
+<rect x="226" y="448" width="188.00" height="10" fill="#a0aec3"/><text x="493" y="459" fill="#a0aec3" text-anchor="end" font-weight="500">26.29</text>
+<rect x="226" y="475" width="30.32" height="10" fill="#f9c15e"/><text x="493" y="486" fill="#f9c15e" text-anchor="end" font-weight="500">4.24</text>
+<rect x="226" y="502" width="3.00" height="10" fill="#53e1c0"/><text x="493" y="513" fill="#53e1c0" text-anchor="end" font-weight="500">0.42</text>
+<text x="569" y="513" fill="#53e1c0" text-anchor="end" font-weight="700">−98%</text>
+<rect x="598" y="448" width="188.00" height="10" fill="#a0aec3"/><text x="865" y="459" fill="#a0aec3" text-anchor="end" font-weight="500">40.76</text>
+<rect x="598" y="475" width="23.06" height="10" fill="#f9c15e"/><text x="865" y="486" fill="#f9c15e" text-anchor="end" font-weight="500">5</text>
+<rect x="598" y="502" width="5.72" height="10" fill="#53e1c0"/><text x="865" y="513" fill="#53e1c0" text-anchor="end" font-weight="500">1.24</text>
+<text x="941" y="513" fill="#53e1c0" text-anchor="end" font-weight="700">−97%</text>
+<path d="M20 534H940" stroke="#344153"/>
+<text x="22" y="580" fill="#f4f8fa" text-anchor="start" font-weight="650">Open project</text>
+<rect x="226" y="556" width="188.00" height="10" fill="#a0aec3"/><text x="493" y="567" fill="#a0aec3" text-anchor="end" font-weight="500">39.6</text>
+<rect x="226" y="583" width="116.74" height="10" fill="#f9c15e"/><text x="493" y="594" fill="#f9c15e" text-anchor="end" font-weight="500">24.59</text>
+<rect x="226" y="610" width="107.15" height="10" fill="#53e1c0"/><text x="493" y="621" fill="#53e1c0" text-anchor="end" font-weight="500">22.57</text>
+<text x="569" y="621" fill="#53e1c0" text-anchor="end" font-weight="700">−43%</text>
+<rect x="598" y="556" width="188.00" height="10" fill="#a0aec3"/><text x="865" y="567" fill="#a0aec3" text-anchor="end" font-weight="500">75.33</text>
+<rect x="598" y="583" width="124.38" height="10" fill="#f9c15e"/><text x="865" y="594" fill="#f9c15e" text-anchor="end" font-weight="500">49.84</text>
+<rect x="598" y="610" width="127.85" height="10" fill="#53e1c0"/><text x="865" y="621" fill="#53e1c0" text-anchor="end" font-weight="500">51.23</text>
+<text x="941" y="621" fill="#53e1c0" text-anchor="end" font-weight="700">−32%</text>
+<path d="M20 642H940" stroke="#344153"/>
+<text x="22" y="688" fill="#f4f8fa" text-anchor="start" font-weight="650">Save project</text>
+<rect x="226" y="664" width="188.00" height="10" fill="#a0aec3"/><text x="493" y="675" fill="#a0aec3" text-anchor="end" font-weight="500">82.32</text>
+<rect x="226" y="691" width="111.22" height="10" fill="#f9c15e"/><text x="493" y="702" fill="#f9c15e" text-anchor="end" font-weight="500">48.7</text>
+<rect x="226" y="718" width="83.47" height="10" fill="#53e1c0"/><text x="493" y="729" fill="#53e1c0" text-anchor="end" font-weight="500">36.55</text>
+<text x="569" y="729" fill="#53e1c0" text-anchor="end" font-weight="700">−56%</text>
+<rect x="598" y="664" width="188.00" height="10" fill="#a0aec3"/><text x="865" y="675" fill="#a0aec3" text-anchor="end" font-weight="500">174.3</text>
+<rect x="598" y="691" width="105.36" height="10" fill="#f9c15e"/><text x="865" y="702" fill="#f9c15e" text-anchor="end" font-weight="500">97.68</text>
+<rect x="598" y="718" width="106.47" height="10" fill="#53e1c0"/><text x="865" y="729" fill="#53e1c0" text-anchor="end" font-weight="500">98.71</text>
+<text x="941" y="729" fill="#53e1c0" text-anchor="end" font-weight="700">−43%</text>
+<path d="M20 750H940" stroke="#344153"/>
+<text x="22" y="796" fill="#f4f8fa" text-anchor="start" font-weight="650">Install 128 clips</text>
+<rect x="226" y="772" width="188.00" height="10" fill="#a0aec3"/><text x="493" y="783" fill="#a0aec3" text-anchor="end" font-weight="500">4.34</text>
+<rect x="226" y="799" width="23.74" height="10" fill="#f9c15e"/><text x="493" y="810" fill="#f9c15e" text-anchor="end" font-weight="500">0.548</text>
+<rect x="226" y="826" width="32.84" height="10" fill="#53e1c0"/><text x="493" y="837" fill="#53e1c0" text-anchor="end" font-weight="500">0.758</text>
+<text x="569" y="837" fill="#53e1c0" text-anchor="end" font-weight="700">−83%</text>
+<rect x="598" y="772" width="188.00" height="10" fill="#a0aec3"/><text x="865" y="783" fill="#a0aec3" text-anchor="end" font-weight="500">15.66</text>
+<rect x="598" y="799" width="17.05" height="10" fill="#f9c15e"/><text x="865" y="810" fill="#f9c15e" text-anchor="end" font-weight="500">1.42</text>
+<rect x="598" y="826" width="17.77" height="10" fill="#53e1c0"/><text x="865" y="837" fill="#53e1c0" text-anchor="end" font-weight="500">1.48</text>
+<text x="941" y="837" fill="#53e1c0" text-anchor="end" font-weight="700">−91%</text>
+</g>
+</svg>
