@@ -804,6 +804,7 @@ export class Workspace {
 
   /** Parts asked for by queueRender since the queued render last ran. */
   renderParts = 0;
+  private strokeStyleTimer = 0;
 
   hasFocus = false;
 
@@ -828,7 +829,19 @@ export class Workspace {
    */
   render(parts: number = ALL_PARTS): void {
     queueMicrotask(() => this.restoreFocus());
-    toggleClass(this.app, "stroking", this.editor.stroking);
+    if (toggleClass(this.app, "stroking", this.editor.stroking)) {
+      clearTimeout(this.strokeStyleTimer);
+      // Restoring pointer events on all the floating controls invalidates inherited
+      // styles. Resolve them between the input task and the next paint so the
+      // viewport's theme read doesn't stall that frame. Only hovering pointers
+      // benefited in the release tests. Leave touch devices on the normal path.
+      if (!this.editor.stroking && !this.destroyed && matchMedia("(hover: hover) and (pointer: fine)").matches) {
+        this.strokeStyleTimer = window.setTimeout(() => {
+          this.strokeStyleTimer = 0;
+          if (!this.editor.stroking && !document.hidden) void getComputedStyle(this.els.rail).pointerEvents;
+        }, 0);
+      }
+    }
     Zen.syncScreenButton(this);
     // A label or value can move a bar without changing its outer size: a host chrome change
     // always lays out and refits. Otherwise layout runs only when a layout input changed.
@@ -1511,6 +1524,7 @@ export class Workspace {
 
   destroy(): void {
     this.destroyed = true;
+    clearTimeout(this.strokeStyleTimer);
     this.dropDownload?.abort();
     Zen.disposeZen(this);
     cancelAnimationFrame(this.layerRevealFrame);
