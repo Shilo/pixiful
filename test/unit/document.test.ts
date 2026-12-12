@@ -55,6 +55,29 @@ describe("PixelDocument", () => {
     expect(d.cel(l, f).isEmpty()).toBe(true);
   });
 
+  it("falls back to the current pixels for direct writes and strokes larger than the preparation limit", () => {
+    const d = new PixelDocument({ width: 513, height: 513 });
+    const l = d.layers[0]!.id, f = d.frames[0]!.id;
+    const data = d.cel(l, f).data;
+    for (const direct of [false, true]) {
+      const e = d.beginEdit(l, f, "Draw");
+      e._prepareStroke();
+      const paint = (color: number, size: number) => {
+        data[0] = color;
+        e.touch({ x: 0, y: 0, w: size, h: size });
+      };
+      e.previewPaint(() => paint(red, 1));
+      if (direct) paint(half, 1);
+      else e.previewPaint(() => paint(half, 513));
+      expect(e.commit()).toBe(true);
+      d.history.undo();
+      expect(data[0]).toBe(0);
+      d.history.redo();
+      expect(data[0]).toBe(half);
+      d.history.undo();
+    }
+  });
+
   it("keeps interior and corner changes on clipped undo tiles and skips identical strokes", () => {
     const d = new PixelDocument({ width: 45, height: 43 });
     const layer = d.layers[0]!.id, frame = d.frames[0]!.id;

@@ -778,10 +778,35 @@ export class Editor {
     return this.hostTool === null && t !== "hand" && t !== "move" && t !== "select";
   }
 
-  /** Footprint offsets of the current paint tool, for cursor preview. */
+  private tip?: {
+    size: number;
+    shape: ToolSettings["shape"];
+    points: Array<[number, number]>;
+    rows: Array<[y: number, left: number, right: number]>;
+  };
+
+  private get tipSize(): number {
+    return this.tool === "pencil" ? this.settings.size : this.settings.eraserSize;
+  }
+
+  /** The cursor and stamps share one footprint until the brush changes. */
   footprint(): Array<[number, number]> | null {
-    if (this.tool === "pencil") return brushFootprint(this.settings.size, this.settings.shape);
-    if (this.tool === "eraser") return brushFootprint(this.settings.eraserSize, this.settings.shape);
+    if (this.tool === "pencil" || this.tool === "eraser") {
+      const { shape } = this.settings;
+      const size = this.tipSize;
+      if (size !== this.tip?.size || shape !== this.tip.shape) {
+        const points = brushFootprint(size, shape);
+        // Both brush shapes are solid, in row order, with no holes.
+        const rows: Array<[number, number, number]> = [];
+        for (const [x, y] of points) {
+          const last = rows[rows.length - 1];
+          if (last && last[0] === y) last[2] = x + 1;
+          else rows.push([y, x, x + 1]);
+        }
+        this.tip = { size, shape, points, rows };
+      }
+      return this.tip.points;
+    }
     if (this.tool === "shape" || this.tool === "fill" || this.tool === "picker") return [[0, 0]];
     return null;
   }
@@ -870,6 +895,7 @@ export class Editor {
         if (!this.canPaint()) return;
         this.commitFloating();
         this.edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, this.tool === "pencil" && !erasing ? "Draw" : "Erase");
+        if (this.tipSize >= 8 && !this.mirroring && !this.doc.host && !this.selection) this.edit._prepareStroke();
         this.trail = [[x, y]];
         this.ink.clear();
         this.stroking = true;
@@ -1199,15 +1225,31 @@ export class Editor {
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
-    const plot = this.symmetricPlot((x, y) => {
-      if (!e.buffer.inBounds(x, y) || this.selectionBlocks(x, y, locked)) return;
-      e.buffer.data[y * e.buffer.width + x] = color;
-      if (x < minX) minX = x;
-      if (y < minY) minY = y;
-      if (x > maxX) maxX = x;
-      if (y > maxY) maxY = y;
-    });
-    for (const [dx, dy] of footprint) plot(cx + dx, cy + dy);
+    if (footprint.length > 1 && this.tip?.points === footprint && !locked && !this.selection && !this.mirroring &&
+        Number.isInteger(cx) && Number.isInteger(cy)) {
+      const { data, width, height } = e.buffer;
+      for (const [dy, left, right] of this.tip.rows) {
+        const y = cy + dy;
+        if (y < 0 || y >= height) continue;
+        const x = Math.max(0, cx + left), end = Math.min(width, cx + right);
+        if (x >= end) continue;
+        data.fill(color, y * width + x, y * width + end);
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, end - 1);
+        minY = Math.min(minY, y);
+        maxY = y;
+      }
+    } else {
+      const plot = this.symmetricPlot((x, y) => {
+        if (!e.buffer.inBounds(x, y) || this.selectionBlocks(x, y, locked)) return;
+        e.buffer.data[y * e.buffer.width + x] = color;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      });
+      for (const [dx, dy] of footprint) plot(cx + dx, cy + dy);
+    }
     if (maxX >= minX) e.touch({ x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 });
     if (footprint.length === 1) for (const j of this.destinations(cx, cy, locked)) this.ink.set(j, (this.ink.get(j) ?? 0) + 1);
   }

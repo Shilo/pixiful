@@ -60,6 +60,61 @@ describe("Editor tools", () => {
     expect(cel().get(1, 1)).toBe(red);
   });
 
+  it.each(["pencil", "eraser"] as const)("matches per-pixel %s strokes and dirty bounds at clipped edges", tool => {
+    const draw = (masked: boolean) => {
+      const { ed, cel } = setup(67, 35);
+      ed.setTool(tool);
+      ed.setPrimary(rgba(70, 83, 222, 97));
+      cel().data.fill(rgba(11, 25, 44, 0));
+      const original = cel().data.slice();
+      // A full selection takes the mask-aware per-pixel route.
+      if (masked) ed.setSelection(Selection.rect(67, 35, { x: 0, y: 0, w: 67, h: 35 }));
+      const rects: unknown[] = [];
+      ed.doc.subscribe(c => { if (c.type === "pixels") rects.push(c.rect); });
+      ed.updateSettings({ shape: "round", size: 12, eraserSize: 12 });
+      ed.pointerDown(P(-2, 0));
+      ed.pointerMove(P(1, 1));
+      ed.updateSettings({ shape: "square" });
+      ed.pointerMove(P(64, 12));
+      ed.updateSettings({ shape: "round", size: 7, eraserSize: 7 });
+      ed.pointerMove(P(67, 34));
+      ed.pointerMove(P(76, 48));
+      ed.pointerUp();
+      const painted = cel().data.slice();
+      expect(painted).not.toEqual(original);
+      ed.doc.history.undo();
+      expect(cel().data).toEqual(original);
+      ed.doc.history.redo();
+      expect(cel().data).toEqual(painted);
+      return { painted, rects };
+    };
+    expect(draw(false)).toEqual(draw(true));
+  });
+
+  it("keeps the final pixels on a revisited undo tile and drops a canceled wide stroke", () => {
+    const { ed, cel } = setup(96, 32);
+    ed.updateSettings({ size: 12 });
+    const stroke = () => {
+      ed.pointerDown(P(7, 9));
+      ed.pointerMove(P(81, 9));
+      ed.pointerMove(P(9, 23));
+    };
+    stroke();
+    ed.cancelStroke();
+    expect(ed.doc.hasCel(ed.activeLayerId, ed.activeFrameId)).toBe(false);
+    stroke();
+    ed.pointerUp();
+    const result = cel().data.slice();
+    expect(cel().get(9, 23)).toBe(red);
+    stroke();
+    ed.pointerUp();
+    expect(ed.doc.history.size).toBe(1);
+    ed.undo();
+    expect(ed.doc.hasCel(ed.activeLayerId, ed.activeFrameId)).toBe(false);
+    ed.redo();
+    expect(cel().data).toEqual(result);
+  });
+
   it("takes brush size changes at the next freehand input sample", () => {
     const { ed, cel } = setup();
     ed.pointerDown(P(2, 6));
