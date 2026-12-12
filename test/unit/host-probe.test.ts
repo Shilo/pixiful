@@ -248,6 +248,22 @@ describe("probe 1: source and display", () => {
     expect(ctl.readCel(address)!.data).toEqual(data);
   });
 
+  it("retains full mirrored preview bounds and rolls back on host refusal", () => {
+    const { ctl, editor } = harness();
+    ctl.load({ width: 64, height: 64, layers: [{ key: "art" }], frames: [{ key: "frame" }] });
+    ctl.setPolicy({ preflight: () => "Refused" });
+    const rects: unknown[] = [];
+    editor.doc.subscribe(c => { if (c.type === "pixels") rects.push(c.rect); });
+    editor.setTool("shape");
+    editor.updateSettings({ shapeKind: "ellipse", mirrorX: true });
+    editor.pointerDown(P(28, 28));
+    editor.pointerMove(P(32, 32));
+    expect(rects.at(-1)).toEqual({ x: 0, y: 0, w: 64, h: 64 });
+    editor.pointerUp(P(32, 32));
+    expect(editor.doc.history.size).toBe(0);
+    expect(editor.doc.cel(editor.activeLayerId, editor.activeFrameId).isEmpty()).toBe(true);
+  });
+
   it("lets a shape return to an allowed endpoint after a refused preview", () => {
     const { ctl, editor, A } = setup();
     const address = A("front", "walk-1");

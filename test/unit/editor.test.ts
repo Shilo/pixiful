@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Editor } from "../../src/editor/editor.js";
 import { PixelBuffer, PixelDocument, rgba, Selection } from "../../src/core/index.js";
 
@@ -35,6 +35,19 @@ describe("Host clip playback", () => {
 });
 
 describe("Editor tools", () => {
+  it("keeps the last pencil corner when Clean lines is enabled mid-stroke", () => {
+    const { ed, cel } = setup();
+    ed.updateSettings({ size: 1, pixelPerfect: false });
+    ed.pointerDown(P(1, 1));
+    ed.pointerMove(P(12, 1));
+    ed.updateSettings({ pixelPerfect: true });
+    ed.pointerMove(P(12, 2));
+    ed.pointerUp(P(12, 2));
+    expect(cel().get(11, 1)).toBe(red);
+    expect(cel().get(12, 1)).toBe(0);
+    expect(cel().get(12, 2)).toBe(red);
+  });
+
   it("pencil draws a continuous stroke as one undo step, keeping corners by default", () => {
     const { ed, cel } = setup();
     ed.pointerDown(P(0, 0));
@@ -590,6 +603,54 @@ describe("Editor tools", () => {
       expect(cel().data).toEqual(expected);
     },
   );
+
+  it.each(["line", "rect", "ellipse"] as const)("limits local mirrored %s previews to the reflected bounds", shapeKind => {
+    const { ed, cel } = setup(192, 128);
+    ed.setTool("shape");
+    ed.updateSettings({ shapeKind, shapeFilled: false, mirrorX: true, mirrorY: true });
+    const rects: unknown[] = [];
+    ed.doc.subscribe(c => { if (c.type === "pixels") rects.push(c.rect); });
+    ed.pointerDown(P(83, 52));
+    ed.pointerMove(P(95, 63));
+    expect(rects.at(-1)).toEqual({ x: 83, y: 52, w: 26, h: 24 });
+    ed.pointerMove(P(-4, 5, { shift: true, alt: true }));
+    ed.cancelStroke();
+    expect(cel().isEmpty()).toBe(true);
+    ed.pointerDown(P(83, 52));
+    ed.pointerMove(P(-4, 5));
+    ed.pointerUp(P(95, 63));
+    const pixels = cel().data.slice();
+    expect(pixels.some(Boolean)).toBe(true);
+    for (let i = 0; i < pixels.length; i++) if (pixels[i]) {
+      const x = i % 192, y = Math.floor(i / 192);
+      expect(x >= 83 && x <= 108 && y >= 52 && y <= 75).toBe(true);
+      expect(pixels[y * 192 + 191 - x]).toBe(red);
+      expect(pixels[(127 - y) * 192 + x]).toBe(red);
+    }
+    ed.undo();
+    expect(cel().isEmpty()).toBe(true);
+    ed.redo();
+    expect(cel().data).toEqual(pixels);
+  });
+
+  it("restores only the four marked corner tiles while sending one mirrored preview", () => {
+    const { ed, cel } = setup(256, 256);
+    ed.setTool("shape");
+    ed.updateSettings({ shapeKind: "line", mirrorX: true, mirrorY: true });
+    ed.pointerDown(P(2, 2));
+    ed.pointerMove(P(10, 2));
+    const copy = vi.spyOn(cel().data, "set");
+    const rects: unknown[] = [];
+    ed.doc.subscribe(c => { if (c.type === "pixels") rects.push(c.rect); });
+    ed.pointerMove(P(2, 10));
+    const restored = copy.mock.calls.reduce((n, [words]) => n + words.length, 0);
+    copy.mockRestore();
+    expect(restored).toBeLessThanOrEqual(4 * 32 * 32);
+    expect(rects).toEqual([{ x: 2, y: 2, w: 252, h: 252 }]);
+    for (const x of [10, 245]) for (const y of [2, 253]) expect(cel().get(x, y)).toBe(0);
+    ed.cancelStroke();
+    expect(cel().isEmpty()).toBe(true);
+  });
 
   it("moves a floating paste to the Select release position", () => {
     const { ed, cel } = setup(8, 2);
