@@ -1,7 +1,8 @@
 // Static inventory plus observed V8 function entries from --diagnostics. Run from repository root.
 // Call names are syntactic hints, not statically resolved dispatch targets.
 import { parseSync } from "rolldown/utils";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { SourceMap } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 
@@ -79,11 +80,46 @@ function bundle(file) {
   return maps.get(file);
 }
 
+// Include resolved call edges separately. A property name alone cannot distinguish
+// a DOM method from an editor method, and a signature can point to an interface.
+const callers = new Map();
+// Optional TypeScript 6 path. The project uses TypeScript 7, without the old compiler API.
+if (process.argv[3]) {
+  const ts = createRequire(import.meta.url)(resolve(process.argv[3]));
+  const config = ts.readConfigFile("tsconfig.json", ts.sys.readFile);
+  const { options } = ts.parseJsonConfigFileContent(config.config, ts.sys, ".");
+  const program = ts.createProgram(files, { ...options, allowJs: true, noEmit: true });
+  const checker = program.getTypeChecker();
+  for (const file of files) {
+    const src = program.getSourceFile(file);
+    function visit(node) {
+      if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+        const declaration = checker.getResolvedSignature(node)?.declaration;
+        if (declaration) {
+          const target = declaration.getSourceFile();
+          const path = slash(relative(".", target.fileName));
+          if (entries.has(path)) {
+            const key = path + ":" + (target.getLineAndCharacterOfPosition(declaration.getStart()).line + 1);
+            if (!callers.has(key)) callers.set(key, []);
+            callers.get(key).push(file + ":" + (src.getLineAndCharacterOfPosition(node.getStart()).line + 1));
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(src);
+  }
+}
+const unmapped = new Set();
 for (const f of readdirSync(directory).filter((f) => f.endsWith(".profile.json"))) {
   const { params, coverage } = JSON.parse(read(join(directory, f)));
   for (const script of coverage) {
     const file = new URL(script.url).pathname.slice(1);
     if (!/^dist(-app)?\/[^.]+\.js$/.test(file) || file.endsWith("/sw.js")) continue;
+    if (!existsSync(file + ".map")) {
+      unmapped.add(file);
+      continue;
+    }
     const { map, offsets } = bundle(file);
     for (const fn of script.functions) {
       const first = fn.ranges[0];
@@ -122,6 +158,8 @@ writeFileSync(
   JSON.stringify(
     {
       graph,
+      unmapped: [...unmapped],
+      signatureCallers: Object.fromEntries(callers),
       possibleCallers: Object.fromEntries([...references].map(([k, v]) => [k, [...v]])),
     },
     null,
