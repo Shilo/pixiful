@@ -171,6 +171,20 @@ describe("clips: onion skin", () => {
 });
 
 describe("clips: validation and lifetime", () => {
+  it("refuses an unknown address before reading any later host fields", () => {
+    const { ctl, editor } = harness();
+    const occurrences = [{ frameId: "missing", get duration(): number { throw new Error("read too far"); } }];
+    expect(() => ctl.setClips([{ key: "walk", name: "Walk", occurrences }])).toThrow(/position 1: frame/);
+    expect(editor.clips).toBeNull();
+  });
+
+  it("reports sparse clip and position arrays as invalid input", () => {
+    const { ctl, editor } = harness();
+    expect(() => ctl.setClips(new Array(1))).toThrow(/Clip 1 is not an object/);
+    expect(() => ctl.setClips([{ key: "walk", name: "Walk", occurrences: new Array(1) }])).toThrow(/position 1 needs a frameId/);
+    expect(editor.clips).toBeNull();
+  });
+
   it("does not install stale positions when reading a later label removes a referenced frame", () => {
     const { ctl, editor } = harness();
     const frames = Array.from({ length: 66 }, (_, i) => ({ key: String(i) }));
