@@ -871,7 +871,8 @@ export function layoutKey(ws: Workspace): string {
   return JSON.stringify([
     // Zen mode lays out on its own toggle (setZenMode); a peek never changes the layout, but a
     // host timeline selector collapses the strip in zen mode (timelineCollapsed).
-    ws.title, ed.dirty, ws.hasHistory, ws.app.dataset.chrome, ws.zenMode, ws.timelineCollapsed,
+    // The unsaved dot is absolutely positioned. Only revealing history changes the bar's size.
+    ws.title, ws.hasHistory, ws.app.dataset.chrome, ws.zenMode, ws.timelineCollapsed,
     ws.lastOptionsKey, e.options.childElementCount, e.nativeOptions.childElementCount, e.hostOptions.childElementCount,
     // Save is a fixed-size icon: its label and state never change the layout.
     save?.hidden,

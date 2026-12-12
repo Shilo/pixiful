@@ -165,6 +165,26 @@ describe("render queue", () => {
   });
 });
 
+it("lays out newly visible history controls but leaves the chrome in place for the unsaved dot", async () => {
+  const { layoutKey } = await import("../../src/ui/layout.js");
+  const editor = new Editor(new PixelDocument({ width: 8, height: 8 }));
+  const app = document.createElement("div");
+  const ws = {
+    app, editor, els: new Proxy({}, { get: () => app }), panels: new Map(), hostTools: [],
+    panelActions: {}, paintColors: [], hasHistory: false,
+  } as unknown as Workspace;
+  const empty = layoutKey(ws);
+  editor.pointerDown(P(1, 1));
+  editor.pointerUp();
+  ws.hasHistory = true;
+  const edited = layoutKey(ws);
+  expect(edited).not.toBe(empty);
+  expect(editor.dirty).toBe(true);
+  editor.undo();
+  expect(editor.dirty).toBe(false);
+  expect(layoutKey(ws)).toBe(edited);
+});
+
 it("reuses a tool's settled layout only while the measured chrome and layout inputs match", async () => {
   const { Workspace } = await import("../../src/ui/workspace.js");
   const layout = await import("../../src/ui/layout.js");
