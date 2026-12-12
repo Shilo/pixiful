@@ -1,7 +1,7 @@
 // One page per build per round. Keep a fixed task order and use independent
 // documents except where the HD editor is deliberately reused. Run with
 // --iterations 1 --warmup 0 --trials 1. The primary sample is wide brush dispatch.
-import { libUrl, settle, untilPresented, workspace } from "./_editor.mjs";
+import { libUrl, rendererOf, settle, untilPresented, workspace } from "./_editor.mjs";
 import { rafDrag } from "./_hd.mjs";
 import * as stroke from "./hd-stroke.mjs";
 import * as step from "./hd-frame-step.mjs";
@@ -46,12 +46,27 @@ async function outline(s, x, y) {
   };
 }
 
+async function lines(s) {
+  const center = await outline(s, 944, 528);
+  // Near an edge, the reflected bounding box still covers most of the cel.
+  const edge = await outline(s, 160, 160);
+  return { ...center, edgeWork: edge.lineWork, edge: edge.line, edgeHash: edge.lineHash, edgeUp: edge.lineUp };
+}
+
 async function edit(ctx, params) {
   const scope = { ...ctx, params: { ...params, sample: "shown" }, state: {} };
   const s = scope.state;
   try {
     await stroke.setup({ ...params, layers: 4, frames: 2, moves: 16, size: 32, zoom: 0.25,
       releaseFrame: 1, verify: 1 }, scope);
+    if (params.linesOnly) {
+      s.el.setColor("#00cc66");
+      const metrics = await lines(s);
+      const { x, y, width, height } = s.canvas.getBoundingClientRect();
+      metrics.stage = [innerWidth, innerHeight, devicePixelRatio, x, y, width, height, workspace(s.el).viewport.zoom];
+      metrics.renderer = rendererOf(s.el);
+      return { samples: metrics.edge, metrics };
+    }
     const { samples, metrics } = await stroke.run(1, scope);
     for (const tool of ["pencil", "eraser"]) {
       s.el.setTool(tool);
@@ -63,12 +78,7 @@ async function edit(ctx, params) {
       metrics[tool] = thin.samples;
       metrics[tool + "Hash"] = thin.metrics.sha256;
     }
-    Object.assign(metrics, await outline(s, 944, 528));
-    // Near an edge, the reflected bounding box still covers most of the cel.
-    const edge = await outline(s, 160, 160);
-    metrics.edgeWork = edge.lineWork;
-    metrics.edge = edge.line;
-    metrics.edgeHash = edge.lineHash;
+    Object.assign(metrics, await lines(s));
     s.el.setTool("pencil");
     await settle(2);
     const frames = await step.run(2, scope);
@@ -97,6 +107,7 @@ async function edit(ctx, params) {
 export async function run(n, ctx) {
   if (n !== 1) throw new Error("Use one milestone pass per page");
   const params = { lib: libUrl(import.meta.url, ctx.params), pointer: ctx.params.pointer };
+  if (Number(ctx.params.linesOnly)) return edit(ctx, { ...params, linesOnly: true });
   const query = "?lib=" + encodeURIComponent(params.lib);
   const mount = await measure(await import("../load/mount-cold.mjs" + query), ctx, params);
   const { samples, metrics } = await edit(ctx, params);
