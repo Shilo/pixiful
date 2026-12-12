@@ -6,6 +6,7 @@ interface BundleChunk {
   fileName: string;
   isEntry: boolean;
   facadeModuleId: string | null;
+  moduleIds?: readonly string[];
   imports: readonly string[];
 }
 type Bundle = Record<string, BundleChunk | { type: "asset" }>;
@@ -16,7 +17,10 @@ type Bundle = Record<string, BundleChunk | { type: "asset" }>;
  */
 export function editorPreloads(bundle: Bundle, module: string): string[] {
   const chunks = Object.values(bundle).filter((c): c is BundleChunk => c.type === "chunk");
-  const editor = chunks.find((c) => c.facadeModuleId?.replaceAll("\\", "/").endsWith(module));
+  // A grouped chunk can contain the mount module without a separate facade.
+  const matches = (id: string) => id.replaceAll("\\", "/").endsWith(module);
+  const editor = chunks.find((c) => c.facadeModuleId && matches(c.facadeModuleId))
+    ?? chunks.find((c) => c.moduleIds?.some(matches));
   if (!editor) throw new Error(`No chunk for ${module} to preload`);
   const walk = (name: string, into: Set<string>) => {
     if (into.has(name)) return;

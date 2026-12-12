@@ -1,11 +1,10 @@
 /**
  * Tool options: the options bar, its controls, the Options popover and the tools popover.
  */
-import { clear, h, mod, setProp, setText, setTip, shift, tip } from "./dom.js";
-import { HostChromeControls } from "./host-chrome.js";
+import { h, mod, setProp, setText, setTip, shift, tip } from "./dom.js";
 import { icon, type IconName } from "./icons.js";
 import type { Box } from "./fit.js";
-import { TOOLS, AI_TOOL, hostTip, hostIcon, popoverFocusables } from "./workspace-shared.js";
+import { TOOLS, AI_TOOL, popoverFocusables } from "./workspace-shared.js";
 import * as Popovers from "./popovers.js";
 import * as AiTool from "./ai-tool.js";
 import type { Workspace } from "./workspace.js";
@@ -70,26 +69,25 @@ export function renderOptions(ws: Workspace): void {
   const host = ws.activeHostOptions;
   const hostName = host && ed.hostTool ? ed.hostTool : null;
   const activeHostTool = ws.hostTools.find((tool) => tool.active());
-  const activeTool = ws.aiOn ? AI_TOOL : TOOLS.find((tool) => tool.id === ed.tool);
   const key = JSON.stringify([ws.aiOn, ed.tool, hostName, activeHostTool?.label, activeHostTool?.icon, s, !!ed.selection, !!ed.floating, ed.isHolding, !!host?.details?.length]);
-  const changed = key !== ws.lastOptionsKey;
-  if (changed) {
+  if (key !== ws.lastOptionsKey) {
     ws.lastOptionsKey = key;
-    const label = activeHostTool?.label ?? (activeTool ? ws.t(activeTool.nameKey) : ws.t("options.hand"));
+    const activeTool = ws.aiOn ? AI_TOOL : TOOLS.find((tool) => tool.id === ed.tool);
+    const label = activeHostTool?.label ?? ws.t(activeTool?.nameKey ?? "options.hand");
+    const description = tip(ws.t("options.title"), undefined, label.replaceAll("|", "/"));
     // A settings or selection change keeps the glyph: it is redrawn only when the tool's icon changes.
-    const glyphKey = activeHostTool ? activeHostTool.icon : activeTool?.icon ?? "hand";
-    const redraw = glyphKey !== ws.shownToolGlyph;
-    ws.shownToolGlyph = glyphKey;
-    for (const button of [ws.els.toolOptionsTrigger, ws.els.optionsMore, ws.els.quickOptions]) {
-      const glyph = button.querySelector(".tool-glyph")!;
-      if (redraw && activeHostTool) glyph.replaceChildren(hostIcon(activeHostTool.icon));
-      else if (redraw) glyph.innerHTML = icon(activeTool?.icon ?? "hand");
-      setTip(button, tip(ws.t("options.title"), undefined, label.replaceAll("|", "/")));
+    const buttons = [ws.els.toolOptionsTrigger, ws.els.optionsMore, ws.els.quickOptions];
+    const glyph = activeHostTool?.icon ?? activeTool?.icon ?? "hand";
+    if (glyph !== ws.shownToolGlyph) {
+      ws.shownToolGlyph = glyph;
+      const svg = typeof glyph === "string" ? h("span", { html: icon(glyph) }).firstChild! : ws.hostUI!.hostIcon(glyph);
+      for (const button of buttons) button.querySelector(".tool-glyph")!.replaceChildren(svg.cloneNode(true));
     }
+    for (const button of buttons) setTip(button, description);
     fillOptions(ws, ws.els.nativeOptions, false, hostName);
   }
   if (host || ws.els.hostOptions.childElementCount) {
-    ws.hostOptionControls.update(host?.controls);
+    ws.hostUI?.updateHostControls(ws.els.hostOptions, host?.controls);
     setProp(ws.els.hostOptions, "hidden", !host?.controls?.length);
   }
   ws.optionsPopRefresh?.();
@@ -121,10 +119,8 @@ export function fillOptions(ws: Workspace, o: HTMLElement, full: boolean, hostNa
       (next && !(next as HTMLButtonElement).disabled ? next : o.querySelector<HTMLElement>("button:not(:disabled)"))?.focus();
     });
   }
-  clear(o);
-  const tool = TOOLS.find((t) => t.id === ed.tool);
-  const toolName = ed.tool === "hand" ? ws.t("options.hand") : tool ? ws.t(tool.nameKey) : ed.tool;
-  if (full) o.append(h("span", { class: "tool-name" }, toolName));
+  o.replaceChildren();
+  if (full) o.append(h("span", { class: "tool-name" }, ws.t(TOOLS.find((t) => t.id === ed.tool)?.nameKey ?? "options.hand")));
   const sep = () => h("span", { class: "sep" });
   const hint = (text: string) => h("span", { class: "hint" }, text);
   /** A labeled row in the popover; inline in the bar. */
@@ -132,10 +128,6 @@ export function fillOptions(ws: Workspace, o: HTMLElement, full: boolean, hostNa
   /** An action: icon in the bar, icon and words in the popover. */
   const act = (n: IconName, title: string, fn: () => void, cls = "", barTip = title) =>
     h("button", { type: "button", class: `${full ? "op-act" : "icon"} ${cls}`.trim(), "aria-label": title, "data-tip": full ? undefined : barTip, html: icon(n), onclick: fn }, full ? h("span", {}, title) : null);
-  const tips = [
-    { value: "square" as const, icon: "square" as const, title: ws.t("options.tip.square") },
-    { value: "round" as const, icon: "round" as const, title: ws.t("options.tip.round") },
-  ];
   const mirrors = (): HTMLElement[] => {
     const x = () => ed.updateSettings({ mirrorX: !s.mirrorX });
     const y = () => ed.updateSettings({ mirrorY: !s.mirrorY });
@@ -153,18 +145,19 @@ export function fillOptions(ws: Workspace, o: HTMLElement, full: boolean, hostNa
   };
   switch (ed.tool) {
     case "pencil":
-      o.append(...row(ws.t("options.size.label"), ...sizeControl(ws, s.size, (n) => ed.updateSettings({ size: n }))));
+    case "eraser": {
+      const size = ed.tool === "pencil" ? "size" : "eraserSize";
+      o.append(...row(ws.t("options.size.label"), ...sizeControl(ws, s[size], (n) => ed.updateSettings({ [size]: n }))));
       if (full) {
-        if (s.size > 2) o.append(...row(ws.t("options.tip.label"), seg(ws, ws.t("options.tip.label"), s.shape, tips, (v) => ed.updateSettings({ shape: v }))));
-        o.append(switchRow(ws, ws.t("options.cleanLines.label"), ws.t(s.size === 1 ? "options.cleanLines.about" : "options.cleanLines.aboutLargeBrush"), s.pixelPerfect, (v) => ed.updateSettings({ pixelPerfect: v })));
+        if (s[size] > 2) o.append(...row(ws.t("options.tip.label"), seg(ws, ws.t("options.tip.label"), s.shape, [
+          { value: "square", icon: "square", title: ws.t("options.tip.square") },
+          { value: "round", icon: "round", title: ws.t("options.tip.round") },
+        ], (v) => ed.updateSettings({ shape: v }))));
+        if (ed.tool === "pencil") o.append(switchRow(ws, ws.t("options.cleanLines.label"), ws.t(s.size === 1 ? "options.cleanLines.about" : "options.cleanLines.aboutLargeBrush"), s.pixelPerfect, (v) => ed.updateSettings({ pixelPerfect: v })));
       }
       o.append(...mirrors());
       break;
-    case "eraser":
-      o.append(...row(ws.t("options.size.label"), ...sizeControl(ws, s.eraserSize, (n) => ed.updateSettings({ eraserSize: n }))));
-      if (full && s.eraserSize > 2) o.append(...row(ws.t("options.tip.label"), seg(ws, ws.t("options.tip.label"), s.shape, tips, (v) => ed.updateSettings({ shape: v }))));
-      o.append(...mirrors());
-      break;
+    }
     case "fill":
       o.append(...row(ws.t("options.fill.label"), seg(ws, ws.t("options.fill.label"), s.fillGlobal ? "global" : "contiguous", [
         { value: "contiguous", text: ws.t("options.fill.area"), title: ws.t("options.fill.areaAbout") },
@@ -241,21 +234,7 @@ export function openToolsPopover(ws: Workspace, anchor: HTMLElement): void {
       },
     }));
   }
-  ws.hostTools.forEach((t, i) => {
-    const b = h("button", {
-      type: "button",
-      "aria-label": t.label,
-      "aria-pressed": String(t.active()),
-      "data-tip": hostTip(t),
-      onclick: () => {
-        ws.callHost(() => t.select());
-        Popovers.closePopover(ws);
-        anchor.isConnected && ws.els.rail.querySelector<HTMLElement>(`[data-host-tool="${i}"]`)?.focus();
-      },
-    });
-    b.append(hostIcon(t.icon));
-    box.append(b);
-  });
+  ws.hostUI?.appendToolButtons(ws, box, anchor);
   Popovers.openPopover(ws, anchor, box, "above");
 }
 
@@ -263,9 +242,9 @@ export function openToolsPopover(ws: Workspace, anchor: HTMLElement): void {
 export function openOptionsPopover(ws: Workspace, anchor: HTMLElement): void {
   const box = h("div", { class: "options-pop", role: "dialog", "aria-label": ws.l("options.title"), tabindex: -1 });
   const native = h("div", { class: "native-options" });
-  const controls = new HostChromeControls(h("div", { class: "host-options-full" }));
+  const controls = h("div", { class: "host-options-full" });
   const details = h("div", { class: "host-option-details" });
-  box.append(native, controls.container, details);
+  box.append(native, controls, details);
   let nativeKey = "";
   const refresh = () => {
     const focused = ws.root.activeElement;
@@ -276,7 +255,7 @@ export function openOptionsPopover(ws: Workspace, anchor: HTMLElement): void {
       nativeKey = ws.lastOptionsKey;
       fillOptions(ws, native, true, options ? ws.editor.hostTool : null);
     }
-    controls.update(anchor === ws.els.toolOptionsTrigger ? [] : options?.controls);
+    ws.hostUI?.updateHostControls(controls, anchor === ws.els.toolOptionsTrigger ? [] : options?.controls);
     const lines = options?.details ?? [];
     while (details.children.length > lines.length) details.lastElementChild?.remove();
     lines.forEach((text, i) => {

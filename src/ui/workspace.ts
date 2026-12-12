@@ -13,7 +13,7 @@ import type { Keyed } from "../errors.js";
 import { alt, clear, dropdownButton, h, mod, setAttr, setData, setProp, setStyle, setText, setTip, shift, tip, toggleAttr, toggleClass } from "./dom.js";
 import { ALL_PARTS, Part, partsForChange } from "./render-plan.js";
 import type { HostChrome } from "../host/types.js";
-import { HostChromeControls } from "./host-chrome.js";
+import type { hostUI } from "./host-tools.js";
 import { icon, type IconName } from "./icons.js";
 import { ANIMATE_PANEL, CLOSE_BAR, endBar, LAYERS_PANEL, QUICK_ACTIONS_PANEL, PANELS_MENU_KEY, TOOLBARS, PanelRegistration, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
 import { createSidePanel } from "./side-panel.js";
@@ -42,7 +42,7 @@ import * as LayersPanel from "./layers-panel.js";
 import * as FramesPanel from "./frames-panel.js";
 import * as Thumbnails from "./thumbnails.js";
 import * as Layout from "./layout.js";
-import * as HostTools from "./host-tools.js";
+import * as SaveButton from "./save-button.js";
 import * as Zen from "./zen.js";
 import * as AiTool from "./ai-tool.js";
 import { watchPageLeave } from "./page-leave.js";
@@ -267,7 +267,6 @@ export class Workspace {
     };
     e.nativeOptions = h("div", { class: "native-options" });
     e.hostOptions = h("div", { class: "host-options-inline", hidden: true });
-    this.hostOptionControls = new HostChromeControls(e.hostOptions);
     e.toolOptionsTrigger = toolOptionsButton("icon");
     e.options = h("div", { class: "float bar ctx", role: "toolbar", "aria-label": l("panels.options") }, e.toolOptionsTrigger, e.nativeOptions, e.hostOptions);
     e.optionsMore = toolOptionsButton("float options-more");
@@ -295,7 +294,6 @@ export class Workspace {
       : null;
 
     e.hostControls = h("div", { class: "float bar host-controls", hidden: true });
-    this.hostControls = new HostChromeControls(e.hostControls);
     e.hostStatus = this.hostToast.element;
     e.hostStatusLive = h("div", { class: "sr-only", role: "status", "aria-atomic": "true" });
 
@@ -412,7 +410,6 @@ export class Workspace {
     // The active host clip's name (controller.setClips); hidden without clips.
     e.clipName = h("span", { class: "clip-name", hidden: true });
     e.timelineControls = h("div", { class: "timeline-context", hidden: true });
-    this.timelineControls = new HostChromeControls(e.timelineControls);
     e.frames = h(
       "section",
       { class: "float timeline", "aria-label": l(ANIMATE_PANEL.labelKey), hidden: true },
@@ -513,8 +510,25 @@ export class Workspace {
   /** Asks for a coalesced chrome frame (layout, then refit); set by Layout.observeChrome. */
   requestChromeFrame: () => void = () => {};
 
-  layoutChrome(reconsiderLauncher = false): void {
-    return Layout.layoutChrome(this, reconsiderLauncher);
+  /** At most one settled chrome signature per built-in tool, never a saved DOM tree. */
+  private readonly toolLayouts = new Map<ToolId, string>();
+
+  layoutChrome(reconsiderLauncher = false, toolOnly = false): void {
+    // When returning to a tool, the new options may already fit exactly as they did last
+    // time. Check the same live measurements as the resize observer before undocking.
+    if (!toolOnly || this.popover || this.zenMode || this.aiOn || this.hostChrome || this.editor.hostTool || this.viewport.gestureActive) {
+      this.toolLayouts.clear();
+      return Layout.layoutChrome(this, reconsiderLauncher);
+    }
+    const tool = this.editor.tool;
+    const previous = this.toolLayouts.get(tool);
+    if (previous && previous === Layout.layoutSignature(this)) {
+      this.lastLayoutKey = Layout.layoutKey(this);
+      this.layoutSignature = previous;
+      return Layout.layoutFeedback(this);
+    }
+    Layout.layoutChrome(this, reconsiderLauncher);
+    this.toolLayouts.set(tool, this.layoutSignature);
   }
 
   lastCompact: boolean | null = null;
@@ -743,7 +757,6 @@ export class Workspace {
       ev.stopPropagation();
       if (!dropOnGenerate(ev)) void FileIO.onDrop(this, ev.dataTransfer);
     });
-    this.els.canvas.addEventListener("pointermove", () => (this.kbdCursor = false));
     const scheme = matchMedia("(prefers-color-scheme: dark)");
     const onScheme = () => this.refreshTheme();
     scheme.addEventListener("change", onScheme);
@@ -803,7 +816,7 @@ export class Workspace {
   }
 
   /** Layout work asked for in this task. One microtask runs it, however many changes asked. */
-  layoutRequest: { always: boolean; refit: boolean; refitIfPending: boolean; reconsiderLauncher: boolean } | null = null;
+  layoutRequest: { always: boolean; refit: boolean; refitIfPending: boolean; reconsiderLauncher: boolean; toolOnly: boolean } | null = null;
   /** The layout inputs the chrome was last laid out with (see layoutKey). */
   lastLayoutKey = "";
   /** The chrome as the last layout pass left it (see layoutSignature). */
@@ -823,7 +836,7 @@ export class Workspace {
     // render that ends the stroke.
     if (!this.editor.stroking) {
       if (this.hostChromeChanged) Layout.requestLayout(this, { refit: true });
-      else Layout.requestLayout(this, { always: false, refitIfPending: true });
+      else Layout.requestLayout(this, { always: false, refitIfPending: true, toolOnly: parts === partsForChange("tool") });
       this.hostChromeChanged = false;
     }
     const ed = this.editor;
@@ -866,7 +879,7 @@ export class Workspace {
     }
     for (const action of Object.values(this.panelActions)) action.sync();
     toggleClass(e.exportBtn, "opt", this.saveShown);
-    HostTools.renderSaveButton(this);
+    SaveButton.renderSaveButton(this);
     if (parts & Part.tool) {
       // A host tool with a native button (controller.setHostTools) is current while its interaction is active.
       const hostOn = this.hostTools.findIndex((t) => t.active());
@@ -915,9 +928,8 @@ export class Workspace {
   hostChrome: HostChrome | null = null;
   matchesHostTool = () => false;
 
-  hostControls!: HostChromeControls;
-  timelineControls!: HostChromeControls;
-  hostOptionControls!: HostChromeControls;
+  /** Installed when a host requests the controller. */
+  hostUI?: typeof hostUI;
   protectedChromeBottom = 0;
   paintPaletteSession: string | undefined;
 
@@ -1240,24 +1252,11 @@ export class Workspace {
   /** Host tools with native buttons (controller.setHostTools), in rail order. */
   hostTools: HostToolEntry[] = [];
 
-  /** True when a letter is one of the editor's own shortcuts (a host tool may not use it). */
-  reservedKey(key: string): boolean {
-    return HostTools.reservedKey(this, key);
-  }
-
-  /**
-   * Puts the host's tools in the native tool controls, after the built-in tools: the rail, the compact
-   * dock (the same element) and the tools popover. An empty list removes them.
-   */
-  setHostTools(tools: HostToolEntry[]): void {
-    return HostTools.setHostTools(this, tools);
-  }
-
   /** Host session Save button: set by controller.setSaveControl(); null leaves the `onSave` default. */
   hostSaveControl: { visible: boolean; label: string | null; compactLabel: string | null; feedback?: "button"; detail?: string } | null = null;
   /** Host session Save state: set by controller.setSaveState(). */
   hostSaveStatus: "idle" | "saving" | "saved" | "error" = "idle";
-  /** The host's own message for its save state, or "" (HostTools.hostSaveText adds the editor's words). */
+  /** The host's own message for its save state, or "" (SaveButton.hostSaveText adds the editor's words). */
   hostSaveMessage = "";
 
   /**
@@ -1292,17 +1291,7 @@ export class Workspace {
 
   /** What the host said about its save, else the editor's words for the save state. */
   get hostSaveText(): string {
-    return HostTools.hostSaveText(this);
-  }
-
-  /** Shows or hides the native Save button and sets its label (host controller). */
-  setHostSaveControl(control: { visible: boolean; label: string | null; compactLabel: string | null; feedback?: "button"; detail?: string } | null): void {
-    return HostTools.setHostSaveControl(this, control);
-  }
-
-  /** Reflects the host's save in the native Save button: pending, saved or failed (host controller). */
-  setHostSaveState(status: "idle" | "saving" | "saved" | "error", message?: string): void {
-    return HostTools.setHostSaveState(this, status, message);
+    return SaveButton.hostSaveText(this);
   }
 
   async save(): Promise<boolean> {
@@ -1507,29 +1496,8 @@ export class Workspace {
 
   /** The host controller for this mounted editor, loaded on first use (standalone editors never fetch it). */
   controller(): Promise<HostController> {
-    this.hostControllerLoading ??= import("../host/controller.js").then(({ HostController }) => {
-      const ws = this;
-      const ctl = new HostController({
-        editor: this.editor,
-        viewport: this.viewport,
-        adoptDocument: (doc, title) => FileIO.adoptDocument(this, doc, title),
-        setTool: (t) => this.setTool(t),
-        undoAnnounced: () => this.undoAnnounced(),
-        redoAnnounced: () => this.redoAnnounced(),
-        togglePlay: () => FramesPanel.togglePlay(this),
-        stopPlay: () => FramesPanel.stopPlay(this),
-        get isPlaying() {
-          return ws.playing !== 0;
-        },
-        historyOptions: () => this.historyOptions,
-        announce: (t) => this.announce(t),
-        setHostSaveControl: (c) => HostTools.setHostSaveControl(this, c),
-        setHostSaveState: (s, m) => HostTools.setHostSaveState(this, s, m),
-        setHostTools: (t) => HostTools.setHostTools(this, t),
-        setHostChrome: (chrome, matchesTool) => HostTools.setHostChrome(this, chrome, matchesTool),
-        dismissTransient: () => Popovers.dismissTransient(this),
-        reservedKey: (k) => HostTools.reservedKey(this, k),
-      });
+    this.hostControllerLoading ??= import("./controller.js").then(({ createController }) => {
+      const ctl = createController(this);
       // Removed while loading: hand back a disposed controller (its methods throw InvalidStateError).
       if (this.destroyed) ctl.dispose();
       else {

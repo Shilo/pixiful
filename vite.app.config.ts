@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { editorChunk } from "./scripts/editor-chunk.js";
 import { offlineApp } from "./app/pwa-build.js";
 import { preloadEditorChunk } from "./app/preload-build.js";
 import { buildIdentity } from "./scripts/release-plan.mjs";
@@ -29,9 +30,9 @@ export default defineConfig({
             // These modules already load with the editor. Keep the list explicit
             // so optional codecs and GPU backends keep their own load paths.
             name: "editor-core",
-            test: /[/\\]src[/\\](?:errors|core[/\\](?:buffer(?:-share)?|codec(?:-offload)?|color|composite|document|history|palette|project(?:-owned)?|raster|selection|session))\.ts$/,
+            test: /[/\\]src[/\\](?:errors|core[/\\](?:buffer(?:-share)?|codec(?:-offload)?|color|composite|document|export|history|palette|project(?:-owned)?|raster|selection|session))\.ts$/,
             includeDependenciesRecursively: false,
-          }],
+          }, editorChunk],
         },
       },
     },

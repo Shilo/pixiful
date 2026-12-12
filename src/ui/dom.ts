@@ -188,6 +188,11 @@ export function dropdownChevron(): HTMLElement {
   return h("span", { class: "dropdown-chevron", "aria-hidden": "true", html: icon("chevronDown") });
 }
 
+/** Wraps a native select so it carries the same chevron as the rest of the UI. */
+export function selectBox(select: HTMLSelectElement): HTMLElement {
+  return h("span", { class: "select-box" }, select, dropdownChevron());
+}
+
 export function dropdownButton(attrs: Attrs & { class?: string }, ...content: Child[]): HTMLButtonElement {
   const { class: className, ...rest } = attrs;
   return h("button", { type: "button", ...rest, class: className ? `dropdown-trigger ${className}` : "dropdown-trigger" },

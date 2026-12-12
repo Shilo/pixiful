@@ -3,15 +3,36 @@
  */
 import type { PixelEditorOptions } from "../types.js";
 import { spritesheet, sheetColumns, flattenFrame, PROJECT_EXTENSION } from "../core/index.js";
-import { downloadBlob, copyImageToClipboard, sanitizeFilename, imageDownloadBasename } from "../io/browser.js";
+import { downloadBlob, copyImageToClipboard, sanitizeFilename } from "../io/browser.js";
 import { ASEPRITE_EXTENSION } from "../io/formats.js";
-import { follow, h, setText } from "./dom.js";
-import { selectBox } from "./host-chrome.js";
+import { follow, h, selectBox, setText } from "./dom.js";
 import { artworkCheckerSize, checkerStep, paintArtworkPreview } from "./transparency.js";
-import { imageDownloadFormats, maxExportScale, defaultExportScale } from "./workspace-shared.js";
+import { maxExportScale, defaultExportScale } from "./workspace-shared.js";
 import * as Dialogs from "./dialogs.js";
 import type { Workspace } from "./workspace.js";
 import * as FileIO from "./file-io.js";
+
+const imageDownloadFormats = new Map([
+  ["image/png", { extension: "png", label: "PNG", suffix: /\.png$/i }],
+  ["image/jpeg", { extension: "jpg", label: "JPEG", suffix: /\.jpe?g$/i }],
+  ["image/webp", { extension: "webp", label: "WebP", suffix: /\.webp$/i }],
+]);
+
+/** Keep a supplied name within the usual 255-byte file name limit without cutting a code point. */
+function imageDownloadBasename(name: string, extension: string): string {
+  let base = name.trim().replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\ud800-\udfff]+/gu, "-")
+    .replace(/[.\s]+$/u, "");
+  if (/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\s*\.|$)/i.test(base)) base = `_${base}`;
+  const encoder = new TextEncoder();
+  let remaining = 254 - extension.length;
+  let end = 0;
+  for (const character of base) {
+    remaining -= encoder.encode(character).length;
+    if (remaining < 0) break;
+    end += character.length;
+  }
+  return base.slice(0, end).replace(/[.\s]+$/u, "") || "untitled";
+}
 
 export function openHostImageDownload(ws: Workspace, provider: NonNullable<PixelEditorOptions["imageDownload"]>): void {
   if (ws.cancelHostImageDownload) return;

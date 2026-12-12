@@ -11,7 +11,7 @@ import { ANIMATE_PANEL } from "./panels.js";
 import { maxExportScale } from "./workspace-shared.js";
 import * as Dialogs from "./dialogs.js";
 import type { Workspace } from "./workspace.js";
-import * as HostTools from "./host-tools.js";
+import * as SaveButton from "./save-button.js";
 import { h, mod } from "./dom.js";
 import { keyed } from "../index.js";
 import { standaloneRecovery } from "./standalone-file-open.js";
@@ -349,7 +349,7 @@ export async function save(ws: Workspace): Promise<boolean> {
     return true;
   }
   ws.saving = true;
-  HostTools.renderSaveButton(ws);
+  SaveButton.renderSaveButton(ws);
   try {
     if (standalone) {
       const { doc } = ws.editor;
@@ -377,7 +377,7 @@ export async function save(ws: Workspace): Promise<boolean> {
     return false;
   } finally {
     ws.saving = false;
-    HostTools.renderSaveButton(ws);
+    SaveButton.renderSaveButton(ws);
     standalone?.saveFinished();
   }
 }

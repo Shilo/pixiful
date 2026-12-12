@@ -3,18 +3,19 @@
  * (lazy-dialogs.ts), not with the editor.
  */
 import type { Anchor } from "../core/index.js";
-import { alt, follow, h, isMac, mod, shift } from "./dom.js";
+import { alt, follow, h, selectBox, isMac, mod, shift } from "./dom.js";
 import { keyed } from "../index.js";
 import type { Catalog } from "./i18n.js";
 
 type Shortcuts = Catalog["document"]["shortcuts"];
-import { selectBox } from "./host-chrome.js";
-import { TOOLS, AI_TOOL, SIZE_PRESETS } from "./workspace-shared.js";
+import { TOOLS, AI_TOOL } from "./workspace-shared.js";
 import * as AiTool from "./ai-tool.js";
 import type { Workspace } from "./workspace.js";
 import { confirmDiscard, dialog } from "./dialogs.js";
 import * as MainMenu from "./main-menu.js";
 import * as FileIO from "./file-io.js";
+
+const SIZE_PRESETS = [16, 32, 64, 128];
 
 export function sizeFields(ws: Workspace, w: number, hgt: number) {
   const wi = h("input", { type: "number", min: 1, max: 4096, value: w, "aria-label": ws.l("document.size.width"), required: true });

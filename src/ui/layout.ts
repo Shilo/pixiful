@@ -835,10 +835,11 @@ export function syncQuickFade(ws: Workspace): void {
  * Lays out the chrome at the end of the current task. `always: false` (a render) lays out only
  * when an input in layoutKey() changed; observers and explicit chrome changes always lay out.
  */
-export function requestLayout(ws: Workspace, opts: { always?: boolean; refit?: boolean; refitIfPending?: boolean; reconsiderLauncher?: boolean } = {}): void {
+export function requestLayout(ws: Workspace, opts: Partial<NonNullable<Workspace["layoutRequest"]>> = {}): void {
   const queued = ws.layoutRequest;
-  const r = ws.layoutRequest ??= { always: false, refit: false, refitIfPending: false, reconsiderLauncher: false };
+  const r = ws.layoutRequest ??= { always: false, refit: false, refitIfPending: false, reconsiderLauncher: false, toolOnly: true };
   r.always ||= opts.always ?? true;
+  r.toolOnly &&= !!opts.toolOnly;
   r.refit ||= !!opts.refit;
   r.refitIfPending ||= !!opts.refitIfPending;
   r.reconsiderLauncher ||= !!opts.reconsiderLauncher;
@@ -849,7 +850,7 @@ export function flushLayout(ws: Workspace): void {
   const r = ws.layoutRequest;
   ws.layoutRequest = null;
   if (!r || ws.destroyed) return;
-  if (r.always || layoutKey(ws) !== ws.lastLayoutKey) ws.layoutChrome(r.reconsiderLauncher);
+  if (r.always || layoutKey(ws) !== ws.lastLayoutKey) ws.layoutChrome(r.reconsiderLauncher, !r.always && r.toolOnly);
   // Nothing moved the chrome, but an open popover's content may have changed size.
   else ws.repositionPopover?.();
   if (r.refit || (r.refitIfPending && ws.refitPending)) refitChrome(ws);

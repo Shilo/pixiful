@@ -36,15 +36,18 @@ export function prefetchRareDialogs(): void {
 }
 
 function open(ws: Workspace, run: (m: Chunk) => void): void {
-  if (chunk) return run(chunk);
+  if (chunk) {
+    chunk.styleDialogs(ws);
+    return run(chunk);
+  }
   const waiting = !!queued;
   queued = { ws, run };
   if (waiting) return;
   loadRareDialogs().then(
-    (m) => {
+    () => {
       const next = queued;
       queued = undefined;
-      if (next && !next.ws.destroyed) next.ws.attempt(() => next.run(m));
+      if (next && !next.ws.destroyed) next.ws.attempt(() => open(next.ws, next.run));
     },
     () => {
       const next = queued;

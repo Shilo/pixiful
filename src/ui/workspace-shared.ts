@@ -1,19 +1,15 @@
 /** Workspace helpers shared by the workspace and its UI modules: no workspace state. */
 import { PixelDocument, spritesheet, sheetColumns, MAX_EXPORT_AXIS, MAX_EXPORT_PIXELS, toHex, type Color } from "../core/index.js";
 import type { ToolId } from "../editor/editor.js";
-import { h, tip } from "./dom.js";
+import { h } from "./dom.js";
 import type { MessageKey, T } from "./i18n.js";
 import { formatNumber } from "whisper-i18n";
-import { icon, type IconName } from "./icons.js";
+import type { IconName } from "./icons.js";
+import type { Workspace } from "./workspace.js";
 import { STYLES } from "./styles.js";
 
 /** A color as people say it: "Transparent" for an empty color, which paints as the eraser does. */
 export const colorName = (t: T, c: Color): string => (c >>> 24 === 0 ? t("chrome.colors.transparent") : toHex(c));
-export const imageDownloadFormats = new Map([
-  ["image/png", { extension: "png", label: "PNG", suffix: /\.png$/i }],
-  ["image/jpeg", { extension: "jpg", label: "JPEG", suffix: /\.jpe?g$/i }],
-  ["image/webp", { extension: "webp", label: "WebP", suffix: /\.webp$/i }],
-]);
 
 export interface ToolDef {
   id: ToolId;
@@ -41,14 +37,6 @@ export const AI_TOOL: ToolDef = { id: "generate" as ToolId, nameKey: "tools.gene
 /** The Hand tool has no button: its name is announced when Space or H selects it. */
 export const HAND_TOOL_KEY: MessageKey = "tools.hand.name";
 
-export const SIZE_PRESETS = [16, 32, 64, 128];
-
-/**
- * Letters the editor's own shortcuts use without a modifier (tools, L, O, X, H, F, W and so on). A host
- * tool's shortcut may not take one of them.
- */
-export const RESERVED_KEYS = "abcdefghilmnosuvwxyz";
-
 /** A host tool's native button (controller.setHostTools), already validated. */
 export interface HostToolEntry {
   label: string;
@@ -58,26 +46,6 @@ export interface HostToolEntry {
   about: string | null;
   select(): void;
   active(): boolean;
-}
-
-/** A host tool's tooltip ("|" separates the tooltip's parts, so host text never contains one). The host's own words: shown as given. */
-export function hostTip(t: HostToolEntry): string {
-  const clean = (v: string | null) => (v ?? "").replaceAll("|", "/") || undefined;
-  return tip(clean(t.label)!, clean(t.key), clean(t.about));
-}
-
-/** Builds a host tool's icon from path data with createElementNS: host text never reaches innerHTML. */
-export function hostIcon(paths: readonly string[]): SVGSVGElement {
-  const NS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(NS, "svg");
-  const attrs: Record<string, string> = { class: "icon", viewBox: "0 0 24 24", width: "20", height: "20", fill: "none", stroke: "currentColor", "stroke-width": "1.75", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", focusable: "false" };
-  for (const [k, v] of Object.entries(attrs)) svg.setAttribute(k, v);
-  for (const d of paths) {
-    const p = document.createElementNS(NS, "path");
-    p.setAttribute("d", d);
-    svg.append(p);
-  }
-  return svg;
 }
 
 export function popoverFocusables(container: HTMLElement): HTMLElement[] {
@@ -108,6 +76,30 @@ export function adoptStyles(root: ShadowRoot): Node {
   } catch {
     return h("style", {}, STYLES);
   }
+}
+
+/** An optional sheet travels with its feature. Adopt it once per editor and remove it on teardown. */
+export function lazyStyles(css: string): (ws: Workspace) => void {
+  let sheet: CSSStyleSheet | undefined;
+  const styled = new WeakSet<Workspace>();
+  return (ws) => {
+    if (ws.destroyed || styled.has(ws)) return;
+    styled.add(ws);
+    const { root } = ws;
+    try {
+      if (!sheet) {
+        const next = new CSSStyleSheet();
+        next.replaceSync(css);
+        sheet = next;
+      }
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+      ws.disposers.push(() => {
+        root.adoptedStyleSheets = root.adoptedStyleSheets.filter((s) => s !== sheet);
+      });
+    } catch {
+      root.append(h("style", {}, css));
+    }
+  };
 }
 
 /**

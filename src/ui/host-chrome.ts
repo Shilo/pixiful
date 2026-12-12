@@ -1,11 +1,6 @@
 import type { HostChromeButton, HostChromeControl, HostChromeSelect } from "../host/types.js";
-import { dropdownChevron, h, setAttr, setProp, setText } from "./dom.js";
+import { h, selectBox, setAttr, setProp, setText } from "./dom.js";
 import { icon } from "./icons.js";
-
-/** Wraps a native select so it carries the same chevron as the rest of the UI. */
-export function selectBox(select: HTMLSelectElement): HTMLElement {
-  return h("span", { class: "select-box" }, select, dropdownChevron());
-}
 
 type Entry = {
   readonly node: HTMLElement;
@@ -82,39 +77,37 @@ function buttonEntry(initial: HostChromeButton): Entry {
   };
 }
 
+const byContainer = new WeakMap<HTMLElement, Map<string, Entry>>();
+
 /** Keeps one control per id and kind, including when its text, options or handlers change. */
-export class HostChromeControls {
-  private readonly entries = new Map<string, Entry>();
-
-  constructor(readonly container: HTMLElement) {}
-
-  update(controls: readonly HostChromeControl[] = []): void {
-    const root = this.container.getRootNode();
-    const focused = root instanceof ShadowRoot ? root.activeElement : null;
-    const unused = new Set(this.entries.keys());
-    let next = this.container.firstElementChild;
-    for (const control of controls) {
-      unused.delete(control.id);
-      let entry = this.entries.get(control.id);
-      if (entry?.kind !== control.kind) {
-        const oldNode = entry?.node;
-        entry = control.kind === "select" ? selectEntry(control) : buttonEntry(control);
-        this.entries.set(control.id, entry);
-        if (next === oldNode) next = oldNode.nextElementSibling;
-        oldNode?.remove();
-      }
-      entry.update(control);
-      if (entry.node === next) next = next.nextElementSibling;
-      else this.container.insertBefore(entry.node, next);
+export function updateHostControls(container: HTMLElement, controls: readonly HostChromeControl[] = []): void {
+  let entries = byContainer.get(container);
+  if (!entries) byContainer.set(container, entries = new Map());
+  const root = container.getRootNode();
+  const focused = root instanceof ShadowRoot ? root.activeElement : null;
+  const unused = new Set(entries.keys());
+  let next = container.firstElementChild;
+  for (const control of controls) {
+    unused.delete(control.id);
+    let entry = entries.get(control.id);
+    if (entry?.kind !== control.kind) {
+      const oldNode = entry?.node;
+      entry = control.kind === "select" ? selectEntry(control) : buttonEntry(control);
+      entries.set(control.id, entry);
+      if (next === oldNode) next = oldNode.nextElementSibling;
+      oldNode?.remove();
     }
-    for (const id of unused) {
-      this.entries.get(id)?.node.remove();
-      this.entries.delete(id);
-    }
-    // Reordering can disconnect the focused DOM node for a moment. Restore it
-    // only if the same control still exists and can receive focus.
-    if (focused instanceof HTMLElement && root instanceof ShadowRoot && !root.activeElement && this.container.contains(focused) && !focused.matches(":disabled")) {
-      focused.focus({ preventScroll: true });
-    }
+    entry.update(control);
+    if (entry.node === next) next = next.nextElementSibling;
+    else container.insertBefore(entry.node, next);
+  }
+  for (const id of unused) {
+    entries.get(id)?.node.remove();
+    entries.delete(id);
+  }
+  // Reordering can disconnect the focused DOM node for a moment. Restore it
+  // only if the same control still exists and can receive focus.
+  if (focused instanceof HTMLElement && root instanceof ShadowRoot && !root.activeElement && container.contains(focused) && !focused.matches(":disabled")) {
+    focused.focus({ preventScroll: true });
   }
 }

@@ -14,6 +14,7 @@ import { checkerStep, paintChecker } from "./transparency.js";
 import { decodeImage, encodePng } from "../io/browser.js";
 import { place as placeFree } from "./fit.js";
 import { LAYERS_PANEL } from "./panels.js";
+import { partsForChange } from "./render-plan.js";
 import { AI_TOOL } from "./workspace-shared.js";
 import * as Popovers from "./popovers.js";
 import * as Layout from "./layout.js";
@@ -149,9 +150,13 @@ export function isTool(ws: Workspace, id: ToolId): boolean {
 /** Chooses a tool from the rail, the tools popover or its letter: Generate opens AI, any other ends it. */
 export function pickTool(ws: Workspace, id: ToolId): void {
   if (id === AI_TOOL.id) return openAi(ws);
-  ws.aiTool.on = false;
+  // setTool schedules the parts it changes. Leaving Generate also changes the rail and
+  // options when the editor is already on Select and emits no event.
+  if (ws.aiTool.on) {
+    ws.aiTool.on = false;
+    ws.queueRender(partsForChange("tool"));
+  }
   ws.editor.setTool(id);
-  ws.queueRender();
 }
 
 /**

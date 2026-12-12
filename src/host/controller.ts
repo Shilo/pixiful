@@ -1,7 +1,7 @@
 /**
  * Host controller: a narrow, supported façade over one mounted editor. Every
  * operation goes through the same document methods, policy checks and undo
- * history as the built-in UI. Loaded with the editor chunk.
+ * history as the built-in UI. Loaded when the host requests a controller.
  */
 import { PixelDocument, parseHex, DEFAULT_PALETTE, MAX_SIZE, type Color, type HistoryTransition } from "../core/index.js";
 import { EditRefusedError, MemoryBudgetError, keyed, type Keyed, type Refusal } from "../index.js";

@@ -113,6 +113,9 @@ const controller = [...lazy].find((f) => /controller-/.test(f));
 if (controller) {
   const files = [...graph(controller)].filter((f) => !firstInteraction.has(f));
   console.log(`info Host controller ${relative(dist, controller).replace(/\\/g, "/")}: ${kib(sum(files))} (${sum(files)} B), loaded at mount by hosts that call controller()`);
+} else {
+  failed = true;
+  console.log("FAIL host controller chunk not found among the editor's lazy imports");
 }
 const gifInInitial = [...firstInteraction].some((f) => /gif-encode/.test(f));
 if (gifInInitial) {
@@ -132,7 +135,8 @@ for (const [label, pattern] of [
   ["GIF codec (src/core/gif.ts)", /core[\\/]gif\.ts$/],
   ["Aseprite codec (src/io/aseprite)", /io[\\/]aseprite[\\/]/],
   ["blend modes (src/core/blend.ts)", /core[\\/]blend\.ts$/],
-  ["rare dialogs (export, recovery and document dialogs)", /ui[\\/](export-dialog|recovery-dialog|document-dialogs)\.ts$/],
+  ["rare dialogs and styles", /ui[\\/](export-dialog|recovery-dialog|document-dialogs|colors-popover|dialog-styles)\.ts$/],
+  ["host controller and controls", /(?:host[\\/]controller|ui[\\/](?:controller|host-chrome|host-tools|host-styles))\.ts$/],
 ]) {
   if ([...firstInteraction].some((f) => sourcesOf(f).some((s) => pattern.test(s)))) {
     failed = true;
