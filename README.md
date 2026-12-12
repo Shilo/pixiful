@@ -1,6 +1,6 @@
 # Pixiful
 
-**Full of pixels, not tools.** A high-performance pixel art editor for the browser. Draw and animate with just the controls you need. Embed it in any web app as a web component.
+**Full of pixels, not tools.** A high-performance, minimalistic pixel art editor for the browser. Draw and animate with just the controls you need. Embed it in any web app as a web component.
 
 [pixiful.app](https://pixiful.app) · [Embedding guide](docs/guides/embedding.md) · [API reference](docs/architecture/public-api.md)
 
@@ -8,7 +8,7 @@
 
 ## What it does
 
-- **High-performance editing.** Pixiful redraws edited regions and reuses artwork while you pan. On a Pixel 8 Pro, a 32 px brush on a four-layer HD drawing at 25% zoom took a median 0.90 ms to handle each pointer move after warmup, down from 7.21 ms in the November 30 Canvas 2D build. [See the desktop and phone benchmarks](docs/research/stack-refactor/29-performance-milestones.md).
+- **High-performance editing.** Pixiful redraws edited regions and reuses artwork while you pan. On a Pixel 8 Pro, handling a 32 px brush movement took a median 0.63 ms after warmup, down from 0.83 ms in 0.5.70. We tested long strokes on a four-layer HD drawing at 25% zoom. See the [brush measurements](docs/research/stack-refactor/30-brush-frame-work.md) and [desktop and phone benchmarks since November](docs/research/stack-refactor/29-performance-milestones.md).
 - **Draw:** pencil (pixel-perfect 1 px strokes, square/round brushes), eraser, fill (connected or every matching pixel), eyedropper, line/rectangle/ellipse (outline or filled, Shift to constrain, Alt from centre).
 - **Select and transform:** rectangle and same-color selection, move with mouse or arrow keys, flip, rotate, crop to selection, cut/copy/paste (including images from the system clipboard).
 - **Simple first:** you can draw the moment it opens. A bright sheet of pixel paper, a row of colors under it, and a few quiet controls that show only what you need; everything else has a plain name and a one-line explanation when you ask for it. Light and dark themes, 44 px touch targets, two-finger tap to undo.

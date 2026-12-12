@@ -33,13 +33,6 @@ export function line(x0: number, y0: number, x1: number, y1: number, plot: Plot)
   }
 }
 
-/** Points of a Bresenham line as a flat array. */
-export function linePoints(x0: number, y0: number, x1: number, y1: number): Array<[number, number]> {
-  const pts: Array<[number, number]> = [];
-  line(x0, y0, x1, y1, (x, y) => pts.push([x, y]));
-  return pts;
-}
-
 /**
  * Constrains (x1,y1) so the segment from (x0,y0) snaps to 0°, 45° or 90°,
  * the conventional Shift-drag behaviour for lines.
@@ -149,24 +142,37 @@ export function ellipse(x0: number, y0: number, x1: number, y1: number, filled: 
   }
 }
 
-/** Offsets covered by a brush of `size` pixels, centred on the pointer pixel. */
-export function brushFootprint(size: number, shape: "square" | "round"): Array<[number, number]> {
-  const s = Math.max(1, Math.round(size));
-  const lo = -Math.floor((s - 1) / 2);
-  const pts: Array<[number, number]> = [];
-  const c = (s - 1) / 2;
-  const r2 = (s / 2) * (s / 2);
-  for (let y = 0; y < s; y++) {
-    for (let x = 0; x < s; x++) {
-      if (shape === "round" && s > 2) {
-        const ddx = x - c;
-        const ddy = y - c;
-        if (ddx * ddx + ddy * ddy > r2 - 0.25 + (s <= 4 ? 0.5 : 0)) continue;
-      }
-      pts.push([x + lo, y + lo]);
-    }
+/** Solid rows of a brush relative to its center pixel. The right edge is exclusive. */
+export type BrushRow = [y: number, left: number, right: number];
+
+/** Visible rows of a stamp or a horizontal run of adjacent stamps. */
+export function stampRows(
+  rows: BrushRow[], cx: number, cy: number, width: number, height: number,
+  paint: (y: number, left: number, right: number) => void,
+  endX = cx,
+): void {
+  for (const [dy, left, right] of rows) {
+    const y = cy + dy;
+    if (y < 0 || y >= height) continue;
+    const a = Math.max(0, cx + left), b = Math.min(width, endX + right);
+    if (a < b) paint(y, a, b);
   }
-  return pts;
+}
+
+export function brushRows(size: number, shape: "square" | "round"): BrushRow[] {
+  const s = Math.max(1, Math.round(size));
+  const c = (s - 1) / 2, lo = -Math.floor(c);
+  const limit = (s / 2) ** 2 - 0.25 + (s <= 4 ? 0.5 : 0);
+  const rows: BrushRow[] = [];
+  for (let y = 0; y < s; y++) {
+    // Both ends are the same distance from the center of the tip.
+    let inset = 0;
+    if (shape === "round" && s > 2) {
+      while ((inset - c) ** 2 + (y - c) ** 2 > limit) inset++;
+    }
+    rows.push([y + lo, inset + lo, s - inset + lo]);
+  }
+  return rows;
 }
 
 export interface FillOptions {

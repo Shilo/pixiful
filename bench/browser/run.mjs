@@ -16,7 +16,7 @@ import { cpus, freemem, totalmem, platform, release, arch } from "node:os";
 import { extname, join, normalize, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { compare, describe, holm, rng } from "./stats.mjs";
+import { compare, describe, holm, median, rng } from "./stats.mjs";
 import { windowFocus } from "./window-focus.mjs";
 
 const here = import.meta.dirname;
@@ -499,10 +499,7 @@ comparisons.forEach((c, i) => {
 const fmt = (x, d = 3) => (Number.isFinite(x) ? (Math.abs(x) >= 100 ? x.toFixed(1) : Math.abs(x) >= 1 ? x.toFixed(d - 1) : x.toPrecision(d)) : "n/a");
 const ci = (i) => `${fmt(i.estimate)} [${fmt(i.lo)}, ${fmt(i.hi)}]`;
 const pct = (x) => (Number.isFinite(x) ? `${(x * 100).toFixed(1)}%` : "n/a");
-const medianOf = (xs) => {
-  const s = xs.filter(Number.isFinite).sort((a, b) => a - b);
-  return s.length ? s[Math.floor(s.length / 2)] : NaN;
-};
+const medianOf = (xs) => median(xs.filter(Number.isFinite));
 
 const lines = [];
 lines.push(`# Browser bench: ${scenario.name}`, "");

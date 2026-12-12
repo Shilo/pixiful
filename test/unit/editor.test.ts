@@ -104,6 +104,26 @@ describe("Editor tools", () => {
     expect(draw(false)).toEqual(draw(true));
   });
 
+  it.each(["square", "round"] as const)("writes each covered row once per wide %s sample", shape => {
+    const { ed, cel } = setup(257, 97);
+    ed.updateSettings({ size: 32, shape });
+    ed.pointerDown(P(4, 60));
+    const data = cel().data;
+    const fill = vi.spyOn(data, "fill");
+    try {
+      ed.pointerMove(P(250, 36));
+      const rows = fill.mock.calls.map(([, start]) => Math.floor(start! / 257));
+      expect(rows.length).toBeGreaterThan(32);
+      expect(rows.length).toBe(new Set(rows).size);
+    } finally {
+      fill.mockRestore();
+    }
+    ed.pointerUp();
+    expect(cel().get(125, 48)).toBe(red);
+    ed.undo();
+    expect(cel().isEmpty()).toBe(true);
+  });
+
   it("keeps the final pixels on a revisited undo tile and drops a canceled wide stroke", () => {
     const { ed, cel } = setup(96, 32);
     ed.updateSettings({ size: 12 });

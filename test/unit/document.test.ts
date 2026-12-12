@@ -74,6 +74,27 @@ describe("PixelDocument", () => {
     expect([...d.cel(l, f).data.slice(0, 3)]).toEqual([red, red, 0]);
   });
 
+  it("drops a restored tile and includes a previously identical tile changed before release", () => {
+    const d = new PixelDocument({ width: 64, height: 8 });
+    const l = d.layers[0]!.id, f = d.frames[0]!.id;
+    const data = d.cel(l, f).data;
+    const edit = d.beginEdit(l, f, "Draw");
+    edit._prepareStroke();
+    const sample = (first: number, second: number) => edit.previewPaint(() => {
+      data[5] = first;
+      data[37] = second;
+      edit.touch({ x: 5, y: 0, w: 33, h: 1 });
+    });
+    sample(red, 0);
+    sample(0, half);
+    expect(edit.commit()).toBe(true);
+    expect(d.history.retainedBytes).toBeLessThan(2 * 32 * 8 * 8);
+    d.history.undo();
+    expect(data.every(pixel => pixel === 0)).toBe(true);
+    d.history.redo();
+    expect([data[5], data[37]]).toEqual([0, half]);
+  });
+
   it("falls back to the current pixels for direct writes and strokes larger than the preparation limit", () => {
     const d = new PixelDocument({ width: 513, height: 513 });
     const l = d.layers[0]!.id, f = d.frames[0]!.id;
