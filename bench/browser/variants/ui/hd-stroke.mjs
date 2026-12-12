@@ -22,11 +22,34 @@ export async function setup(params, ctx) {
   ctx.state.moves = Number(params.moves ?? (ctx.state.shape ? 12 : 120));
   ctx.state.size = Number(params.size ?? 4);
   ctx.state.metric = params.metric;
+  ctx.state.probeCalls = Number(params.probeCalls);
   ctx.state.prepareMove = prepareMove(Number(params.samples ?? 1));
   if (Number(params.verify)) {
     const ed = workspace(ctx.state.el).editor;
     ctx.state.before = ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId).data.slice();
   }
+}
+// Diagnostic only. Count work across the entire drag, including frame callbacks.
+// Both methods live on the prototype, so deleting the wrappers restores dispatch.
+function probeCalls(ed, metrics) {
+  const doc = ed.doc;
+  if (Object.hasOwn(doc, "layer") || Object.hasOwn(ed, "mirrored")) throw new Error("Unexpected own method");
+  const { layer } = doc;
+  const { mirrored } = ed;
+  metrics.layerCalls ??= 0;
+  metrics.mirrorLists ??= 0;
+  doc.layer = function (id) {
+    metrics.layerCalls++;
+    return layer.call(this, id);
+  };
+  ed.mirrored = function (x, y) {
+    metrics.mirrorLists++;
+    return mirrored.call(this, x, y);
+  };
+  return () => {
+    delete doc.layer;
+    delete ed.mirrored;
+  };
 }
 export async function run(n, ctx) {
   const s = ctx.state;
@@ -50,10 +73,12 @@ export async function run(n, ctx) {
     const edits = ed.doc.history.size;
     // A sweep across the middle of the artwork with a wave, 1/160 of the width per move.
     const snapshot = s.shared ? ed.doc._sharedSnapshot({ committed: true }) : null;
-    let r;
+    let r, restore;
     try {
+      if (s.probeCalls) restore = probeCalls(ed, out.metrics);
       r = await rafDrag(s, { moves: s.moves, path, prepareMove: s.prepareMove });
     } finally {
+      restore?.();
       snapshot?._releaseShared();
     }
     if (s.metric === "down") out.samples.push(r.metrics.down);

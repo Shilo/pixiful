@@ -9,15 +9,29 @@ for (const file of process.argv.slice(2)) {
   for (const { params, variants } of runs) {
     const metric = (v, key) => v.roundInfo.map((r) => [r.metrics[key] ?? []].flat(Infinity));
     const digest = new Set();
+    const verify = params.op === "tour" || Number(params.verify);
     for (const v of variants) {
       assert(!v.error, v.error);
-      assert(v.rounds.length === variants[0].rounds.length);
+      assert(v.rounds.length === variants[0].rounds.length && v.roundInfo.length === v.rounds.length);
       for (const row of v.roundInfo) assert.deepEqual(row.errors, []);
-      for (const d of metric(v, "sha256").flat()) digest.add(d);
+      for (const hashes of metric(v, "sha256")) {
+        if (verify) assert(hashes.length, "Missing artwork hash for a round");
+        for (const d of hashes) {
+          assert.match(d, /^[a-f0-9]{64}$/);
+          digest.add(d);
+        }
+      }
     }
-    if (params.op === "tour" || Number(params.verify))
-      assert.equal(digest.size, 1, "Artwork must match in every arm and round");
+    if (verify) assert.equal(digest.size, 1, "Artwork must match in every arm and round");
     console.log(file, JSON.stringify(params), ...digest);
+    if (Number(params.probeCalls)) {
+      for (const key of ["layerCalls", "mirrorLists"]) {
+        const counts = variants.map((v) => metric(v, key).flat());
+        assert(counts.every((a) => a.length && a.every(Number.isSafeInteger)));
+        console.log(key, ...counts.map((a) => a.join(",")));
+      }
+      continue; // Wrapping hot methods distorts timings.
+    }
     const keys =
       params.op === "tour"
         ? ["first", "backend", "stroke", "overlay", "pan", "zoom"]
