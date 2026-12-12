@@ -10,15 +10,14 @@
  * PE_EDGE=1 --project=msedge (playwright.config.ts).
  */
 import { expect, test, type Page } from "@playwright/test";
+import type { Renderer } from "../../src/index.js";
 import { afterPromotion, openApp, rendererOf, shadow } from "./helpers.js";
 
 const W = 61, H = 47;
 
 /** Opens the app on a given renderer with a 61×47 test document: 40% opaque, 25% translucent, 35% transparent. */
-async function openWith(page: Page, renderer: string) {
-  const app = await openApp(page);
-  await page.goto(`pixiful/?pixiful-renderer=${renderer}`);
-  await page.waitForFunction(() => document.body.classList.contains("ready"));
+async function openWith(page: Page, renderer: Renderer) {
+  const app = await openApp(page, { renderer });
   await page.evaluate(async ([w, h]) => {
     let seed = 7;
     const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
@@ -218,7 +217,7 @@ for (const renderer of ["webgl2", "webgpu"] as const) test(`${renderer} blends t
 
 test("WebGL 2 and Canvas 2D show the same screen at integer zoom", async ({ browser }) => {
   const shots: Array<{ view: string; art: string; around: string }> = [];
-  for (const renderer of ["webgl2", "canvas2d"]) {
+  for (const renderer of ["webgl2", "canvas2d"] as const) {
     const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
     await openWith(page, renderer);
     if (renderer === "webgl2" && !(await webgl2Available(page))) test.skip(true, "No WebGL 2 in this browser.");

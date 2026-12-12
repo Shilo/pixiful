@@ -1,9 +1,10 @@
 import { expect, type Page } from "@playwright/test";
+import type { Renderer } from "../../src/index.js";
 
 export const APP = "pixiful/";
 
 /** Opens the standalone app with isolated recovery storage and waits until ready. */
-export async function openApp(page: Page, opts: { keepStorage?: boolean } = {}) {
+export async function openApp(page: Page, opts: { keepStorage?: boolean; renderer?: Renderer } = {}) {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => {
@@ -21,7 +22,8 @@ export async function openApp(page: Page, opts: { keepStorage?: boolean } = {}) 
       })));
     });
   }
-  await page.goto(APP);
+  // Select the renderer on first boot. A second navigation can interrupt WebKit's recovery worker load.
+  await page.goto(opts.renderer ? `${APP}?pixiful-renderer=${opts.renderer}` : APP);
   await page.waitForFunction(() => document.body.classList.contains("ready"));
   return { errors };
 }

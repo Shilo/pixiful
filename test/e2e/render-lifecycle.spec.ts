@@ -7,15 +7,14 @@
  * The WebGPU tests skip where the browser cannot create a device (run with PE_EDGE=1 --project=msedge).
  */
 import { expect, test, type Page } from "@playwright/test";
+import type { Renderer } from "../../src/index.js";
 import { afterPromotion, docToClient, openApp, rendererOf, shadow } from "./helpers.js";
 
 type Controller = { load(i: unknown): unknown };
 
 /** Opens the app on `renderer` with a document of `frames` solid-colored frames (2 layers: an opaque base and a top layer). */
-async function openDoc(page: Page, renderer: string, opts: { w?: number; h?: number; frames?: number } = {}) {
-  await openApp(page);
-  await page.goto(`pixiful/?pixiful-renderer=${renderer}`);
-  await page.waitForFunction(() => document.body.classList.contains("ready"));
+async function openDoc(page: Page, renderer: Renderer, opts: { w?: number; h?: number; frames?: number } = {}) {
+  await openApp(page, { renderer });
   await page.evaluate(async ({ w, h, frames }) => {
     const cels = [];
     for (let f = 0; f < frames; f++) {
