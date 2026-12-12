@@ -1407,3 +1407,7 @@ The [Windows and Pixel performance review](24-windows-pixel-performance.md#foreg
 ## Windows and Pixel follow-up from `eea71658`
 
 The [foreground follow-up](25-windows-pixel-followup.md) compares masked Move, mirrored rectangles, populated host clips, standalone Save, recovery previews and startup. On `5cae8306`, median warm masked Move dispatch fell from 5.18 to 3.70 ms on Windows Chromium and 5.83 to 4.14 ms on the Pixel 8 Pro. The Pixel's first mirrored rectangle release through the frame task fell from 72.72 to 35.33 ms. Large placements and Windows WebKit still have long frames. The report separates first use from warm interaction and includes the rejected project codec split.
+
+## Historical comparison from the December 6 baseline
+
+The [December 12 historical comparison](26-historical-comparison.md) measures the original Canvas 2D build at `ca0823cd` against `520b8016`, with a November cross-check. It covers Windows Chromium, Firefox, WebKit and the USB Pixel 8 Pro. See the user overview first, then the timing tables, slower paths, control repeats and rejected experiments.
