@@ -29,6 +29,7 @@
   "sideEffects": false,
   "files": [
     "dist",
+    "docs/brand/wordmark*.svg",
     "README.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md"

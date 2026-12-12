@@ -11,7 +11,7 @@ const mounts = [
   ["/lib/", join(root, "dist")],
   ["/examples/", join(root, "examples")],
 ];
-const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".map": "application/json" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".ico": "image/x-icon", ".map": "application/json" };
 
 createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://x");

@@ -147,7 +147,7 @@ test("installs under the Pages subpath with file handling, and opens and exports
   expect(manifest.start).toBe(`/${APP}`);
   expect(manifest.display).toBe("standalone");
   expect(manifest.icons.map((icon: { sizes: string; purpose: string }) => [icon.sizes, icon.purpose])).toEqual([
-    ["192x192", "any"], ["512x512", "any"], ["512x512", "maskable"],
+    ["192x192", "any"], ["512x512", "any"], ["512x512", "maskable"], ["512x512", "monochrome"],
   ]);
   expect(Object.values(manifest.handlers[0].accept).flat()).toEqual([".pixiful", ".pxproj", ".png", ".gif", ".jpg", ".jpeg", ".webp", ".aseprite", ".ase"]);
   expect(manifest.handlers[0].accept[PROJECT_FILE_TYPE]).toEqual([PROJECT_EXTENSION, ...LEGACY_PROJECT_EXTENSIONS]);
@@ -155,6 +155,20 @@ test("installs under the Pages subpath with file handling, and opens and exports
   const offline = await context.newPage();
   await offline.goto(page.url());
   await ready(offline);
+  const tabIcons = await offline.evaluate(async () => {
+    const links = document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="apple-touch-icon"]');
+    return Promise.all(Array.from(links, async (link) => {
+      const image = new Image();
+      image.src = link.href;
+      await image.decode();
+      return [link.rel, new URL(link.href).pathname, `${image.naturalWidth}x${image.naturalHeight}`];
+    }));
+  });
+  expect(tabIcons).toEqual([
+    ["icon", `/${APP}favicon.ico`, expect.stringMatching(/^(16x16|32x32|48x48)$/)],
+    ["icon", `/${APP}favicon.svg`, "16x16"],
+    ["apple-touch-icon", `/${APP}icons/apple-touch-icon.png`, "180x180"],
+  ]);
   for (const icon of manifest.icons) {
     const size = await offline.evaluate(async (path) => {
       const img = await createImageBitmap(await (await fetch(path)).blob());

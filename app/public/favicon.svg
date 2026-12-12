@@ -1,1 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#1c1c1f"/><g shape-rendering="crispEdges"><path fill="#0a84ff" d="M8 8h8v8H8z"/><path fill="#f5f5f7" d="M16 8h8v8h-8zM8 16h8v8H8z"/><path fill="#636366" d="M16 16h8v8h-8z"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="#161618">
+  <title>Pixiful</title>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      svg { fill: #fff }
+      rect { fill: #48aeff }
+    }
+  </style>
+  <rect x="2" y="1" width="3" height="3" fill="#0072eb"/>
+  <path fill-rule="evenodd" d="M6 1H9A5 5 0 0 1 14 6V8H13V9H12V10H11V11H6V15H2V5H6ZM7 4V8H11V4Z"/>
+</svg>
