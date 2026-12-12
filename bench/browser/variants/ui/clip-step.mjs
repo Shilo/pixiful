@@ -43,6 +43,7 @@ export async function setup(params, ctx) {
     await nextTask();
   }
   s.tiles = [...s.el.shadowRoot.querySelectorAll(".frame[data-occ]")];
+  s.requery = Number(params.requery);
   if (s.tiles.length !== s.length) throw new Error("Missing filmstrip positions");
   if (Number(params.profile)) s.profiler = installProfiler(s.el, ["render"]);
   if (Number(params.replace)) {
@@ -62,7 +63,8 @@ export async function setup(params, ctx) {
 }
 
 export async function run(n, ctx) {
-  const { el, tiles, canvas, editor, controller, occurrences, profiler } = ctx.state;
+  const { el, canvas, editor, controller, occurrences, profiler } = ctx.state;
+  let tiles = ctx.state.tiles;
   const samples = [],
     call = [],
     render = [],
@@ -87,6 +89,12 @@ export async function run(n, ctx) {
     }
     await untilPresented(el);
     frameTask.push(performance.now() - start);
+    // The original editor rebuilt rows on rename. Compare visible results on
+    // both builds after timing, while keeping identity checks on by default.
+    if (ctx.state.requery) {
+      tiles = [...el.shadowRoot.querySelectorAll(".frame[data-occ]")];
+      if (tiles.length !== ctx.state.length) throw new Error("Lost filmstrip positions");
+    }
     const selected = el.shadowRoot.querySelectorAll('.frame[aria-selected="true"]');
     if (
       selected.length !== 1 ||

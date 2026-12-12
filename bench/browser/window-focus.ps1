@@ -41,7 +41,11 @@ public static class BenchmarkWindow {
         if (found == IntPtr.Zero) return "missing";
         bool active = GetForegroundWindow() == found;
         if (!active) SetForegroundWindow(found);
-        for (int i = 0; i < 200 && GetForegroundWindow() != found; i++) Thread.Sleep(50);
+        // Wait before timing so a user can activate the marked test window.
+        // Once timing starts, even a single missed check still rejects the run.
+        int seconds;
+        if (!int.TryParse(Environment.GetEnvironmentVariable("PIXIFUL_FOCUS_WAIT_SECONDS"), out seconds) || seconds < 1 || seconds > 600) seconds = 10;
+        for (int i = 0; i < seconds * 20 && GetForegroundWindow() != found; i++) Thread.Sleep(50);
         if (GetForegroundWindow() != found) return "inactive";
         lock (sync) {
             checks = misses = 0;

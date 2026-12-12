@@ -13,6 +13,8 @@ export async function setup(params, ctx) {
     if (params.tool === "shape") workspace(s.el).editor.updateSettings({ shapeKind: "rect", shapeFilled: true });
     if (params.mirror) s.el.setToolOptions({ mirrorX: true });
     s.el.setBrushSize(Number(params.size ?? 4));
+    // Historical builds fit the same drawing at different initial scales.
+    if (params.zoom) workspace(s.el).viewport.setZoom(Number(params.zoom));
   });
   ctx.state.gap = Number(params.gap ?? 0);
   ctx.state.shape = params.tool === "shape";
