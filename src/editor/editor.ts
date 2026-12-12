@@ -1403,7 +1403,12 @@ export class Editor {
         const start = (b.y + y) * sel.width + b.x;
         mask.set(bits.subarray(start, start + b.w), y * b.w);
       }
-      for (let i = 0; i < mask.length; i++) if (mask[i]! > 1) mask[i] = 1;
+      // The usual 0/1 mask already has the right representation. Check
+      // four bytes at a time, including on a big-endian machine.
+      const words = new Uint32Array(mask.buffer, 0, mask.length >>> 2);
+      let i = 0;
+      while (i < words.length && (words[i]! & 0xfefefefe) === 0) i++;
+      for (let j = i * 4; j < mask.length; j++) if (mask[j]! > 1) mask[j] = 1;
       // A fill or other reader may have materialized a solid selection. Detect it
       // once at the lift, while still respecting mutations to the public mask.
       if (b.x >= 0 && b.y >= 0 && b.x + b.w <= sel.width && b.y + b.h <= sel.height && !mask.includes(0)) mask = null;

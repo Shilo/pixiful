@@ -137,6 +137,29 @@ export class Selection {
       return new PixelBuffer(b.w, b.h, buf.read(b));
     }
     const mask = this.mask;
+    // A dense mask with canvas-sized bounds has the same stride as the cel.
+    // Copy the colors once, then clear holes. Sample the mask before choosing
+    // this path so sparse and checkerboard selections keep the scalar loop.
+    const size = b.w * b.h;
+    if (size >= 4096 && b.x === 0 && b.y === 0 && b.w === this.width && b.h === this.height &&
+        b.w === buf.width && b.h === buf.height && buf.data.length === size) {
+      const words = alignedMaskWords(mask, size);
+      if (words) {
+        let solid = 0;
+        for (let i = 0; i < 8; i++) if (words[Math.floor(i * words.length / 8)] === 0x01010101) solid++;
+        if (solid >= 4) {
+          const data = new Uint32Array(buf.data);
+          for (let i = 0; i < size;) {
+            if ((i & 3) === 0 && i + 4 <= size && words[i >>> 2] === 0x01010101) i += 4;
+            else {
+              if (!mask[i]) data[i] = 0;
+              i++;
+            }
+          }
+          return new PixelBuffer(b.w, b.h, data);
+        }
+      }
+    }
     const out = new PixelBuffer(b.w, b.h);
     for (let y = 0; y < b.h; y++) {
       for (let x = 0; x < b.w; x++) {

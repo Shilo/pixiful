@@ -83,6 +83,24 @@ describe("GIF encoder", () => {
 });
 
 describe("selection and transforms", () => {
+  it("extracts dense masks with live holes, nonbinary bytes and a partial final word", () => {
+    const w = 67, h = 65;
+    const pixels = Uint32Array.from({ length: w * h }, (_, i) => i + 1);
+    const buf = new PixelBuffer(w, h, pixels);
+    for (const offset of [0, 1, 4]) {
+      const mask = new Uint8Array(pixels.length + offset).subarray(offset).fill(1);
+      const sel = new Selection(w, h, mask, { x: 0, y: 0, w, h });
+      const solid = sel.extract(buf);
+      mask.fill(0, 127, 203);
+      mask.set([0, 255, 2, 0], mask.length - 4);
+      const result = sel.extract(buf);
+      expect(result.data).toEqual(pixels.map((value, i) => mask[i] ? value : 0));
+      result.data.fill(0);
+      expect(solid.data).toEqual(pixels);
+      expect(buf.data[0]).toBe(1);
+    }
+  });
+
   it("rect selection, invert and extract", () => {
     const s = Selection.rect(4, 4, { x: 1, y: 1, w: 2, h: 2 })!;
     expect(s.contains(1, 1)).toBe(true);
