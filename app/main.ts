@@ -11,7 +11,7 @@ const saveShortcut = `${mod}S`;
 import { standaloneFileOpen, standaloneRecovery, standaloneWorkspace, type StandaloneSaveFormat } from "../src/ui/standalone-file-open.js";
 import { standaloneRecoveryChooser } from "../src/ui/standalone-recovery-chooser.js";
 import { LEGACY_PROJECT_EXTENSIONS, PROJECT_EXTENSION, PROJECT_FILE_NAME, PROJECT_FILE_TYPE } from "../src/core/project-file.js";
-import { acknowledgeCleanBackup, clearThrough, discardDraft, hasDraft, listDrafts, readDraft, recoveryId, RecoveryConflict, retireBackup, writeBackup, type Draft, type DraftRecord } from "./recovery-store.js";
+import { acknowledgeCleanBackup, clearThrough, discardDraft, hasDraft, listDrafts, readDraft, recoveryId, RecoveryConflict, retireBackup, retireRedundantBackup, writeBackup, type Draft, type DraftRecord } from "./recovery-store.js";
 import { heldDrafts, holdDraft, type Release } from "./recovery-locks.js";
 import { adoptDraft, DRAWING_POINTER, readStartup, RecoverySession, setPointer, type SaveFileHandle, UPDATE_POINTER } from "./recovery-session.js";
 import { importLegacy, storeRecovery } from "./recovery-writer.js";
@@ -78,6 +78,45 @@ function rememberTheme(el: HTMLElement): void {
       /* not remembered */
     }
   }).observe(el, { attributes: true, attributeFilter: ["theme"] });
+}
+
+/**
+ * The revision last recorded for each drawing, kept in localStorage when it is available. Each drawing has
+ * its own key, so tabs recording different drawings never overwrite each other.
+ */
+function rememberedRevisions(prefix: string) {
+  const revisions = new Map<string, string>();
+  const attempt = (run: () => void) => {
+    try { run(); } catch { /* blocked or full: this page still remembers */ }
+  };
+  /** Take in what other tabs recorded. Revisions this page recorded and storage lacks stay. */
+  const load = () => attempt(() => {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      const id = key?.startsWith(prefix) ? localStorage.getItem(key) : null;
+      if (key && id) revisions.set(key.slice(prefix.length), id);
+    }
+  });
+  load();
+  return {
+    load,
+    get: (docId: string) => revisions.get(docId),
+    set(changes: ReadonlyMap<string, string>) {
+      for (const [docId, id] of changes) {
+        if (revisions.get(docId) === id) continue;
+        revisions.set(docId, id);
+        attempt(() => localStorage.setItem(prefix + docId, id));
+      }
+    },
+    /** Forget drawings that no longer have a record in any tab. */
+    keep(live: ReadonlySet<string>) {
+      for (const docId of [...revisions.keys()]) {
+        if (live.has(docId)) continue;
+        revisions.delete(docId);
+        attempt(() => localStorage.removeItem(prefix + docId));
+      }
+    },
+  };
 }
 
 async function start(): Promise<void> {
@@ -150,10 +189,17 @@ async function start(): Promise<void> {
   let drafts: Draft[] = [];
   let held: Set<string> | undefined;
   let refreshGeneration = 0;
-  const seen = new Map<string, string>();
+  // Which revision of each drawing was viewed in Recover work, and which one a notice already announced.
+  // Both outlive the page, so a notice names a revision once rather than on every launch.
+  const seen = rememberedRevisions("pixiful:recovery-seen:");
+  const noticed = rememberedRevisions("pixiful:recovery-noticed:");
   const unreadable = new Set<string>();
   const departures = new Map<string, "leaving" | "left">();
   const entryId = (info: Draft) => info.docId + ":" + info.writeId;
+  /** Every stored revision, from the last refresh. */
+  let revisions = new Set<string>();
+  /** A dirty update backup whose ordinary draft still holds the exact revision it copied. */
+  const hasSource = (info: Draft) => !!info.source && revisions.has(info.source.docId + ":" + info.source.writeId);
   const visibleDraft = (info: Draft) => info.docId !== session.authority.docId && info.docId !== mountedCleanBackup;
   const find = (id: string) => drafts.find((info) => visibleDraft(info) && entryId(info) === id);
   const refresh = async () => {
@@ -162,19 +208,26 @@ async function start(): Promise<void> {
     try {
       const [records, locks] = await Promise.all([listDrafts(), heldDrafts()]);
       if (generation !== refreshGeneration) return;
-      drafts = records.filter((info) => {
-        if (info.resumed && (info.reservedUntil ?? Infinity) <= Date.now()) {
-          // A prior page may have closed before its clean-backup timer fired.
-          void retireBackup(info).catch(warn);
-          return false;
+      revisions = new Set(records.map(entryId));
+      for (const info of records) {
+        if (info.kind === "backup" && !info.legacy && (info.reservedUntil ?? Infinity) <= Date.now() && !locks?.has(info.docId)
+          && (info.needsFileSave ? hasSource(info) : info.resumed)) {
+          // Past its reload, a backup the ordinary draft duplicates, or a clean one already reopened, is
+          // redundant. A prior page may have closed before its own cleanup ran. It stays listed until the
+          // transaction confirms it is redundant.
+          void retireRedundantBackup(info).then((retired) => { if (retired) changed(); }, warn);
         }
-        return visibleDraft(info);
-      });
+      }
+      drafts = records.filter(visibleDraft);
       held = locks;
+      seen.load();
+      noticed.load();
       // Enable actions once a refresh started after release has installed fresh metadata and lock state.
       for (const [id] of completed) departures.delete(id);
-      const liveIds = new Set(drafts.map((draft) => draft.docId));
-      for (const id of seen.keys()) if (!liveIds.has(id)) seen.delete(id);
+      // Every tab's drawings count as live, including the one this page has mounted.
+      const liveIds = new Set(records.map((draft) => draft.docId));
+      seen.keep(liveIds);
+      noticed.keep(liveIds);
       standaloneWorkspace.get(el)?.refreshRecovery();
     } catch (error) { warn(error); }
   };
@@ -367,7 +420,7 @@ async function start(): Promise<void> {
 
   const copyNeeded = (info: Draft) => info.kind === "backup" || info.copyOnly || !held || held.has(info.docId);
   const discardBlocked = (info: Draft) => departures.has(info.docId) || info.copyOnly || !held || held.has(info.docId)
-    || (info.reservedUntil ?? 0) > Date.now() ? t("recovery.discardBlocked") : undefined;
+    ? t("recovery.discardBlocked") : (info.reservedUntil ?? 0) > Date.now() ? t("recovery.backupReserved") : undefined;
   const recover = async (id: string) => {
     if (updating || recovering || transitioning || session.saving) throw busy();
     const info = find(id);
@@ -438,14 +491,28 @@ async function start(): Promise<void> {
         !departing && (info.copyOnly || !held ? t("recovery.copyOnly") : held.has(info.docId) ? t("recovery.openElsewhere") : undefined),
         info.width && info.height ? info.width + " × " + info.height : undefined,
       ].filter(Boolean).join(" · ");
-      return { id, title: info.title, savedAt: info.savedAt, details, attention: seen.get(info.docId) !== id,
+      // Attention is for unsaved work nobody has open. A clean backup holds none, a dirty one is usually a
+      // copy of its ordinary draft, and a drawing open in another window is still being edited there.
+      const unsaved = info.kind === "backup" ? info.needsFileSave && !hasSource(info) : true;
+      const attention = unsaved && !held?.has(info.docId) && seen.get(info.docId) !== id;
+      return { id, title: info.title, savedAt: info.savedAt, details, attention, quiet: noticed.get(info.docId) === id,
         unavailable: departing ? t("recovery.busy") : unreadable.has(id) ? t("recovery.unreadable") : undefined };
     }),
     acknowledge: (ids) => {
+      const viewed = new Map<string, string>();
       for (const id of ids) {
         const info = find(id);
-        if (info) seen.set(info.docId, id);
+        if (info) viewed.set(info.docId, id);
       }
+      seen.set(viewed);
+    },
+    announced: (ids) => {
+      const shown = new Map<string, string>();
+      for (const id of ids) {
+        const info = find(id);
+        if (info) shown.set(info.docId, id);
+      }
+      noticed.set(shown);
     },
     description: () => t("recovery.description"),
     locale: () => i18n.getLocale(),
@@ -590,7 +657,9 @@ async function start(): Promise<void> {
   }
   deliverQueued();
 
-  let attempt: { current: () => boolean; target: RecoverySession; seq: number; backup?: Draft; release?: Release } | undefined;
+  let attempt: { current: () => boolean; target: RecoverySession; seq: number; backup?: Draft; release?: Release; blank?: boolean } | undefined;
+  /** A launch that started blank and has seen no input or document change has nothing to back up. */
+  const untouchedBlank = () => !touched && !startup.record && !session.draft && !committedDirty();
   void startOfflineApp({
     untouched: () => !touched && canStartQuietly(),
     backup: async () => {
@@ -599,14 +668,17 @@ async function start(): Promise<void> {
       if (!attempt) {
         const current = standaloneWorkspace.get(el)?.settleForUpdate();
         if (!current) return { ok: false, reason: t("recovery.finishEdit") };
-        attempt = { current, target: session, seq: session.seq };
+        attempt = { current, target: session, seq: session.seq, blank: untouchedBlank() };
       }
       const state = attempt;
       el.inert = true;
       clearTimeout(timer);
       const current = () => state.current() && state.target === session && state.seq === session.seq && !queuedLaunch;
       try {
-        if (!state.backup) {
+        if (state.blank) {
+          // Reload into a blank canvas again, without leaving a record a closed tab could orphan.
+          if (!current() || !untouchedBlank()) return { ok: false, reason: t("update.changedDuringBackup") };
+        } else if (!state.backup) {
           await state.target.writing;
           const record = await capture(state.target, current);
           if (!record) return { ok: false, reason: queuedLaunch ? t("recovery.busy") : t("update.changedDuringBackup") };
@@ -641,9 +713,11 @@ async function start(): Promise<void> {
       }
     },
     readyToReload: () => {
-      if (queuedLaunch || !attempt?.backup || attempt.target !== session || attempt.seq !== session.seq || !attempt.current()) {
+      if (queuedLaunch || !(attempt?.backup || attempt?.blank) || attempt.target !== session || attempt.seq !== session.seq
+        || !attempt.current()) {
         return { ok: false, reason: t("recovery.busy") };
       }
+      if (attempt.blank && !untouchedBlank()) return { ok: false, reason: t("update.changedDuringBackup") };
       try { setPointer(UPDATE_POINTER, attempt.backup); return { ok: true }; }
       catch { return { ok: false, reason: t("update.backupUnconfirmed", { shortcut: saveShortcut }) }; }
     },

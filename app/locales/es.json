@@ -26,6 +26,7 @@
 		"openCopy": "Abrir una copia",
 		"copyOnly": "Este borrador se puede abrir como copia.",
 		"discardBlocked": "No se puede descartar este borrador de forma segura mientras alguien pueda estar editándolo.",
+		"backupReserved": "Esta copia de seguridad de la actualización se conserva mientras su pestaña se recarga. Vuelve a intentarlo en dos minutos.",
 		"backup": "Copia de seguridad de la actualización",
 		"resumeFailed": "Pixiful no pudo reabrir el dibujo de esta pestaña. Busca el borrador en Recuperar trabajo."
 	},

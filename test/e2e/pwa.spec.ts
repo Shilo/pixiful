@@ -650,3 +650,37 @@ test("an installed-app launch received during an update backup waits for the cur
     release.close();
   }
 });
+
+test("a hidden blank tab updates without leaving a backup a closed tab could orphan", async ({ page }) => {
+  test.setTimeout(60_000);
+  const release = releaseServer(makeBuild("a", "1.0.0"));
+  try {
+    const url = await release.url();
+    await waitForControl(page, url);
+    await page.waitForTimeout(10_500); // past QUIET_UPDATE_MS: the update now waits for a hidden tab
+    release.deploy(makeBuild("b", "1.0.1"));
+    await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update(); });
+    await expect(page.locator("#update-notice")).toBeVisible();
+    // Count every record the update writes, then hide the untouched tab to start a quiet update.
+    await page.evaluate(() => {
+      const add = IDBObjectStore.prototype.add;
+      const put = IDBObjectStore.prototype.put;
+      const count = (store: IDBObjectStore) => {
+        if (store.name === "heads") sessionStorage.setItem("test-head-writes", String(Number(sessionStorage.getItem("test-head-writes")) + 1));
+      };
+      IDBObjectStore.prototype.add = function (this: IDBObjectStore, ...args: Parameters<typeof add>) { count(this); return add.apply(this, args); };
+      IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...args: Parameters<typeof put>) { count(this); return put.apply(this, args); };
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(page.locator("body")).toHaveAttribute("data-build", "b");
+    await ready(page);
+    expect(await page.evaluate(() => sessionStorage.getItem("test-head-writes"))).toBeNull();
+    await page.waitForTimeout(500);
+    expect(await recoveryDrafts(page)).toEqual([]);
+    await expect(shadow(page).locator(".recovery-notice")).toBeHidden();
+    await expect(shadow(page).locator(".doc-btn .recovery-badge")).toBeHidden();
+  } finally {
+    release.close();
+  }
+});

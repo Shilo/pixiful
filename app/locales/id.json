@@ -26,6 +26,7 @@
 		"openCopy": "Buka salinan",
 		"copyOnly": "Draf ini dapat dibuka sebagai salinan.",
 		"discardBlocked": "Draf ini tidak bisa dibuang dengan aman selama mungkin masih diedit.",
+		"backupReserved": "Cadangan pembaruan ini disimpan selama tabnya dimuat ulang. Coba lagi dalam dua menit.",
 		"backup": "Cadangan pembaruan",
 		"resumeFailed": "Pixiful tidak dapat membuka kembali gambar di tab ini. Cari draf Anda di pemulihan."
 	},

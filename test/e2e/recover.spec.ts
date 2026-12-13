@@ -568,3 +568,156 @@ test("embedded thumbnails follow the exact selected revision and use compact dat
   await expect(preview).toHaveCount(0);
   await expect(recovery.getByRole("button", { name: "Recover", exact: true })).toBeDisabled();
 });
+
+test("the recovery notice announces a revision once across launches and leaves live peers alone", async ({ page, context }) => {
+  test.setTimeout(60_000);
+  const notice = (p: Page) => shadow(p).locator(".recovery-notice").getByRole("button", { name: "View recovery copies" });
+  const badge = (p: Page) => shadow(p).locator(".doc-btn .recovery-badge");
+  await openApp(page);
+  await drop(page, "Left", 24, 150);
+  const left = await firstDraft(page);
+
+  // A drawing still open in another tab is being edited there: no notice, no badge.
+  const peer = await context.newPage();
+  await openApp(peer, { keepStorage: true });
+  await expect(peer).toHaveTitle("Untitled · Pixiful");
+  await peer.waitForTimeout(500);
+  await expect(notice(peer)).toBeHidden();
+  await expect(badge(peer)).toBeHidden();
+  await peer.close();
+
+  await page.close({ runBeforeUnload: false });
+  const returned = await context.newPage();
+  await openApp(returned, { keepStorage: true });
+  await expect(notice(returned)).toBeVisible();
+  await expect(badge(returned)).toBeVisible();
+
+  // Announced once: later launches keep the badge without repeating the notice.
+  for (let launch = 0; launch < 2; launch++) {
+    await returned.reload();
+    await returned.waitForFunction(() => document.body.classList.contains("ready"));
+    await expect(badge(returned)).toBeVisible();
+    await expect(notice(returned)).toBeHidden();
+  }
+
+  // Viewing it clears the badge for good.
+  const dialog = await chooser(returned);
+  await expect(dialog.getByRole("radio", { name: /Left/ })).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(badge(returned)).toBeHidden();
+  await returned.reload();
+  await returned.waitForFunction(() => document.body.classList.contains("ready"));
+  await returned.waitForTimeout(500);
+  await expect(badge(returned)).toBeHidden();
+  await expect(notice(returned)).toBeHidden();
+  expect((await recoveryDrafts(returned)).map((draft) => draft.writeId)).toEqual([left.writeId]);
+});
+
+test("leftover update backups stay quiet unless they hold the only copy of unsaved work", async ({ page }) => {
+  await openApp(page);
+  await click(page, 4, 4);
+  const source = await firstDraft(page);
+  await page.evaluate(async ({ docId, writeId }) => {
+    const editor = document.querySelector("pixiful-editor") as import("../../src/element.js").PixelEditorElement;
+    const project = await (await editor.getProject()).text();
+    const now = Date.now();
+    const backup = (id: string, title: string, needsFileSave: boolean, reservedUntil: number, from?: object) =>
+      ({ docId: id, writeId: id + "-revision", title, kind: "backup", seq: 1, needsFileSave, savedAt: now - 3000, reservedUntil, source: from });
+    const backups = [
+      backup("clean", "Clean", false, now - 1000),
+      backup("copied", "Copied", true, now - 1000, { docId, writeId }),
+      backup("only", "Only copy", true, now - 1000, { docId: "gone", writeId: "gone-revision" }),
+      backup("reserved", "Reserved", false, now + 60_000),
+    ];
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open("pixiful-recovery", 1);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction(["heads", "projects"], "readwrite");
+        for (const draft of backups) {
+          tx.objectStore("heads").add({ draft, owner: null, cleanThrough: -1 }, draft.docId);
+          tx.objectStore("projects").add(project, draft.docId);
+        }
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+      open.onerror = () => reject(open.error);
+    });
+  }, source);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  // The backup its ordinary draft duplicates goes. The rest stay for an explicit choice.
+  await expect.poll(async () => (await recoveryDrafts(page)).map((draft) => draft.docId).sort())
+    .toEqual(["clean", "only", "reserved", source.docId].sort());
+  const notice = shadow(page).locator(".recovery-notice");
+  await expect(notice.getByRole("button", { name: "View recovery copies" })).toBeVisible();
+  const dialog = await chooser(page);
+  await expect(dialog.getByRole("radio")).toHaveCount(3);
+  await dialog.getByRole("radio", { name: /Clean/ }).check();
+  await expect(dialog.getByRole("button", { name: "Discard…" })).not.toHaveAttribute("aria-disabled", "true");
+  await dialog.getByRole("radio", { name: /Reserved/ }).check();
+  await expect(dialog.getByRole("button", { name: "Discard…" })).toHaveAttribute("aria-disabled", "true");
+  await expect(dialog.getByText("This update backup is kept while its tab reloads. Try again in two minutes.")).toBeVisible();
+});
+
+test("a recovery notice for only clean leftovers never appears", async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(async () => {
+    const editor = document.querySelector("pixiful-editor") as import("../../src/element.js").PixelEditorElement;
+    const project = await (await editor.getProject()).text();
+    const draft = { docId: "clean", writeId: "clean-revision", title: "Clean", kind: "backup", seq: 1, needsFileSave: false,
+      savedAt: Date.now() - 3000, reservedUntil: Date.now() - 1000 };
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open("pixiful-recovery", 1);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction(["heads", "projects"], "readwrite");
+        tx.objectStore("heads").add({ draft, owner: null, cleanThrough: -1 }, draft.docId);
+        tx.objectStore("projects").add(project, draft.docId);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+      open.onerror = () => reject(open.error);
+    });
+  });
+  for (let launch = 0; launch < 2; launch++) {
+    await page.reload();
+    await page.waitForFunction(() => document.body.classList.contains("ready"));
+    await page.waitForTimeout(400);
+    await expect(shadow(page).locator(".recovery-notice")).toBeHidden();
+    await expect(shadow(page).locator(".doc-btn .recovery-badge")).toBeHidden();
+  }
+  expect((await recoveryDrafts(page)).map((draft) => draft.docId)).toEqual(["clean"]);
+});
+
+test("a recovery notice waits for a hidden tab to be seen, then is announced once", async ({ page, context }) => {
+  await openApp(page);
+  await drop(page, "Waiting", 24, 160);
+  await firstDraft(page);
+  await page.close({ runBeforeUnload: false });
+  const returned = await context.newPage();
+  await returned.addInitScript(() => {
+    const state = window as unknown as { testHidden: boolean };
+    state.testHidden = true;
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state.testHidden ? "hidden" : "visible" });
+  });
+  await openApp(returned, { keepStorage: true });
+  const notice = shadow(returned).locator(".recovery-notice").getByRole("button", { name: "View recovery copies" });
+  await returned.waitForTimeout(500);
+  await expect(notice).toBeHidden();
+  await expect(shadow(returned).locator(".doc-btn .recovery-badge")).toBeVisible();
+  await returned.evaluate(() => {
+    (window as unknown as { testHidden: boolean }).testHidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(notice).toBeVisible();
+  await returned.evaluate(() => { (window as unknown as { testHidden: boolean }).testHidden = false; });
+  await returned.reload();
+  await returned.waitForFunction(() => document.body.classList.contains("ready"));
+  await returned.evaluate(() => {
+    (window as unknown as { testHidden: boolean }).testHidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await returned.waitForTimeout(500);
+  await expect(shadow(returned).locator(".doc-btn .recovery-badge")).toBeVisible();
+  await expect(notice).toBeHidden();
+});

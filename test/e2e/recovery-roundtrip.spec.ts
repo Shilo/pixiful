@@ -196,7 +196,10 @@ test("a copied clean update pointer can explicitly recover while the first tab h
     });
     dispatchEvent(new Event("focus"));
   }, backup);
-  await expect.poll(async () => (await recoveryDrafts(duplicate)).map((draft) => draft.docId))
-    .not.toContain(backup.docId);
+  // The closed tab releases its lock asynchronously. Each return to the app checks again.
+  await expect.poll(async () => {
+    await duplicate.evaluate(() => dispatchEvent(new Event("focus")));
+    return (await recoveryDrafts(duplicate)).map((draft) => draft.docId);
+  }).not.toContain(backup.docId);
   expect(await pixelAt(duplicate, 4, 4)).toEqual([22, 91, 161, 255]);
 });

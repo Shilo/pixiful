@@ -26,6 +26,7 @@
 		"openCopy": "Abrir uma cópia",
 		"copyOnly": "Este rascunho pode ser aberto como cópia.",
 		"discardBlocked": "Este rascunho não pode ser descartado com segurança enquanto ainda puder estar em edição.",
+		"backupReserved": "Este backup da atualização é mantido enquanto a aba recarrega. Tente novamente em dois minutos.",
 		"backup": "Backup da atualização",
 		"resumeFailed": "O Pixiful não conseguiu reabrir o desenho desta aba. Procure o rascunho na recuperação."
 	},

@@ -53,6 +53,8 @@ export interface RecoveryEntry {
   unavailable?: string;
   /** An unseen, recoverable revision that warrants a passive notice. */
   attention?: boolean;
+  /** With attention: the passive notice already announced this revision. It keeps the badge without another notice. */
+  quiet?: boolean;
 }
 
 export interface RecoveryProvider {
@@ -60,6 +62,8 @@ export interface RecoveryProvider {
   list: () => readonly RecoveryEntry[];
   /** Called with the exact attention revisions shown when the chooser opens. */
   acknowledge?: (ids: readonly string[]) => void;
+  /** Called with the exact attention revisions the passive notice announced. Flag them `quiet` to keep only the badge later. */
+  announced?: (ids: readonly string[]) => void;
   /** Read-only preview of this exact revision. Include original dimensions when sampling down a PNG. */
   preview?: (id: string, signal: AbortSignal) => Promise<Blob | { png: Blob; width: number; height: number } | null>;
   locale?: () => string;

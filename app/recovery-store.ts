@@ -239,6 +239,36 @@ export function acknowledgeCleanBackup(revision: Revision): Promise<void> {
   });
 }
 
+/**
+ * An expired update backup is redundant once nothing but this record would be lost: its clean restore was
+ * acknowledged, or the ordinary draft still holds the exact revision it copied. Checked in one transaction.
+ */
+export function retireRedundantBackup(revision: Revision): Promise<boolean> {
+  return transaction<boolean>([HEADS, PROJECTS], "readwrite", (tx, result) => {
+    const heads = tx.objectStore(HEADS);
+    read<Head>(heads, revision.docId, (head) => {
+      const draft = head?.draft;
+      if (!draft || draft.kind !== "backup" || draft.legacy || draft.writeId !== revision.writeId
+        || (draft.reservedUntil ?? Infinity) > Date.now()) return result(false);
+      const retire = () => {
+        heads.delete(revision.docId);
+        tx.objectStore(PROJECTS).delete(revision.docId);
+        result(true);
+      };
+      if (!draft.needsFileSave) return draft.resumed ? retire() : result(false);
+      const source = draft.source;
+      if (!source) return result(false);
+      read<Head>(heads, source.docId, (origin) => {
+        if (origin?.draft?.writeId !== source.writeId) return result(false);
+        read<DraftRecord["project"]>(tx.objectStore(PROJECTS), source.docId, (project) => {
+          if (project === undefined) result(false);
+          else retire();
+        });
+      });
+    });
+  }, "strict");
+}
+
 function removeDraft(revision: Revision, backupHolder: boolean): Promise<boolean> {
   return transaction<boolean>([HEADS, PROJECTS], "readwrite", (tx, result) => {
     const heads = tx.objectStore(HEADS);

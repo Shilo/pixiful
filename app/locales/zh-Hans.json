@@ -26,6 +26,7 @@
 		"openCopy": "打开副本",
 		"copyOnly": "此草稿可以作为副本打开。",
 		"discardBlocked": "此草稿可能仍在编辑，无法安全丢弃。",
+		"backupReserved": "此更新备份会在其标签页重新加载期间保留。请在两分钟后重试。",
 		"backup": "更新备份",
 		"resumeFailed": "Pixiful 无法重新打开此标签页中的画作。请在恢复列表中查找草稿。"
 	},

@@ -26,6 +26,7 @@
 		"openCopy": "Ouvrir une copie",
 		"copyOnly": "Ce brouillon peut être ouvert en tant que copie.",
 		"discardBlocked": "Ce brouillon ne peut pas être supprimé en toute sécurité tant qu’il est susceptible d’être en cours de modification.",
+		"backupReserved": "Cette sauvegarde de mise à jour est conservée pendant le rechargement de son onglet. Réessayez dans deux minutes.",
 		"backup": "Sauvegarde de mise à jour",
 		"resumeFailed": "Pixiful n’a pas pu rouvrir le dessin de cet onglet. Recherchez votre brouillon dans la récupération."
 	},

@@ -26,6 +26,7 @@
 		"openCopy": "Kopie öffnen",
 		"copyOnly": "Dieser Entwurf kann als Kopie geöffnet werden.",
 		"discardBlocked": "Dieser Entwurf kann nicht sicher verworfen werden, solange er möglicherweise noch bearbeitet wird.",
+		"backupReserved": "Diese Update-Sicherung bleibt erhalten, während ihr Tab neu lädt. Versuche es in zwei Minuten erneut.",
 		"backup": "Sicherung vor dem Update",
 		"resumeFailed": "Pixiful konnte die Zeichnung dieses Tabs nicht erneut öffnen. Suche nach deinem Entwurf in der Wiederherstellung."
 	},

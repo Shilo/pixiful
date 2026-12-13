@@ -281,6 +281,8 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
   discardButton = buttons.pop();
   update();
   const acknowledge = (records: readonly RecoveryEntry[]) => {
+    // Rows refreshed in a hidden tab are not seen yet: the next visible tick acknowledges them.
+    if (document.visibilityState !== "visible") return;
     const seen = records.filter((entry) => entry.attention && !entry.unavailable).map((entry) => entry.id);
     if (!seen.length || !provider.acknowledge) return;
     provider.acknowledge(seen);

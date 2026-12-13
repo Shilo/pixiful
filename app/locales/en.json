@@ -26,6 +26,7 @@
 		"openCopy": "Open a copy",
 		"copyOnly": "This draft is available as a copy.",
 		"discardBlocked": "This draft can’t be safely discarded while its owner may be editing it.",
+		"backupReserved": "This update backup is kept while its tab reloads. Try again in two minutes.",
 		"backup": "Update backup",
 		"resumeFailed": "Pixiful couldn’t reopen this tab’s drawing. Check Recover work for your draft."
 	},

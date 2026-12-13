@@ -26,6 +26,7 @@
 		"openCopy": "Kopyasını aç",
 		"copyOnly": "Bu taslak kopya olarak açılabilir.",
 		"discardBlocked": "Düzenleniyor olabileceği için bu taslak güvenle silinemiyor.",
+		"backupReserved": "Bu güncelleme yedeği, sekmesi yeniden yüklenirken korunur. İki dakika sonra yeniden deneyin.",
 		"backup": "Güncelleme yedeği",
 		"resumeFailed": "Pixiful bu sekmedeki çizimi yeniden açamadı. Taslağınızı kurtarma listesinde arayın."
 	},
