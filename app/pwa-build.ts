@@ -18,8 +18,8 @@ export function writeOfflineWorker(directory: string, { version = "dev", source 
   const files = readdirSync(root, { recursive: true, withFileTypes: true })
     .filter((file) => file.isFile())
     .map((file) => relative(root, join(file.parentPath, file.name)).replaceAll("\\", "/"))
-    // og.png is for link previews only; the installed app never loads it.
-    .filter((file) => file !== "sw.js" && file !== "og.png" && !file.endsWith(".map"))
+    // The installed app never loads the press artwork or social preview.
+    .filter((file) => file !== "sw.js" && file !== "og.png" && !file.startsWith("brand/") && !file.endsWith(".map"))
     .sort();
   if (!files.includes("index.html")) throw new Error("The offline app needs index.html");
   const inventory = JSON.stringify(files.map((file) => [file, sha256(readFileSync(join(root, file)))]));

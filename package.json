@@ -29,8 +29,11 @@
   "sideEffects": false,
   "files": [
     "dist",
-    "docs/brand/*.svg",
-    "docs/brand/README.md",
+    "app/public/brand",
+    "app/public/icons",
+    "app/public/favicon.*",
+    "app/public/og.png",
+    "docs/brand.md",
     "README.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md"
@@ -85,6 +88,7 @@
     "prepare": "node scripts/prepare.mjs",
     "preview": "vite preview --config vite.app.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "brand": "node scripts/brand.mjs",
     "test": "vitest run",
     "test:live": "vitest run --config vitest.live.config.ts",
     "test:e2e": "playwright test",

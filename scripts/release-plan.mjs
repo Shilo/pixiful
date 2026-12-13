@@ -10,7 +10,8 @@ import { pathToFileURL } from "node:url";
 export const releaseInputs = [
   "src", "app", "package.json", "package-lock.json", "vite.app.config.ts", "vite.lib.config.ts",
   "tsconfig.json", "tsconfig.build.json", "scripts/prepare.mjs", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md",
-  "docs/brand/wordmark*.svg", "docs/brand/mark*.svg", "docs/brand/README.md", // Packaged artwork and guide.
+  "docs/brand/wordmark*.svg", "docs/brand/mark*.svg", "docs/brand/README.md", // Historical package paths.
+  "docs/brand.md",
   ".github/workflows/ci.yml", ".github/workflows/pages.yml",
 ];
 const versionPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;

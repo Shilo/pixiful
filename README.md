@@ -1,13 +1,15 @@
-<h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/wordmark-dark.svg">
-    <img src="docs/brand/wordmark.svg" width="208" alt="Pixiful">
-  </picture>
+<h1 align="center">
+  <a href="https://pixiful.app/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="app/public/brand/stacked.svg">
+      <img src="app/public/brand/stacked-light.svg" width="224" alt="Pixiful">
+    </picture>
+  </a>
 </h1>
 
 **Full of pixels, not tools.** A high-performance, minimalistic pixel art editor for the browser. Draw and animate with just the controls you need. Embed it in any web app as a web component.
 
-[pixiful.app](https://pixiful.app) · [Performance charts](docs/performance/benchmarks.md) · [Embedding guide](docs/guides/embedding.md) · [API reference](docs/architecture/public-api.md)
+[pixiful.app](https://pixiful.app) · [Brand assets](docs/brand.md) · [Performance charts](docs/performance/benchmarks.md) · [Embedding guide](docs/guides/embedding.md) · [API reference](docs/architecture/public-api.md)
 
 > `npm install pixiful`. Every release on [npm](https://www.npmjs.com/package/pixiful) is also a [version tag](https://github.com/Shilo/pixiful/tags); to follow development, use `npm install github:Shilo/pixiful#main`.
 
@@ -128,7 +130,7 @@ Embeds have no AI unless the host passes the `ai` option (`ai: false` says so ex
 - Architecture: [overview](docs/architecture/architecture.md), [ADRs](docs/architecture/adr/), [public API](docs/architecture/public-api.md), [host controller](docs/architecture/host-controller.md), [AI providers](docs/architecture/ai-providers.md)
 - Research: [competitive analysis](docs/research/competitive-analysis.md), [UX research](docs/research/ux-research.md), [technology comparison](docs/research/technology-comparison.md), [licence audit](docs/research/license-audit.md)
 - Quality: [testing strategy](docs/testing/testing-strategy.md), [test results](docs/testing/test-results.md), [performance budget](docs/performance/performance-budget.md), [accessibility](docs/testing/accessibility.md), [known issues](docs/project/known-issues.md), [task board](https://github.com/users/Shilo/projects/9)
-- Brand: [logo and icons](docs/brand/README.md) · [Product name and feature naming](docs/project/naming.md) · Apps using it: [used by](docs/project/used-by.md)
+- Brand: [logo and icons](docs/brand.md) · [Product name and feature naming](docs/project/naming.md) · Apps using it: [used by](docs/project/used-by.md)
 
 ## Licence
 

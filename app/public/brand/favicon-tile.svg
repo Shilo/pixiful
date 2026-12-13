@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>Pixiful</title>
+  <rect width="16" height="16" rx="4" fill="#161618"/>
+  <path fill="#ffb264" d="M3 2H6V5H3Z"/>
+  <path fill="#529bff" fill-rule="evenodd" d="M7 2H9A4 4 0 0 1 13 6V8H12V9H11V10H6V14H3V6H7ZM8 5V7H10V5Z"/>
+</svg>
