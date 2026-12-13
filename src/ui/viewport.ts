@@ -26,6 +26,7 @@ import { FrameSource, type ViewportDisplay } from "./render/frame-source.js";
 import { ViewportInput, type ViewportInteractionBinding } from "./render/input.js";
 import { BackendLifecycle } from "./render/lifecycle.js";
 import { makePlan, readPixelTheme } from "./render/plan.js";
+import { checkerImage } from "./transparency.js";
 import { inkProbe, VectorPass, type VectorStyle, type ViewportOverlayEntry } from "./render/vector.js";
 import { nearestLevel, ViewModel, type FitMode, type ViewState } from "./render/view-model.js";
 
@@ -94,6 +95,8 @@ export class Viewport {
   #dprCleanup: (() => void) | null = null;
   /** Computed style of the stage for the frame being drawn. */
   #css: CSSStyleDeclaration | null = null;
+  /** The checker color of the previews' CSS checker tile, as last set. */
+  #checkerColor = "";
   /** The top canvas may hold pixels (over a GPU backend: the last frame's overlays): clear it first. */
   #vectorInk = true;
 
@@ -530,6 +533,11 @@ export class Viewport {
       grid: this.grid, onion: source.onionWanted, theme: readPixelTheme(css.backgroundColor, (n, f) => this.#token(n, f)),
     });
     backend.drawPixels(plan);
+    if (plan.theme.checkB !== this.#checkerColor) {
+      // Thumbnails and previews draw their CSS checker from the same theme read (see checkerImage).
+      this.#checkerColor = plan.theme.checkB;
+      ((this.stage.closest(".app") ?? this.stage) as HTMLElement).style.setProperty("--pixiful-checker-image", checkerImage(plan.theme.checkB));
+    }
     const ctx = backend.vectorContext();
     const layer = !backend.sharesTopCanvas;
     if (layer) {

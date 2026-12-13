@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { rgba } from "../../src/core/color.js";
 import { deserializeProject } from "../../src/core/project.js";
-import { click, openApp, pixelAt, recoveryDrafts, shadow } from "./helpers.js";
+import { checkerTileColor, click, openApp, pixelAt, recoveryDrafts, shadow } from "./helpers.js";
 import { encodePng } from "../live/node-codec.js";
 
 async function drop(page: Page, title: string, width: number, red: number) {
@@ -546,8 +546,10 @@ test("embedded thumbnails follow the exact selected revision and use compact dat
   });
   await editor.evaluate((node) => node.setAttribute("theme", "dark"));
   expect(await backdrop()).toEqual({ color: "rgb(83, 83, 90)", tile: [33, 50], ratio: 150, surround: "none", surroundMatchesCanvas: true });
+  await expect.poll(() => checkerTileColor(preview)).toBe("rgb(73, 73, 79)");
   await editor.evaluate((node) => node.setAttribute("theme", "light"));
   expect((await backdrop()).color).toBe("rgb(255, 255, 255)");
+  await expect.poll(() => checkerTileColor(preview)).toBe("rgb(240, 240, 244)");
   expect((await backdrop()).surroundMatchesCanvas).toBe(true);
   await editor.evaluate((node) => node.shadowRoot!.querySelector<HTMLElement>(".app")!.dataset.canvasBackdrop = "dark");
   expect((await backdrop()).color).toBe("rgb(83, 83, 90)");

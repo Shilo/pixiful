@@ -267,6 +267,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
    The grid follows the surface it sits on, not just the editor theme. */
 .app[data-canvas-backdrop="light"] { --pixiful-canvas-check-a: var(--pixiful-canvas-light-a); --pixiful-canvas-check-b: var(--pixiful-canvas-light-b); --pixiful-grid: rgba(0, 0, 0, 0.09); }
 .app[data-canvas-backdrop="dark"] { --pixiful-canvas-check-a: var(--pixiful-canvas-dark-a); --pixiful-canvas-check-b: var(--pixiful-canvas-dark-b); --pixiful-grid: rgba(255, 255, 255, 0.16); }
+/* Until the first frame: the viewport then sets a pixel-exact SVG tile in the same color (checkerImage). */
 .app {
   --pixiful-checker-image: conic-gradient(var(--pixiful-canvas-check-b) 25%, transparent 0 50%, var(--pixiful-canvas-check-b) 0 75%, transparent 0);
 }
