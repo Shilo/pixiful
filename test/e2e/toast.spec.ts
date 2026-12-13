@@ -66,10 +66,10 @@ test("toasts stack under the top bars with matching typography and gaps", async 
     return [Math.round(upper.y - dock.y - dock.height), Math.round(lower.y - upper.y - upper.height)];
   };
   await expect.poll(gaps).toEqual([8, 8]);
-  // A text-only toast is one 36px row; an actionable one adds its row of buttons (28px) under the text.
+  // A text-only toast is one 36px row; an actionable one adds an 8px gap and its 28px buttons, 14px from the bottom.
   expect((await notice(page).boundingBox())!.height).toBe(36);
-  // 3 + 28 + 2 + 28 + 3, plus the hairline (a device pixel each side, half a pixel in WebKit).
-  expect([65, 66]).toContain(Math.round((await update(page).boundingBox())!.height));
+  // 8 + 18 + 8 + 28 + 14, plus the hairline (a device pixel each side, half a pixel in WebKit).
+  expect([77, 78]).toContain(Math.round((await update(page).boundingBox())!.height));
   // Capsules: half the one-row height, so a wrapped toast stays concentric with its 28px buttons.
   await expect(notice(page)).toHaveCSS("border-radius", "18px");
   await expect(update(page)).toHaveCSS("border-radius", "18px");
@@ -183,22 +183,27 @@ test("puts actions on their own row under the text and Close at the top right at
   });
   const toast = editor(page).locator(".recovery-notice");
   const rows = () => toast.evaluate((surface) => {
-    const [text, action, close] = [".toast-message", ".toast-actions button", ".toast-close"].map((part) => surface.querySelector(part)!.getBoundingClientRect());
+    const [text, action, close, icon] = [".toast-message", ".toast-actions button", ".toast-close", ".toast-close svg"].map((part) => surface.querySelector(part)!.getBoundingClientRect());
+    const line = Math.round(text!.top + 9);
     const middle = (box: DOMRect) => Math.round(box.top + box.height / 2);
     const edge = surface.getBoundingClientRect();
-    return { height: Math.round(edge.height), text: middle(text!), action: middle(action!), close: middle(close!),
-      textLeft: Math.round(text!.left), actionLeft: Math.round(action!.left), closeInset: [Math.round(close!.top - edge.top), Math.round(edge.right - close!.right)] };
+    return { height: Math.round(edge.height), text: middle(text!), action: middle(action!), icon: middle(icon!), line,
+      textLeft: Math.round(text!.left), actionLeft: Math.round(action!.left), actionBottom: Math.round(edge.bottom - action!.bottom),
+      close: [Math.round(close!.width), Math.round(close!.top - edge.top), Math.round(edge.right - close!.right), Math.round(edge.bottom - close!.bottom)] };
   });
   await expect(toast.getByRole("button", { name: "View recovery copies" })).toBeVisible();
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 600 });
-    await expect.poll(async () => [65, 66].includes((await rows()).height)).toBe(true);
+    await expect.poll(async () => [77, 78].includes((await rows()).height)).toBe(true);
     const layout = await rows();
-    // The text, then the action below it on the left; Close level with the text at the top right.
+    // The text, then the action below it on the left, as far from the bottom edge as the side inset.
     expect(layout.action).toBeGreaterThan(layout.text);
-    expect(layout.close).toBe(layout.text);
     expect(layout.actionLeft).toBe(layout.textLeft);
-    expect(layout.closeInset).toEqual([4, 4]);
+    expect(Math.abs(layout.actionBottom - 14)).toBeLessThanOrEqual(1);
+    // Close: a 44px-wide target reaching the top, right and bottom edges, its icon level with the first line.
+    expect(layout.close[0]).toBe(44);
+    expect(layout.close.slice(1).every((inset) => Math.abs(inset) <= 1)).toBe(true);
+    expect(Math.abs(layout.icon - layout.line)).toBeLessThanOrEqual(1);
   }
 });
 
@@ -237,10 +242,14 @@ test.describe("coarse pointer toast sizing", () => {
     await message(page, "Saved");
     await showUpdate(page);
     await expect(notice(page)).toBeVisible();
-    // One 52px row, plus a 44px row of buttons under the text when there are actions.
+    // One 52px row; an actionable toast adds its 44px buttons, and Close stays 44px wide down the whole edge.
     expect((await notice(page).boundingBox())!.height).toBe(52);
-    expect((await update(page).boundingBox())!.height).toBe(98);
-    expect((await update(page).getByRole("button", { name: "Dismiss update notice" }).boundingBox())!.height).toBe(44);
+    const box = (await update(page).boundingBox())!;
+    expect([101, 102]).toContain(Math.round(box.height));
+    expect((await update(page).getByRole("button", { name: "Update now" }).boundingBox())!.height).toBe(44);
+    const close = (await update(page).getByRole("button", { name: "Dismiss update notice" }).boundingBox())!;
+    expect(close.width).toBe(44);
+    expect(Math.abs(close.height - box.height)).toBeLessThanOrEqual(2);
 
     // A phone held upright; a 200px-tall touch window has no slot for two touch rows.
     await page.setViewportSize({ width: 320, height: 480 });

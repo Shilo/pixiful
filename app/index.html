@@ -44,6 +44,7 @@
         --pixiful-label: light-dark(rgba(0, 0, 0, 0.88), rgba(255, 255, 255, 0.92));
         --pixiful-label-2: light-dark(rgba(60, 60, 67, 0.78), rgba(235, 235, 245, 0.68));
         --pixiful-fill: light-dark(rgba(118, 118, 128, 0.16), rgba(118, 118, 128, 0.24));
+        --pixiful-hover: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.08));
         --pixiful-press: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.14));
         --pixiful-danger: light-dark(#d70015, #ff6961);
         --pixiful-accent: light-dark(#007aff, #0a84ff);
@@ -60,6 +61,8 @@
       @media (max-height: 240px) {
         /* Keep the actions reachable when the message wraps in a short window. */
         #update-notice .toast-message { max-block-size: 2lh; overflow: auto; pointer-events: auto; }
+        #update-notice { --pixiful-toast-pad: 6px; padding-block-end: 8px; }
+        #update-notice .toast-body { gap: 4px; }
       }
       .standalone-feedback .recovery-warning { max-width: 100%; }
       .standalone-feedback .recovery-warning:has(> .toast[hidden]) { position: absolute; }

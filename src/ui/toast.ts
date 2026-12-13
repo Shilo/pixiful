@@ -139,20 +139,22 @@ export class Toast {
 
 /*
  * Every toast: the message, then its actions on a row of their own below it, both on the left
- * (.toast-body); Close at the top right, level with the first line of the message. 28px buttons,
- * 3px padding and the hairline (a device pixel each side) make the 36px row; the radius is half of it,
- * a capsule on one row and concentric with the buttons on two. The colors are the editor’s tokens; a lane
- * outside the editor (app/index.html) defines the ones toasts use.
+ * (.toast-body). The text sits `--pixiful-toast-pad` from the top, so a text-only toast is one 36px row
+ * (8 + 18 + 8, plus the hairline, a device pixel each side); the radius is half of it. The actions keep
+ * the side inset (14px) from the bottom edge. Close is a 44px-wide target on desktop and touch alike,
+ * reaching the toast’s top, right and bottom edges, with its icon level with the first line of text.
+ * The colors are the editor’s tokens; a lane outside the editor (app/index.html) defines the ones toasts use.
  */
 export const TOAST_STYLES = /* css */ `
 .toast {
   --pixiful-toast-h: 36px;
   --pixiful-toast-btn: 28px;
+  --pixiful-toast-pad: calc((var(--pixiful-toast-h) - 20px) / 2);
+  position: relative;
   box-sizing: border-box;
   max-width: min(40rem, 100%);
   min-height: var(--pixiful-toast-h);
-  display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; column-gap: 4px;
-  padding: 3px 14px;
+  padding: var(--pixiful-toast-pad) 14px;
   border-radius: calc(var(--pixiful-toast-h) / 2);
   background: var(--pixiful-surface-solid);
   border: 0.5px solid var(--pixiful-border);
@@ -164,10 +166,10 @@ export const TOAST_STYLES = /* css */ `
   pointer-events: none;
 }
 .toast[hidden] { display: none; }
-.toast:has(> .toast-close) { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
-.toast:has(> .toast-close, .toast-actions) { padding-inline-end: 3px; }
-.toast-body { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
-.toast-message { max-width: 100%; padding-block: 5px; }
+.toast:has(> .toast-close) { padding-inline-end: 44px; }
+.toast:has(.toast-actions) { padding-block-end: 14px; }
+.toast-body { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.toast-message { max-width: 100%; }
 .toast-message strong { display: block; font-weight: 600; color: var(--pixiful-label); }
 .toast-message strong ~ * { color: var(--pixiful-label-2); }
 .toast-message strong + :empty { display: none; }
@@ -184,17 +186,23 @@ export const TOAST_STYLES = /* css */ `
   border: 0; border-radius: 999px; background: var(--pixiful-fill); color: var(--pixiful-label);
   font: inherit; font-weight: 600; white-space: nowrap; text-decoration: none; cursor: pointer;
 }
-.toast > .toast-close { grid-column: 2; grid-row: 1; width: var(--pixiful-toast-btn); padding: 0; background: none; color: var(--pixiful-label-2); }
+.toast > .toast-close {
+  position: absolute; inset-block: 0; inset-inline-end: 0; width: 44px; min-height: 0;
+  align-items: flex-start; padding: calc(var(--pixiful-toast-pad) + 1px) 0 0;
+  border-radius: 0 calc(var(--pixiful-toast-h) / 2) calc(var(--pixiful-toast-h) / 2) 0;
+  background: none; color: var(--pixiful-label-2);
+}
 @media (hover: hover) {
   .toast :is(button, a):hover:not(:disabled, [data-primary]) { background: var(--pixiful-press); color: var(--pixiful-label); }
+  .toast > button.toast-close:hover { background: var(--pixiful-hover); }
   .toast [data-primary]:hover:not(:disabled) { background: var(--pixiful-accent-fill-hover); }
 }
 .toast :is(button, a):disabled { opacity: .5; cursor: default; }
 .toast [data-primary] { background: var(--pixiful-accent-fill); color: var(--pixiful-on-accent); }
 .toast :is(button, a):focus-visible { outline: 2px solid var(--pixiful-accent); outline-offset: 2px; }
+.toast > .toast-close:focus-visible { outline-offset: -2px; }
 .toast button svg { width: 16px; height: 16px; display: block; }
 @media (pointer: coarse) {
   .toast { --pixiful-toast-h: 52px; --pixiful-toast-btn: 44px; }
-  .toast-message { padding-block: 13px; }
 }
 `;
