@@ -1,84 +1,151 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="864" viewBox="0 0 960 864" role="img" aria-labelledby="title desc">
-<title id="title">Median time per action in milliseconds</title>
-<desc id="desc">Shorter bars mean less time. Each action and device has its own scale. The latest brush result comes from a separate run. See the accompanying table for all values.</desc>
-<rect width="960" height="864" rx="14" fill="#101c2c"/>
-<g font-family="system-ui,sans-serif" font-size="17" fill="#f4f8fa">
-<text x="22" y="34" fill="#f4f8fa" text-anchor="start" font-weight="500">MEDIAN TIME  /  ms</text>
-<text x="226" y="34" fill="#f4f8fa" text-anchor="start" font-weight="500">Windows · Chromium</text>
-<text x="598" y="34" fill="#f4f8fa" text-anchor="start" font-weight="500">Pixel 8 Pro · Chrome</text>
-<rect x="22" y="60" width="15" height="15" fill="#a0aec3"/><text x="46" y="74" fill="#f4f8fa" text-anchor="start" font-weight="500">November baseline</text>
-<rect x="265" y="60" width="15" height="15" fill="#f9c15e"/><text x="289" y="74" fill="#f4f8fa" text-anchor="start" font-weight="500">Optimized · 0.5.67</text>
-<rect x="493" y="60" width="15" height="15" fill="#53e1c0"/><text x="517" y="74" fill="#f4f8fa" text-anchor="start" font-weight="500">Latest measured for each action</text>
-<path d="M20 102H940" stroke="#344153"/>
-<text x="22" y="148" fill="#f4f8fa" text-anchor="start" font-weight="650">32 px brush move</text>
-<text x="22" y="174" fill="#b7c5d8" text-anchor="start" font-weight="500">Separate runs</text>
-<rect x="226" y="124" width="188.00" height="10" fill="#a0aec3"/><text x="493" y="135" fill="#a0aec3" text-anchor="end" font-weight="500">3.17</text>
-<rect x="226" y="151" width="24.61" height="10" fill="#f9c15e"/><text x="493" y="162" fill="#f9c15e" text-anchor="end" font-weight="500">0.415</text>
-<rect x="226" y="178" width="9.49" height="10" fill="#53e1c0"/><text x="493" y="189" fill="#53e1c0" text-anchor="end" font-weight="500">0.16</text>
-<text x="569" y="189" fill="#53e1c0" text-anchor="end" font-weight="700">−95%</text>
-<rect x="598" y="124" width="188.00" height="10" fill="#a0aec3"/><text x="865" y="135" fill="#a0aec3" text-anchor="end" font-weight="500">7.21</text>
-<rect x="598" y="151" width="22.76" height="10" fill="#f9c15e"/><text x="865" y="162" fill="#f9c15e" text-anchor="end" font-weight="500">0.873</text>
-<rect x="598" y="178" width="16.43" height="10" fill="#53e1c0"/><text x="865" y="189" fill="#53e1c0" text-anchor="end" font-weight="500">0.63</text>
-<text x="941" y="189" fill="#53e1c0" text-anchor="end" font-weight="700">−91%</text>
-<path d="M20 210H940" stroke="#344153"/>
-<text x="22" y="256" fill="#f4f8fa" text-anchor="start" font-weight="650">Masked drag</text>
-<rect x="226" y="232" width="188.00" height="10" fill="#a0aec3"/><text x="493" y="243" fill="#a0aec3" text-anchor="end" font-weight="500">1158.52</text>
-<rect x="226" y="259" width="47.83" height="10" fill="#f9c15e"/><text x="493" y="270" fill="#f9c15e" text-anchor="end" font-weight="500">294.74</text>
-<rect x="226" y="286" width="47.52" height="10" fill="#53e1c0"/><text x="493" y="297" fill="#53e1c0" text-anchor="end" font-weight="500">292.86</text>
-<text x="569" y="297" fill="#53e1c0" text-anchor="end" font-weight="700">−75%</text>
-<rect x="598" y="232" width="188.00" height="10" fill="#a0aec3"/><text x="865" y="243" fill="#a0aec3" text-anchor="end" font-weight="500">2619.26</text>
-<rect x="598" y="259" width="22.97" height="10" fill="#f9c15e"/><text x="865" y="270" fill="#f9c15e" text-anchor="end" font-weight="500">320.01</text>
-<rect x="598" y="286" width="22.24" height="10" fill="#53e1c0"/><text x="865" y="297" fill="#53e1c0" text-anchor="end" font-weight="500">309.79</text>
-<text x="941" y="297" fill="#53e1c0" text-anchor="end" font-weight="700">−88%</text>
-<path d="M20 318H940" stroke="#344153"/>
-<text x="22" y="364" fill="#f4f8fa" text-anchor="start" font-weight="650">HD frame step</text>
-<rect x="226" y="340" width="188.00" height="10" fill="#a0aec3"/><text x="493" y="351" fill="#a0aec3" text-anchor="end" font-weight="500">139.81</text>
-<rect x="226" y="367" width="23.29" height="10" fill="#f9c15e"/><text x="493" y="378" fill="#f9c15e" text-anchor="end" font-weight="500">17.32</text>
-<rect x="226" y="394" width="21.80" height="10" fill="#53e1c0"/><text x="493" y="405" fill="#53e1c0" text-anchor="end" font-weight="500">16.21</text>
-<text x="569" y="405" fill="#53e1c0" text-anchor="end" font-weight="700">−88%</text>
-<rect x="598" y="340" width="188.00" height="10" fill="#a0aec3"/><text x="865" y="351" fill="#a0aec3" text-anchor="end" font-weight="500">95.78</text>
-<rect x="598" y="367" width="139.20" height="10" fill="#f9c15e"/><text x="865" y="378" fill="#f9c15e" text-anchor="end" font-weight="500">70.92</text>
-<rect x="598" y="394" width="124.19" height="10" fill="#53e1c0"/><text x="865" y="405" fill="#53e1c0" text-anchor="end" font-weight="500">63.27</text>
-<text x="941" y="405" fill="#53e1c0" text-anchor="end" font-weight="700">−34%</text>
-<path d="M20 426H940" stroke="#344153"/>
-<text x="22" y="472" fill="#f4f8fa" text-anchor="start" font-weight="650">Mirrored line release</text>
-<rect x="226" y="448" width="188.00" height="10" fill="#a0aec3"/><text x="493" y="459" fill="#a0aec3" text-anchor="end" font-weight="500">26.29</text>
-<rect x="226" y="475" width="30.32" height="10" fill="#f9c15e"/><text x="493" y="486" fill="#f9c15e" text-anchor="end" font-weight="500">4.24</text>
-<rect x="226" y="502" width="3.00" height="10" fill="#53e1c0"/><text x="493" y="513" fill="#53e1c0" text-anchor="end" font-weight="500">0.42</text>
-<text x="569" y="513" fill="#53e1c0" text-anchor="end" font-weight="700">−98%</text>
-<rect x="598" y="448" width="188.00" height="10" fill="#a0aec3"/><text x="865" y="459" fill="#a0aec3" text-anchor="end" font-weight="500">40.76</text>
-<rect x="598" y="475" width="23.06" height="10" fill="#f9c15e"/><text x="865" y="486" fill="#f9c15e" text-anchor="end" font-weight="500">5</text>
-<rect x="598" y="502" width="5.72" height="10" fill="#53e1c0"/><text x="865" y="513" fill="#53e1c0" text-anchor="end" font-weight="500">1.24</text>
-<text x="941" y="513" fill="#53e1c0" text-anchor="end" font-weight="700">−97%</text>
-<path d="M20 534H940" stroke="#344153"/>
-<text x="22" y="580" fill="#f4f8fa" text-anchor="start" font-weight="650">Open project</text>
-<rect x="226" y="556" width="188.00" height="10" fill="#a0aec3"/><text x="493" y="567" fill="#a0aec3" text-anchor="end" font-weight="500">39.6</text>
-<rect x="226" y="583" width="116.74" height="10" fill="#f9c15e"/><text x="493" y="594" fill="#f9c15e" text-anchor="end" font-weight="500">24.59</text>
-<rect x="226" y="610" width="107.15" height="10" fill="#53e1c0"/><text x="493" y="621" fill="#53e1c0" text-anchor="end" font-weight="500">22.57</text>
-<text x="569" y="621" fill="#53e1c0" text-anchor="end" font-weight="700">−43%</text>
-<rect x="598" y="556" width="188.00" height="10" fill="#a0aec3"/><text x="865" y="567" fill="#a0aec3" text-anchor="end" font-weight="500">75.33</text>
-<rect x="598" y="583" width="124.38" height="10" fill="#f9c15e"/><text x="865" y="594" fill="#f9c15e" text-anchor="end" font-weight="500">49.84</text>
-<rect x="598" y="610" width="127.85" height="10" fill="#53e1c0"/><text x="865" y="621" fill="#53e1c0" text-anchor="end" font-weight="500">51.23</text>
-<text x="941" y="621" fill="#53e1c0" text-anchor="end" font-weight="700">−32%</text>
-<path d="M20 642H940" stroke="#344153"/>
-<text x="22" y="688" fill="#f4f8fa" text-anchor="start" font-weight="650">Save project</text>
-<rect x="226" y="664" width="188.00" height="10" fill="#a0aec3"/><text x="493" y="675" fill="#a0aec3" text-anchor="end" font-weight="500">82.32</text>
-<rect x="226" y="691" width="111.22" height="10" fill="#f9c15e"/><text x="493" y="702" fill="#f9c15e" text-anchor="end" font-weight="500">48.7</text>
-<rect x="226" y="718" width="83.47" height="10" fill="#53e1c0"/><text x="493" y="729" fill="#53e1c0" text-anchor="end" font-weight="500">36.55</text>
-<text x="569" y="729" fill="#53e1c0" text-anchor="end" font-weight="700">−56%</text>
-<rect x="598" y="664" width="188.00" height="10" fill="#a0aec3"/><text x="865" y="675" fill="#a0aec3" text-anchor="end" font-weight="500">174.3</text>
-<rect x="598" y="691" width="105.36" height="10" fill="#f9c15e"/><text x="865" y="702" fill="#f9c15e" text-anchor="end" font-weight="500">97.68</text>
-<rect x="598" y="718" width="106.47" height="10" fill="#53e1c0"/><text x="865" y="729" fill="#53e1c0" text-anchor="end" font-weight="500">98.71</text>
-<text x="941" y="729" fill="#53e1c0" text-anchor="end" font-weight="700">−43%</text>
-<path d="M20 750H940" stroke="#344153"/>
-<text x="22" y="796" fill="#f4f8fa" text-anchor="start" font-weight="650">Install 128 clips</text>
-<rect x="226" y="772" width="188.00" height="10" fill="#a0aec3"/><text x="493" y="783" fill="#a0aec3" text-anchor="end" font-weight="500">4.34</text>
-<rect x="226" y="799" width="23.74" height="10" fill="#f9c15e"/><text x="493" y="810" fill="#f9c15e" text-anchor="end" font-weight="500">0.548</text>
-<rect x="226" y="826" width="32.84" height="10" fill="#53e1c0"/><text x="493" y="837" fill="#53e1c0" text-anchor="end" font-weight="500">0.758</text>
-<text x="569" y="837" fill="#53e1c0" text-anchor="end" font-weight="700">−83%</text>
-<rect x="598" y="772" width="188.00" height="10" fill="#a0aec3"/><text x="865" y="783" fill="#a0aec3" text-anchor="end" font-weight="500">15.66</text>
-<rect x="598" y="799" width="17.05" height="10" fill="#f9c15e"/><text x="865" y="810" fill="#f9c15e" text-anchor="end" font-weight="500">1.42</text>
-<rect x="598" y="826" width="17.77" height="10" fill="#53e1c0"/><text x="865" y="837" fill="#53e1c0" text-anchor="end" font-weight="500">1.48</text>
-<text x="941" y="837" fill="#53e1c0" text-anchor="end" font-weight="700">−91%</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="1100" viewBox="0 0 940 1100" role="img" aria-labelledby="title desc">
+<title id="title">Pixiful editing time across three builds</title>
+<desc id="desc">Median milliseconds for each action. Each device and action has its own scale. Percentages compare the last measurement with pre-optimizations. Exact results follow in the table.</desc>
+<defs>
+<pattern id="stripes" width="8" height="8" patternUnits="userSpaceOnUse">
+<rect width="8" height="8" fill="#83caff"/><path d="M-2 2L2 -2M0 8L8 0M6 10L10 6" stroke="#174173" stroke-width="3"/>
+</pattern>
+</defs>
+<rect width="940" height="1100" rx="16" fill="#101923"/>
+<g font-family="system-ui,sans-serif" font-size="18" fill="#f6f9ff">
+<text x="24" y="42" font-size="30" font-weight="750" text-anchor="start" fill="#f6f9ff">Pixiful editing time across three builds</text>
+<text x="24" y="76" font-size="18" font-weight="500" text-anchor="start" fill="#f6f9ff">Shorter bars mean less time. Compare bars only within one action and device.</text>
+<text x="24" y="104" font-size="18" font-weight="500" text-anchor="start" fill="#f6f9ff">Time saved compares the last row with pre-optimizations. Each value is a median in ms.</text>
+<text x="24" y="145" font-size="19" font-weight="700" text-anchor="start" fill="#f6f9ff">Measured build</text>
+<text x="250" y="145" font-size="19" font-weight="700" text-anchor="start" fill="#f6f9ff">Windows · Chromium</text>
+<text x="600" y="145" font-size="19" font-weight="700" text-anchor="start" fill="#f6f9ff">Pixel 8 Pro · Chrome</text>
+<path d="M22 161H918" stroke="#526174"/>
+<text x="24" y="187" font-size="19" font-weight="700" text-anchor="start" fill="#f6f9ff">32 px brush move  ·  separate runs</text>
+<text x="24" y="216" font-size="18" font-weight="500" text-anchor="start" fill="#f6f9ff">pre-optimizations</text>
+<rect x="250" y="203" width="212.00" height="13" fill="none" stroke="#f6f9ff" stroke-width="2"/>
+<text x="560" y="216" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">3.17</text>
+<rect x="600" y="203" width="212.00" height="13" fill="none" stroke="#f6f9ff" stroke-width="2"/>
+<text x="910" y="216" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">7.21</text>
+<text x="24" y="246" font-size="18" font-weight="500" text-anchor="start" fill="#f6f9ff">v0.5.67</text>
+<rect x="250" y="233" width="27.75" height="13" fill="url(#stripes)"/>
+<text x="560" y="246" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">0.415</text>
+<rect x="600" y="233" width="25.67" height="13" fill="url(#stripes)"/>
+<text x="910" y="246" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">0.873</text>
+<text x="24" y="276" font-size="18" font-weight="750" text-anchor="start" fill="#f6f9ff">v0.5.73</text>
+<rect x="250" y="263" width="10.70" height="13" fill="#ffbf36"/>
+<text x="560" y="276" font-size="18" font-weight="750" text-anchor="end" fill="#f6f9ff">0.16</text>
+<text x="560" y="187" font-size="19" font-weight="750" text-anchor="end" fill="#ffbf36">95% saved</text>
+<rect x="600" y="263" width="18.52" height="13" fill="#ffbf36"/>
+<text x="910" y="276" font-size="18" font-weight="750" text-anchor="end" fill="#f6f9ff">0.63</text>
+<text x="910" y="187" font-size="19" font-weight="750" text-anchor="end" fill="#ffbf36">91% saved</text>
+<path d="M22 294H918" stroke="#526174"/>
+<text x="24" y="320" font-size="19" font-weight="700" text-anchor="start" fill="#f6f9ff">Masked drag</text>
+<text x="24" y="349" font-size="18" font-weight="500" text-anchor="start" fill="#f6f9ff">pre-optimizations</text>
+<rect x="250" y="336" width="212.00" height="13" fill="none" stroke="#f6f9ff" stroke-width="2"/>
+<text x="560" y="349" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">1158.52</text>
+<rect x="600" y="336" width="212.00" height="13" fill="none" stroke="#f6f9ff" stroke-width="2"/>
+<text x="910" y="349" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">2619.26</text>
+<text x="24" y="379" font-size="18" font-weight="500" text-anchor="start" fill="#f6f9ff">v0.5.67</text>
+<rect x="250" y="366" width="53.94" height="13" fill="url(#stripes)"/>
+<text x="560" y="379" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">294.74</text>
+<rect x="600" y="366" width="25.90" height="13" fill="url(#stripes)"/>
+<text x="910" y="379" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">320.01</text>
+<text x="24" y="409" font-size="18" font-weight="750" text-anchor="start" fill="#f6f9ff">5b317991</text>
+<rect x="250" y="396" width="53.59" height="13" fill="#ffbf36"/>
+<text x="560" y="409" font-size="18" font-weight="750" text-anchor="end" fill="#f6f9ff">292.86</text>
+<text x="560" y="320" font-size="19" font-weight="750" text-anchor="end" fill="#ffbf36">75% saved</text>
+<rect x="600" y="396" width="25.07" height="13" fill="#ffbf36"/>
+<text x="910" y="409" font-size="18" font-weight="750" text-anchor="end" fill="#f6f9ff">309.79</text>
+<text x="910" y="320" font-size="19" font-weight="750" text-anchor="end" fill="#ffbf36">88% saved</text>
+<path d="M22 427H918" stroke="#526174"/>
+<text x="24" y="453" font-size="19" font-weight="700" text-anchor="start" fill="#f6f9ff">HD frame step</text>
+<text x="24" y="482" font-size="18" font-weight="500" text-anchor="start" fill="#f6f9ff">pre-optimizations</text>
+<rect x="250" y="469" width="212.00" height="13" fill="none" stroke="#f6f9ff" stroke-width="2"/>
+<text x="560" y="482" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">139.81</text>
+<rect x="600" y="469" width="212.00" height="13" fill="none" stroke="#f6f9ff" stroke-width="2"/>
+<text x="910" y="482" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">95.78</text>
+<text x="24" y="512" font-size="18" font-weight="500" text-anchor="start" fill="#f6f9ff">v0.5.67</text>
+<rect x="250" y="499" width="26.26" height="13" fill="url(#stripes)"/>
+<text x="560" y="512" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">17.32</text>
+<rect x="600" y="499" width="156.97" height="13" fill="url(#stripes)"/>
+<text x="910" y="512" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">70.92</text>
+<text x="24" y="542" font-size="18" font-weight="750" text-anchor="start" fill="#f6f9ff">5b317991</text>
+<rect x="250" y="529" width="24.58" height="13" fill="#ffbf36"/>
+<text x="560" y="542" font-size="18" font-weight="750" text-anchor="end" fill="#f6f9ff">16.21</text>
+<text x="560" y="453" font-size="19" font-weight="750" text-anchor="end" fill="#ffbf36">88% saved</text>
+<rect x="600" y="529" width="140.04" height="13" fill="#ffbf36"/>
+<text x="910" y="542" font-size="18" font-weight="750" text-anchor="end" fill="#f6f9ff">63.27</text>
+<text x="910" y="453" font-size="19" font-weight="750" text-anchor="end" fill="#ffbf36">34% saved</text>
+<path d="M22 560H918" stroke="#526174"/>
+<text x="24" y="586" font-size="19" font-weight="700" text-anchor="start" fill="#f6f9ff">Mirrored line release</text>
+<text x="24" y="615" font-size="18" font-weight="500" text-anchor="start" fill="#f6f9ff">pre-optimizations</text>
+<rect x="250" y="602" width="212.00" height="13" fill="none" stroke="#f6f9ff" stroke-width="2"/>
+<text x="560" y="615" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">26.29</text>
+<rect x="600" y="602" width="212.00" height="13" fill="none" stroke="#f6f9ff" stroke-width="2"/>
+<text x="910" y="615" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">40.76</text>
+<text x="24" y="645" font-size="18" font-weight="500" text-anchor="start" fill="#f6f9ff">v0.5.67</text>
+<rect x="250" y="632" width="34.19" height="13" fill="url(#stripes)"/>
+<text x="560" y="645" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">4.24</text>
+<rect x="600" y="632" width="26.01" height="13" fill="url(#stripes)"/>
+<text x="910" y="645" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">5</text>
+<text x="24" y="675" font-size="18" font-weight="750" text-anchor="start" fill="#f6f9ff">003987b2</text>
+<rect x="250" y="662" width="3.39" height="13" fill="#ffbf36"/>
+<text x="560" y="675" font-size="18" font-weight="750" text-anchor="end" fill="#f6f9ff">0.42</text>
+<text x="560" y="586" font-size="19" font-weight="750" text-anchor="end" fill="#ffbf36">98% saved</text>
+<rect x="600" y="662" width="6.45" height="13" fill="#ffbf36"/>
+<text x="910" y="675" font-size="18" font-weight="750" text-anchor="end" fill="#f6f9ff">1.24</text>
+<text x="910" y="586" font-size="19" font-weight="750" text-anchor="end" fill="#ffbf36">97% saved</text>
+<path d="M22 693H918" stroke="#526174"/>
+<text x="24" y="719" font-size="19" font-weight="700" text-anchor="start" fill="#f6f9ff">Open project</text>
+<text x="24" y="748" font-size="18" font-weight="500" text-anchor="start" fill="#f6f9ff">pre-optimizations</text>
+<rect x="250" y="735" width="212.00" height="13" fill="none" stroke="#f6f9ff" stroke-width="2"/>
+<text x="560" y="748" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">39.6</text>
+<rect x="600" y="735" width="212.00" height="13" fill="none" stroke="#f6f9ff" stroke-width="2"/>
+<text x="910" y="748" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">75.33</text>
+<text x="24" y="778" font-size="18" font-weight="500" text-anchor="start" fill="#f6f9ff">v0.5.67</text>
+<rect x="250" y="765" width="131.64" height="13" fill="url(#stripes)"/>
+<text x="560" y="778" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">24.59</text>
+<rect x="600" y="765" width="140.26" height="13" fill="url(#stripes)"/>
+<text x="910" y="778" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">49.84</text>
+<text x="24" y="808" font-size="18" font-weight="750" text-anchor="start" fill="#f6f9ff">5b317991</text>
+<rect x="250" y="795" width="120.83" height="13" fill="#ffbf36"/>
+<text x="560" y="808" font-size="18" font-weight="750" text-anchor="end" fill="#f6f9ff">22.57</text>
+<text x="560" y="719" font-size="19" font-weight="750" text-anchor="end" fill="#ffbf36">43% saved</text>
+<rect x="600" y="795" width="144.18" height="13" fill="#ffbf36"/>
+<text x="910" y="808" font-size="18" font-weight="750" text-anchor="end" fill="#f6f9ff">51.23</text>
+<text x="910" y="719" font-size="19" font-weight="750" text-anchor="end" fill="#ffbf36">32% saved</text>
+<path d="M22 826H918" stroke="#526174"/>
+<text x="24" y="852" font-size="19" font-weight="700" text-anchor="start" fill="#f6f9ff">Save project</text>
+<text x="24" y="881" font-size="18" font-weight="500" text-anchor="start" fill="#f6f9ff">pre-optimizations</text>
+<rect x="250" y="868" width="212.00" height="13" fill="none" stroke="#f6f9ff" stroke-width="2"/>
+<text x="560" y="881" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">82.32</text>
+<rect x="600" y="868" width="212.00" height="13" fill="none" stroke="#f6f9ff" stroke-width="2"/>
+<text x="910" y="881" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">174.3</text>
+<text x="24" y="911" font-size="18" font-weight="500" text-anchor="start" fill="#f6f9ff">v0.5.67</text>
+<rect x="250" y="898" width="125.42" height="13" fill="url(#stripes)"/>
+<text x="560" y="911" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">48.7</text>
+<rect x="600" y="898" width="118.81" height="13" fill="url(#stripes)"/>
+<text x="910" y="911" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">97.68</text>
+<text x="24" y="941" font-size="18" font-weight="750" text-anchor="start" fill="#f6f9ff">5b317991</text>
+<rect x="250" y="928" width="94.13" height="13" fill="#ffbf36"/>
+<text x="560" y="941" font-size="18" font-weight="750" text-anchor="end" fill="#f6f9ff">36.55</text>
+<text x="560" y="852" font-size="19" font-weight="750" text-anchor="end" fill="#ffbf36">56% saved</text>
+<rect x="600" y="928" width="120.06" height="13" fill="#ffbf36"/>
+<text x="910" y="941" font-size="18" font-weight="750" text-anchor="end" fill="#f6f9ff">98.71</text>
+<text x="910" y="852" font-size="19" font-weight="750" text-anchor="end" fill="#ffbf36">43% saved</text>
+<path d="M22 959H918" stroke="#526174"/>
+<text x="24" y="985" font-size="19" font-weight="700" text-anchor="start" fill="#f6f9ff">Install 128 clips</text>
+<text x="24" y="1014" font-size="18" font-weight="500" text-anchor="start" fill="#f6f9ff">pre-optimizations</text>
+<rect x="250" y="1001" width="212.00" height="13" fill="none" stroke="#f6f9ff" stroke-width="2"/>
+<text x="560" y="1014" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">4.34</text>
+<rect x="600" y="1001" width="212.00" height="13" fill="none" stroke="#f6f9ff" stroke-width="2"/>
+<text x="910" y="1014" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">15.66</text>
+<text x="24" y="1044" font-size="18" font-weight="500" text-anchor="start" fill="#f6f9ff">v0.5.67</text>
+<rect x="250" y="1031" width="26.77" height="13" fill="url(#stripes)"/>
+<text x="560" y="1044" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">0.548</text>
+<rect x="600" y="1031" width="19.22" height="13" fill="url(#stripes)"/>
+<text x="910" y="1044" font-size="18" font-weight="500" text-anchor="end" fill="#f6f9ff">1.42</text>
+<text x="24" y="1074" font-size="18" font-weight="750" text-anchor="start" fill="#f6f9ff">5b317991</text>
+<rect x="250" y="1061" width="37.03" height="13" fill="#ffbf36"/>
+<text x="560" y="1074" font-size="18" font-weight="750" text-anchor="end" fill="#f6f9ff">0.758</text>
+<text x="560" y="985" font-size="19" font-weight="750" text-anchor="end" fill="#ffbf36">83% saved</text>
+<rect x="600" y="1061" width="20.04" height="13" fill="#ffbf36"/>
+<text x="910" y="1074" font-size="18" font-weight="750" text-anchor="end" fill="#f6f9ff">1.48</text>
+<text x="910" y="985" font-size="19" font-weight="750" text-anchor="end" fill="#ffbf36">91% saved</text>
 </g>
 </svg>
