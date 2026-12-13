@@ -763,18 +763,22 @@ export function layoutSignature(ws: Workspace): string {
       el.hasAttribute("data-docked"), el.hasAttribute("data-launcher"), el.offsetWidth, el.offsetHeight, el.scrollWidth, el.scrollHeight])]);
 }
 
+/**
+ * Places the toast lanes under the top bars, clear of the docks. The app’s lane (persistent app
+ * actions such as Update) takes the first slot; the editor’s notices stack below it, with the same gap.
+ */
 export function layoutFeedback(ws: Workspace): void {
   const { feedback } = ws.els;
-  const top = [...feedback.children].find((child) => (child as HTMLElement).offsetHeight);
-  const bottom = ws.standaloneFeedback;
+  const editorToast = [...feedback.children].find((child) => (child as HTMLElement).offsetHeight);
+  const appLane = ws.standaloneFeedback;
   const clearPosition = (lane: HTMLElement) => {
     lane.style.removeProperty("--pixiful-toast-x");
     lane.style.removeProperty("--pixiful-toast-y");
   };
-  if (!top && !bottom?.offsetHeight) {
+  if (!editorToast && !appLane?.offsetHeight) {
     feedback.removeAttribute("data-suppressed");
     clearPosition(feedback);
-    if (bottom) clearPosition(bottom);
+    if (appLane) clearPosition(appLane);
     return;
   }
 
@@ -784,8 +788,9 @@ export function layoutFeedback(ws: Workspace): void {
   const edge = (side: string) => Number.parseFloat(style.getPropertyValue("--pixiful-safe-" + side)) || 0;
   const bounds = { x0: edge("l"), y0: edge("t"), x1: ws.app.clientWidth - edge("r"), y1: ws.app.clientHeight - edge("b") };
   const docks = [...chromeRects(ws).values()];
-  let upperLimit = bounds.y1;
-  const position = (lane: HTMLElement, surfaces: Element[], side: "top" | "bottom"): Box | null => {
+  let topLimit = bounds.y0;
+  /** `required` toasts fall back to the top edge when no slot is free; the others are suppressed. */
+  const position = (lane: HTMLElement, surfaces: Element[], required: boolean): Box | null => {
     clearPosition(lane);
     const rects = surfaces.map((surface) => surface.getBoundingClientRect());
     const left = Math.min(...rects.map((rect) => rect.left));
@@ -796,13 +801,13 @@ export function layoutFeedback(ws: Workspace): void {
     let box: Box | null;
     for (let clearance = gap; ; clearance = Math.max(0, clearance - 1)) {
       const room = padded(bounds, -clearance);
-      room.y1 = Math.min(room.y1, upperLimit);
-      box = placeToast({ bounds: room, obstacles: docks.map((dock) => padded(dock, clearance)) }, width, height, side);
+      room.y0 = Math.max(room.y0, topLimit);
+      box = placeToast({ bounds: room, obstacles: docks.map((dock) => padded(dock, clearance)) }, width, height);
       if (box || clearance === 0) break;
     }
-    if (!box && (side === "bottom" || !bottom?.offsetHeight)) {
+    if (!box && required) {
       const x0 = Math.max(bounds.x0, (bounds.x0 + bounds.x1 - width) / 2);
-      const y0 = side === "top" ? bounds.y0 + gap : Math.max(bounds.y0, bounds.y1 - gap - height);
+      const y0 = Math.min(Math.max(bounds.y0 + gap, topLimit), Math.max(bounds.y0, bounds.y1 - gap - height));
       box = { x0, y0, x1: x0 + width, y1: y0 + height };
     }
     if (box) {
@@ -811,18 +816,18 @@ export function layoutFeedback(ws: Workspace): void {
     }
     return box;
   };
-  // Persistent app actions get the first slot. Both lanes remain outside artwork measurement.
-  if (bottom?.offsetHeight) {
-    const visible = [...bottom.querySelectorAll<HTMLElement>(".toast")].filter((toast) => toast.offsetHeight);
+  // Both lanes remain outside artwork measurement.
+  if (appLane?.offsetHeight) {
+    const visible = [...appLane.querySelectorAll<HTMLElement>(".toast")].filter((toast) => toast.offsetHeight);
     if (visible.length) {
-      const box = position(bottom, visible, "bottom");
-      if (box) upperLimit = box.y0 - gap;
+      const box = position(appLane, visible, true);
+      if (box) topLimit = box.y1 + gap;
     }
   }
-  const suppressed = top && !position(feedback, [top], "top");
+  const suppressed = editorToast && !position(feedback, [editorToast], !appLane?.offsetHeight);
   if (suppressed && feedback.contains(ws.root.activeElement)) ws.els.docBtn.focus({ preventScroll: true });
   feedback.toggleAttribute("data-suppressed", Boolean(suppressed));
-  ws.noticeToast.defer(Boolean(suppressed && top === ws.els.notice));
+  ws.noticeToast.defer(Boolean(suppressed && editorToast === ws.els.notice));
 }
 
 /** Marks which ends of the swatch strip continue off the edge (CSS fades them). */

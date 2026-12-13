@@ -1903,9 +1903,8 @@ class Surface implements AiSurface {
     // Placed, then the grown words refit around it (and grow back once it goes).
     const toast = this.offerToast ??= new Toast(h("div", { class: "ai-offer" }), () => (this.host.layoutFeedback(), this.syncGrow()));
     if (!toast.element.isConnected) this.host.feedback.prepend(toast.element);
-    const act = !label || !run ? [] : [typeof run === "string" ? h("a", { href: run, target: "_blank", rel: "noopener noreferrer" }, label)
-      : h("button", { type: "button", onclick: () => (toast.hide(), run()) }, label)];
-    toast.element.replaceChildren(h("span", {}, message), ...act);
+    const actions = !label || !run ? [] : [typeof run === "string" ? { label, href: run } : { label, run: () => (toast.hide(), run()) }];
+    toast.render({ message, actions });
     toast.show(ms);
     this.host.announce(message);
     return () => toast.hide();

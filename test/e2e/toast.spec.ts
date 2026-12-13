@@ -13,13 +13,13 @@ async function message(page: Page, text: string, error = false) {
 }
 
 async function showUpdate(page: Page, detail = "") {
-  await expect(update(page)).toBeAttached();
+  await expect(update(page).locator(".toast-body")).toBeAttached();
   await update(page).evaluate((toast: HTMLElement, detail) => {
     // Keep the real update markup and overlay while isolating this layout fixture from worker polling.
     if (!toast.hasAttribute("data-toast-fixture")) {
       const fixture = toast.cloneNode(true) as HTMLElement;
       fixture.setAttribute("data-toast-fixture", "");
-      fixture.querySelector("[data-action=later]")!.addEventListener("click", () => { fixture.hidden = true; });
+      fixture.querySelector(".toast-close")!.addEventListener("click", () => { fixture.hidden = true; });
       toast.replaceWith(fixture);
       toast = fixture;
     }
@@ -49,7 +49,7 @@ const clearsDocks = (locator: Locator) => locator.evaluate((surface) => {
   });
 });
 
-test("toast typography and dock gaps match when tool options are visible or hidden", async ({ page }) => {
+test("toasts stack under the top bars with matching typography and gaps", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openApp(page);
   const toolbar = editor(page).getByRole("toolbar", { name: "Tool options" });
@@ -58,26 +58,26 @@ test("toast typography and dock gaps match when tool options are visible or hidd
   await message(page, "Saved");
   await expect(notice(page)).toBeVisible();
   await showUpdate(page);
-  await expect.poll(async () => {
-    const toast = (await notice(page).boundingBox())!;
+  // The app’s Update takes the first slot under the top bars; the editor’s notice stacks below it.
+  const gaps = async () => {
     const dock = (await toolbar.boundingBox())!;
-    return Math.round(toast.y - dock.y - dock.height);
-  }).toBe(8);
-  const lowerGap = async () => {
-    const toast = (await update(page).boundingBox())!;
-    const dock = (await editor(page).locator(".palette").boundingBox())!;
-    return Math.round(dock.y - toast.y - toast.height);
+    const upper = (await update(page).boundingBox())!;
+    const lower = (await notice(page).boundingBox())!;
+    return [Math.round(upper.y - dock.y - dock.height), Math.round(lower.y - upper.y - upper.height)];
   };
-  await expect.poll(lowerGap).toBe(8);
+  await expect.poll(gaps).toEqual([8, 8]);
   expect((await notice(page).boundingBox())!.height).toBe(36);
   expect((await update(page).boundingBox())!.height).toBe(36);
-  await expect(notice(page)).toHaveCSS("border-radius", "8px");
-  await expect(update(page)).toHaveCSS("border-radius", "8px");
+  // Capsules: half the one-row height, so a wrapped toast stays concentric with its 28px buttons.
+  await expect(notice(page)).toHaveCSS("border-radius", "18px");
+  await expect(update(page)).toHaveCSS("border-radius", "18px");
   const savedText = await typography(page, "pixiful-editor .notice");
   expect(savedText.slice(0, 3)).toEqual(["13px", "18px", "500"]);
-  expect(await typography(page, "#update-notice strong")).toEqual(savedText);
-  expect(await typography(page, "#update-notice [data-action=update]")).toEqual(savedText);
-  expect(await typography(page, "#update-notice [data-action=later]")).toEqual(savedText);
+  // Titles and buttons are labels (600); otherwise they match the message.
+  const label = [...savedText.slice(0, 2), "600", savedText[3]];
+  expect(await typography(page, "#update-notice strong")).toEqual(label);
+  expect(await typography(page, "#update-notice [data-action=update]")).toEqual(label);
+  await expect(update(page).getByRole("button", { name: "Dismiss update notice" })).toBeVisible();
   expect(await view(page)).toEqual(before);
 
   await editor(page).getByRole("button", { name: "Panels", exact: true }).click();
@@ -87,19 +87,11 @@ test("toast typography and dock gaps match when tool options are visible or hidd
   const hiddenOptions = await view(page);
   await message(page, "Could not save. Try again.", true);
   await expect(notice(page)).toBeVisible();
-  await expect.poll(async () => Math.round((await notice(page).boundingBox())!.y)).toBe(8);
+  await expect.poll(async () => [Math.round((await update(page).boundingBox())!.y), Math.round((await notice(page).boundingBox())!.y)]).toEqual([8, 52]);
   expect(await typography(page, "pixiful-editor .notice")).toEqual(savedText);
   expect(await view(page)).toEqual(hiddenOptions);
 
-  await editor(page).getByRole("button", { name: "Panels", exact: true }).click();
-  await editor(page).getByRole("menuitemcheckbox", { name: "Colors", exact: true }).click();
-  await page.keyboard.press("Escape");
-  await expect(editor(page).locator(".palette")).toBeHidden();
-  await expect.poll(async () => {
-    const { y, height } = (await update(page).boundingBox())!;
-    return Math.round(800 - y - height);
-  }).toBe(8);
-  const withoutDocks = await view(page);
+  // Another app toast joins the app’s lane under Update, and the editor’s notice moves below both.
   const alert = page.locator(".standalone-feedback .toast[role=alert]");
   await alert.evaluate((surface: HTMLElement) => {
     surface.textContent = "Local recovery is unavailable.";
@@ -107,11 +99,12 @@ test("toast typography and dock gaps match when tool options are visible or hidd
   });
   await expect.poll(async () => {
     const upper = (await update(page).boundingBox())!;
-    const lower = (await alert.boundingBox())!;
-    return [Math.round(lower.y - upper.y - upper.height), Math.round(800 - lower.y - lower.height)];
+    const middle = (await alert.boundingBox())!;
+    const lower = (await notice(page).boundingBox())!;
+    return [Math.round(middle.y - upper.y - upper.height), Math.round(lower.y - middle.y - middle.height)];
   }).toEqual([8, 8]);
   expect((await alert.boundingBox())!.height).toBe(36);
-  expect(await view(page)).toEqual(withoutDocks);
+  expect(await view(page)).toEqual(hiddenOptions);
 });
 
 test("prioritizes the update action in a short viewport and restores the other toast when space returns", async ({ page }) => {
@@ -129,9 +122,9 @@ test("prioritizes the update action in a short viewport and restores the other t
   await message(page, "Could not save. This project is too large for the available storage.", true);
   await expect(notice(page)).toContainText("Could not save.");
   const lanesAreSeparate = () => editor(page).evaluate((host) => {
-    const upper = host.shadowRoot!.querySelector<HTMLElement>(".notice")!;
-    const lower = document.querySelector("#update-notice")!;
-    return getComputedStyle(upper).visibility === "hidden" ||
+    const lower = host.shadowRoot!.querySelector<HTMLElement>(".notice")!;
+    const upper = document.querySelector("#update-notice")!;
+    return getComputedStyle(lower).visibility === "hidden" ||
       lower.getBoundingClientRect().top - upper.getBoundingClientRect().bottom >= 8;
   });
   await expect.poll(lanesAreSeparate).toBe(true);
@@ -149,7 +142,7 @@ test("prioritizes the update action in a short viewport and restores the other t
   await update(page).getByRole("button", { name: "Update now" }).click({ trial: true });
   expect(await view(page)).toEqual(tighter);
   await page.clock.fastForward(7_000);
-  await update(page).getByRole("button", { name: "Later" }).click();
+  await update(page).getByRole("button", { name: "Dismiss update notice" }).click();
   await expect(notice(page)).toBeVisible();
   expect(await view(page)).toEqual(tighter);
   await showUpdate(page, "Couldn’t back up your drawing. Save your work (Ctrl+S), then update.");
@@ -157,14 +150,54 @@ test("prioritizes the update action in a short viewport and restores the other t
 
   await page.setViewportSize({ width: 480, height: 540 });
   await expect(notice(page)).toBeVisible();
-  const a = (await notice(page).boundingBox())!;
-  const b = (await update(page).boundingBox())!;
+  const a = (await update(page).boundingBox())!;
+  const b = (await notice(page).boundingBox())!;
   expect(b.y - a.y - a.height).toBeGreaterThanOrEqual(8);
   const roomy = await view(page);
-  await update(page).getByRole("button", { name: "Later" }).click();
+  await update(page).getByRole("button", { name: "Dismiss update notice" }).click();
   await expect(update(page)).toBeHidden();
   await expect(notice(page)).toBeVisible();
   expect(await view(page)).toEqual(roomy);
+});
+
+test("puts actions on the left and Close at the top right at every width", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await openApp(page);
+  await page.evaluate(async () => {
+    const editor = document.querySelector<PixelEditorElement>("pixiful-editor")!;
+    const host = document.createElement("pixiful-editor") as PixelEditorElement;
+    host.options = { recovery: {
+      list: () => [{ id: "draft", title: "Draft", attention: true }],
+      recover: async () => {},
+      acknowledge: () => {},
+    } };
+    editor.replaceWith(host);
+    await host.ready;
+    host.refreshRecoveryAttention();
+  });
+  const toast = editor(page).locator(".recovery-notice");
+  const rows = () => toast.evaluate((surface) => {
+    const [text, action, close] = [".toast-message", ".toast-actions button", ".toast-close"].map((part) => surface.querySelector(part)!.getBoundingClientRect());
+    const middle = (box: DOMRect) => Math.round(box.top + box.height / 2);
+    const edge = surface.getBoundingClientRect();
+    return { height: Math.round(edge.height), text: middle(text!), action: middle(action!), close: middle(close!),
+      textLeft: Math.round(text!.left), actionLeft: Math.round(action!.left), closeInset: [Math.round(close!.top - edge.top), Math.round(edge.right - close!.right)] };
+  });
+  await expect(toast.getByRole("button", { name: "View recovery copies" })).toBeVisible();
+  // One row: message, action and Close share a center line in a 36px capsule.
+  await expect.poll(async () => (await rows()).height).toBe(36);
+  const wide = await rows();
+  expect(new Set([wide.text, wide.action, wide.close]).size).toBe(1);
+  expect(wide.actionLeft).toBeGreaterThan(wide.textLeft);
+  expect(wide.closeInset).toEqual([4, 4]);
+
+  // A phone-width lane moves the actions under the message, still on the left; Close stays at the top right.
+  await page.setViewportSize({ width: 375, height: 600 });
+  await expect.poll(async () => { const r = await rows(); return r.text < r.action; }).toBe(true);
+  const narrow = await rows();
+  expect(narrow.close).toBe(narrow.text);
+  expect(narrow.actionLeft).toBe(narrow.textLeft);
+  expect(narrow.closeInset).toEqual([4, 4]);
 });
 
 test("update clears the docks in a short landscape window", async ({ page }) => {
@@ -204,11 +237,11 @@ test.describe("coarse pointer toast sizing", () => {
     await expect(notice(page)).toBeVisible();
     expect((await notice(page).boundingBox())!.height).toBe(52);
     expect((await update(page).boundingBox())!.height).toBe(52);
-    expect((await update(page).getByRole("button", { name: "Later" }).boundingBox())!.height).toBe(44);
+    expect((await update(page).getByRole("button", { name: "Dismiss update notice" }).boundingBox())!.height).toBe(44);
 
     await page.setViewportSize({ width: 320, height: 200 });
     await expect.poll(() => clearsDocks(update(page))).toBe(true);
-    await update(page).getByRole("button", { name: "Later" }).click();
+    await update(page).getByRole("button", { name: "Dismiss update notice" }).click();
     await message(page, "Could not save. Try again.", true);
     await expect(notice(page)).toBeVisible();
     await expect.poll(() => clearsDocks(notice(page))).toBe(true);

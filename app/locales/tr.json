@@ -30,16 +30,16 @@
 		"resumeFailed": "Pixiful bu sekmedeki çizimi yeniden açamadı. Taslağınızı kurtarma listesinde arayın."
 	},
 	"update": {
-		"ready": "Güncelleme hazır.",
+		"ready": "Güncelleme hazır",
 		"versionReady": "Sürüm {version} hazır",
 		"now": "Şimdi güncelle",
-		"later": "Sonra",
+		"dismiss": "Güncelleme bildirimini kapat",
 		"backingUp": "Çiziminiz yedekleniyor…",
 		"updating": "Güncelleniyor…",
 		"notStarted": "Güncelleme başlamadı. Tekrar deneyin.",
-		"notReloaded": "Pixiful güncellendi ancak bu sekme yeniden yüklenmedi. {reason}",
+		"notReloaded": "Güncellendi ancak bu sekme yeniden yüklenmedi. {reason}",
 		"changedDuringBackup": "Çizim yedekleme sırasında değişti. Tekrar deneyin.",
-		"backupUnconfirmed": "Çiziminizin yedeği doğrulanamadı. Çalışmanızı kaydedin (Ctrl+S), sonra güncelleyin.",
-		"backupFailed": "Çiziminiz yedeklenemedi. Çalışmanızı kaydedin (Ctrl+S), sonra güncelleyin."
+		"backupUnconfirmed": "Yedek doğrulanamadı. {shortcut} ile kaydedin, sonra güncelleyin.",
+		"backupFailed": "Yedekleme başarısız. {shortcut} ile kaydedin, sonra güncelleyin."
 	}
 }

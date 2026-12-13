@@ -299,7 +299,7 @@ test("a busy app asks; a failed backup never reloads; Update now keeps the drawi
       IDBObjectStore.prototype.add = () => { throw new DOMException("Quota exceeded", "QuotaExceededError"); };
     });
     await page.getByRole("button", { name: "Update now" }).click();
-    await expect(page.getByText("Couldn’t back up your drawing. Save your work (Ctrl+S), then update.")).toBeVisible();
+    await expect(page.getByText(/^Backup failed\. Save with (Ctrl\+|⌘)S, then update\.$/)).toBeVisible();
     expect(await geometry()).toEqual(beforeUpdate);
     await page.waitForTimeout(500);
     expect(await buildOf(page)).toBe("a");
@@ -381,7 +381,7 @@ test("a tab two builds behind keeps its lazy files until it closes; new windows 
     release.deploy(makeBuild("b", "1.0.1"));
     expect(await findUpdate(page)).toBe("activated");
     await expect(page.getByText("Version 1.0.1 ready")).toBeVisible();
-    await page.getByRole("button", { name: "Later" }).click();
+    await page.getByRole("button", { name: "Dismiss update notice" }).click();
     await expect(page.locator("#update-notice")).toBeHidden();
 
     release.deploy(makeBuild("c", "1.0.2"));

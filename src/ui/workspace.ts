@@ -6,7 +6,7 @@
 import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolOptions } from "../types.js";
 import { PixelDocument, parseHex, toHex, DEFAULT_PALETTE, type Color, type Layer } from "../core/index.js";
 import { Editor, type ToolId } from "../editor/editor.js";
-import { read, refreshLive, type Live, type Text } from "./dom.js";
+import { follow, read, refreshLive, type Live, type Text } from "./dom.js";
 import { createI18n, historyKey, labelKey, loadAiWords, resolveLocale, usesAiWords, type I18n, type MessageKey, type T, type Vars } from "./i18n.js";
 import { localeName } from "whisper-i18n";
 import type { Keyed } from "../errors.js";
@@ -136,9 +136,9 @@ export class Workspace {
     return this.editor.clips === null || this.editor.activeClip !== null;
   }
   playing = 0;
-  readonly noticeToast = new Toast(h("div", { class: "notice", "aria-hidden": "true" }), () => Layout.layoutFeedback(this));
-  readonly recoveryToast = new Toast(h("div", { class: "recovery-notice" }), () => Layout.layoutFeedback(this));
-  readonly hostToast = new Toast(h("div", { class: "host-status", "aria-hidden": "true" }), () => Layout.layoutFeedback(this));
+  readonly noticeToast = new Toast(h("div", { class: "notice", "aria-hidden": "true" }), () => Layout.layoutFeedback(this), follow);
+  readonly recoveryToast = new Toast(h("div", { class: "recovery-notice" }), () => Layout.layoutFeedback(this), follow);
+  readonly hostToast = new Toast(h("div", { class: "host-status", "aria-hidden": "true" }), () => Layout.layoutFeedback(this), follow);
   readonly standaloneFeedback: HTMLElement | undefined;
   blankCanvas: "starter" | "new" | null = "starter";
   canAutoOpenImage(requiresChoice: boolean): boolean {
@@ -1079,10 +1079,9 @@ export class Workspace {
 
   /** `message` may name a place in the menus as `{ path: [...] }`: it shows as one chip, "Main menu › AI › Use AI". */
   notify(message: string | ReadonlyArray<string | { path: readonly string[] }>, tone: "info" | "error" = "info", duration = tone === "error" ? 6000 : 2600): void {
-    const n = this.els.notice;
     const parts = typeof message === "string" ? [message] : message;
-    n.replaceChildren(...parts.map((p) => (typeof p === "string" ? p : h("span", { class: "menu-path" }, p.path.join(" › ")))));
-    n.dataset.tone = tone;
+    this.noticeToast.render({ message: parts.map((p) => (typeof p === "string" ? p : h("span", { class: "menu-path" }, p.path.join(" › ")))) });
+    this.els.notice.dataset.tone = tone;
     this.announce(parts.map((p) => (typeof p === "string" ? p : p.path.join(", "))).join(""));
     this.noticeToast.show(duration);
   }

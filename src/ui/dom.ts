@@ -199,7 +199,4 @@ export function dropdownButton(attrs: Attrs & { class?: string }, ...content: Ch
     h("span", { class: "dropdown-content" }, content), dropdownChevron());
 }
 
-export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-export const mod = isMac ? "⌘" : "Ctrl+";
-export const alt = isMac ? "⌥" : "Alt+";
-export const shift = isMac ? "⇧" : "Shift+";
+export { alt, isMac, mod, shift } from "./platform.js";

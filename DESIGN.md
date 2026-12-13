@@ -408,7 +408,9 @@ Sheet-like, `surface-solid`, 16px radius, pop shadow, up to 420px inside a scrim
 Main and second color targets, swap, keep open; the palette grid; a 132px saturation/value field, hue and opacity strips, a preview chip and a hex field.
 
 ### Notices
-A capsule on `surface-solid` below the top bars; errors turn the text `danger`.
+Every toast is built by `Toast.render()` (`src/ui/toast.ts`) and shares one look: a capsule on `surface-solid` with the Float shadow, 36px on one row (52px on touch), with a radius of half that height. The message (`label`, 500, start-aligned; a title line in 600 when it has one) comes first, then its actions (filled capsules, 600), on the left. A quiet icon-only Close sits at the top right. When the row runs out, the actions move under the message as a unit, still on the left, and Close stays at the top right. Only an action that matters most, such as the app’s Update now, takes the accent fill. Errors turn the text `danger`.
+
+All toasts sit in one place: centered under the top bars, clear of every dock, 8px apart. The app’s own lane (Update and recovery messages) comes first, because it lives outside the editor and keeps working while a dialog has the editor blocked. The editor’s notices stack below it. When there is no free slot, the editor’s notice waits and the app’s toast takes the top edge.
 
 ### Canvas furniture
 - **Paper:** the checker and grid described above, with the artboard shadow.

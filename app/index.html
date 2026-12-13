@@ -36,17 +36,30 @@
       .boot { position: fixed; inset: 0; display: grid; place-items: center; color: rgba(235,235,245,.6); font: 13px -apple-system, system-ui, sans-serif; }
       body.ready .boot { display: none; }
       :root { color-scheme: light dark; }
+      /* The editor’s tokens that toasts use (src/ui/styles.ts), for the app’s lane outside the editor. */
       .standalone-feedback {
+        --pixiful-surface-solid: light-dark(#fff, #26262a);
+        --pixiful-border: light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.1));
+        --pixiful-shadow: 0 8px 28px light-dark(rgba(20, 20, 50, 0.12), rgba(0, 0, 0, 0.38)), 0 1px 3px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.32));
+        --pixiful-label: light-dark(rgba(0, 0, 0, 0.88), rgba(255, 255, 255, 0.92));
+        --pixiful-label-2: light-dark(rgba(60, 60, 67, 0.78), rgba(235, 235, 245, 0.68));
+        --pixiful-fill: light-dark(rgba(118, 118, 128, 0.16), rgba(118, 118, 128, 0.24));
+        --pixiful-press: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.14));
+        --pixiful-danger: light-dark(#d70015, #ff6961);
+        --pixiful-accent: light-dark(#007aff, #0a84ff);
+        --pixiful-accent-fill: #0062cc;
+        --pixiful-accent-fill-hover: light-dark(#0055b3, #0a6fe0);
+        --pixiful-on-accent: #fff;
         position: fixed; z-index: 9;
         inset-inline: calc(var(--pixiful-toast-gap) + env(safe-area-inset-left)) calc(var(--pixiful-toast-gap) + env(safe-area-inset-right));
-        bottom: calc(var(--pixiful-toast-gap) + env(safe-area-inset-bottom));
+        top: calc(var(--pixiful-toast-gap) + env(safe-area-inset-top));
         display: flex; flex-direction: column; align-items: center; gap: var(--pixiful-toast-gap); pointer-events: none;
       }
-      #update-notice { max-width: min(24rem, 100%); }
-      #update-notice [role=status] { min-width: 0; }
+      #update-notice { max-width: min(32rem, 100%); }
+      #update-notice [data-error] { color: var(--pixiful-danger); }
       @media (max-height: 240px) {
         /* Keep the actions reachable when the message wraps in a short window. */
-        #update-notice [role=status] { max-block-size: 2lh; overflow: auto; pointer-events: auto; }
+        #update-notice .toast-message { max-block-size: 2lh; overflow: auto; pointer-events: auto; }
       }
       .standalone-feedback .recovery-warning { max-width: 100%; }
       .standalone-feedback .recovery-warning:has(> .toast[hidden]) { position: absolute; }
@@ -56,11 +69,7 @@
   <body>
     <div class="boot" aria-hidden="true">Loading…</div>
     <div class="standalone-feedback toast-lane">
-      <div id="update-notice" hidden>
-        <span role="status" tabindex="0"><strong data-title>Update ready.</strong> <span data-detail></span></span>
-        <button type="button" data-action="update" data-primary>Update now</button>
-        <button type="button" data-action="later">Later</button>
-      </div>
+      <div id="update-notice" hidden></div>
     </div>
     <noscript>This editor needs JavaScript.</noscript>
     <script type="module" src="./main.ts"></script>

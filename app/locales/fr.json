@@ -30,16 +30,16 @@
 		"resumeFailed": "Pixiful n’a pas pu rouvrir le dessin de cet onglet. Recherchez votre brouillon dans la récupération."
 	},
 	"update": {
-		"ready": "Mise à jour prête.",
+		"ready": "Mise à jour prête",
 		"versionReady": "Version {version} prête",
 		"now": "Mettre à jour",
-		"later": "Plus tard",
+		"dismiss": "Fermer l’avis de mise à jour",
 		"backingUp": "Sauvegarde de votre dessin…",
 		"updating": "Mise à jour…",
 		"notStarted": "La mise à jour n’a pas démarré. Réessayez.",
-		"notReloaded": "Pixiful a été mis à jour, mais cet onglet ne s’est pas rechargé. {reason}",
+		"notReloaded": "Mis à jour, mais cet onglet ne s’est pas rechargé. {reason}",
 		"changedDuringBackup": "Le dessin a changé pendant la sauvegarde. Réessayez.",
-		"backupUnconfirmed": "Impossible de confirmer la sauvegarde de votre dessin. Enregistrez votre travail (Ctrl+S), puis mettez à jour.",
-		"backupFailed": "Impossible de sauvegarder votre dessin. Enregistrez votre travail (Ctrl+S), puis mettez à jour."
+		"backupUnconfirmed": "Sauvegarde non confirmée. Enregistrez avec {shortcut}, puis mettez à jour.",
+		"backupFailed": "Échec de la sauvegarde. Enregistrez avec {shortcut}, puis mettez à jour."
 	}
 }

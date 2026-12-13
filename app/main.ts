@@ -4,6 +4,10 @@
  */
 import { definePixelEditor, type PixelEditorElement, type RecoveryProvider } from "../src/index.js";
 import { standaloneToastLanes, Toast, TOAST_STYLES } from "../src/ui/toast.js";
+import { mod } from "../src/ui/platform.js";
+
+/** Named in the update notice when a backup fails. */
+const saveShortcut = `${mod}S`;
 import { standaloneFileOpen, standaloneRecovery, standaloneWorkspace, type StandaloneSaveFormat } from "../src/ui/standalone-file-open.js";
 import { standaloneRecoveryChooser } from "../src/ui/standalone-recovery-chooser.js";
 import { LEGACY_PROJECT_EXTENSIONS, PROJECT_EXTENSION, PROJECT_FILE_NAME, PROJECT_FILE_TYPE } from "../src/core/project-file.js";
@@ -128,7 +132,7 @@ async function start(): Promise<void> {
   feedback.append(recoveryAlert.element, status);
   standaloneToastLanes.set(el, feedback);
   const showMessage = (text: string) => {
-    recoveryAlert.element.textContent = text;
+    recoveryAlert.render({ message: text });
     recoveryAlert.show(8000);
   };
   let recoveryOk = true;
@@ -402,7 +406,7 @@ async function start(): Promise<void> {
         return new Error(t("recovery.unreadable"));
       });
       if (!result) throw stale();
-      recoveryToast.element.textContent = t("recovery.recoveredNamed", { title: info.title || "Untitled" });
+      recoveryToast.render({ message: t("recovery.recoveredNamed", { title: info.title || "Untitled" }) });
       recoveryToast.show(8000);
     } finally {
       if (!installed && incoming) {
@@ -616,7 +620,7 @@ async function start(): Promise<void> {
           }
           if (!record.needsFileSave && state.target.draft) await clear(state.target, state.seq);
           const source = record.needsFileSave ? state.target.draft : undefined;
-          if (record.needsFileSave && !source) return { ok: false, reason: t("update.backupUnconfirmed") };
+          if (record.needsFileSave && !source) return { ok: false, reason: t("update.backupUnconfirmed", { shortcut: saveShortcut }) };
           const docId = recoveryId();
           state.release = await holdDraft(docId);
           const revision = await writeBackup({ ...record, project: text, seq: state.seq, kind: "backup",
@@ -625,15 +629,15 @@ async function start(): Promise<void> {
           state.backup = revision;
           const stored = await readDraft(revision);
           if (!stored || stored.project !== text || stored.title !== revision.title || stored.needsFileSave !== revision.needsFileSave) {
-            return { ok: false, reason: t("update.backupUnconfirmed") };
+            return { ok: false, reason: t("update.backupUnconfirmed", { shortcut: saveShortcut }) };
           }
         } else if (!(await hasDraft(state.backup))) {
-          return { ok: false, reason: t("update.backupUnconfirmed") };
+          return { ok: false, reason: t("update.backupUnconfirmed", { shortcut: saveShortcut }) };
         }
         if (!current()) return { ok: false, reason: queuedLaunch ? t("recovery.busy") : t("update.changedDuringBackup") };
         return { ok: true };
       } catch {
-        return { ok: false, reason: t("update.backupFailed") };
+        return { ok: false, reason: t("update.backupFailed", { shortcut: saveShortcut }) };
       }
     },
     readyToReload: () => {
@@ -641,7 +645,7 @@ async function start(): Promise<void> {
         return { ok: false, reason: t("recovery.busy") };
       }
       try { setPointer(UPDATE_POINTER, attempt.backup); return { ok: true }; }
-      catch { return { ok: false, reason: t("update.backupUnconfirmed") }; }
+      catch { return { ok: false, reason: t("update.backupUnconfirmed", { shortcut: saveShortcut }) }; }
     },
     unlock: () => {
       if (updating) el.inert = false;

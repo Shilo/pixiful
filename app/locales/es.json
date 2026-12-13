@@ -30,16 +30,16 @@
 		"resumeFailed": "Pixiful no pudo reabrir el dibujo de esta pestaña. Busca el borrador en Recuperar trabajo."
 	},
 	"update": {
-		"ready": "Actualización lista.",
+		"ready": "Actualización lista",
 		"versionReady": "Versión {version} lista",
 		"now": "Actualizar ahora",
-		"later": "Más tarde",
+		"dismiss": "Cerrar aviso de actualización",
 		"backingUp": "Haciendo una copia de tu dibujo…",
 		"updating": "Actualizando…",
 		"notStarted": "La actualización no empezó. Inténtalo de nuevo.",
-		"notReloaded": "Pixiful se actualizó, pero esta pestaña no se recargó. {reason}",
+		"notReloaded": "Se actualizó, pero esta pestaña no se recargó. {reason}",
 		"changedDuringBackup": "El dibujo cambió durante la copia. Inténtalo de nuevo.",
-		"backupUnconfirmed": "No se pudo confirmar la copia de tu dibujo. Guarda tu trabajo (Ctrl+S) y luego actualiza.",
-		"backupFailed": "No se pudo hacer una copia de tu dibujo. Guarda tu trabajo (Ctrl+S) y luego actualiza."
+		"backupUnconfirmed": "Copia no confirmada. Guarda con {shortcut} y luego actualiza.",
+		"backupFailed": "No se pudo hacer la copia. Guarda con {shortcut} y luego actualiza."
 	}
 }

@@ -30,16 +30,16 @@
 		"resumeFailed": "이 탭의 그림을 다시 열지 못했습니다. 복구 목록에서 초안을 찾아보세요."
 	},
 	"update": {
-		"ready": "업데이트 준비 완료.",
+		"ready": "업데이트 준비 완료",
 		"versionReady": "버전 {version} 준비 완료",
 		"now": "지금 업데이트",
-		"later": "나중에",
+		"dismiss": "업데이트 알림 닫기",
 		"backingUp": "그림을 백업하는 중…",
 		"updating": "업데이트 중…",
 		"notStarted": "업데이트가 시작되지 않았어요. 다시 시도하세요.",
-		"notReloaded": "Pixiful이 업데이트됐지만 이 탭이 새로고침되지 않았어요. {reason}",
+		"notReloaded": "업데이트됐지만 이 탭이 새로고침되지 않았어요. {reason}",
 		"changedDuringBackup": "백업하는 동안 그림이 변경됐어요. 다시 시도하세요.",
-		"backupUnconfirmed": "그림의 백업을 확인하지 못했어요. 작업을 저장(Ctrl+S)한 뒤 업데이트하세요.",
-		"backupFailed": "그림을 백업하지 못했어요. 작업을 저장(Ctrl+S)한 뒤 업데이트하세요."
+		"backupUnconfirmed": "백업을 확인하지 못했어요. {shortcut}로 저장한 뒤 업데이트하세요.",
+		"backupFailed": "백업하지 못했어요. {shortcut}로 저장한 뒤 업데이트하세요."
 	}
 }

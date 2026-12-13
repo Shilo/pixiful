@@ -30,16 +30,16 @@
 		"resumeFailed": "O Pixiful não conseguiu reabrir o desenho desta aba. Procure o rascunho na recuperação."
 	},
 	"update": {
-		"ready": "Atualização pronta.",
+		"ready": "Atualização pronta",
 		"versionReady": "Versão {version} pronta",
 		"now": "Atualizar agora",
-		"later": "Depois",
+		"dismiss": "Fechar aviso de atualização",
 		"backingUp": "Fazendo backup do seu desenho…",
 		"updating": "Atualizando…",
 		"notStarted": "A atualização não começou. Tente novamente.",
-		"notReloaded": "O Pixiful foi atualizado, mas esta aba não recarregou. {reason}",
+		"notReloaded": "Atualizado, mas esta aba não recarregou. {reason}",
 		"changedDuringBackup": "O desenho mudou durante o backup. Tente novamente.",
-		"backupUnconfirmed": "Não foi possível confirmar o backup do seu desenho. Salve seu trabalho (Ctrl+S) e depois atualize.",
-		"backupFailed": "Não foi possível fazer backup do seu desenho. Salve seu trabalho (Ctrl+S) e depois atualize."
+		"backupUnconfirmed": "Backup não confirmado. Salve com {shortcut} e depois atualize.",
+		"backupFailed": "Falha no backup. Salve com {shortcut} e depois atualize."
 	}
 }

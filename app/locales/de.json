@@ -30,16 +30,16 @@
 		"resumeFailed": "Pixiful konnte die Zeichnung dieses Tabs nicht erneut öffnen. Suche nach deinem Entwurf in der Wiederherstellung."
 	},
 	"update": {
-		"ready": "Update bereit.",
+		"ready": "Update bereit",
 		"versionReady": "Version {version} bereit",
 		"now": "Jetzt aktualisieren",
-		"later": "Später",
+		"dismiss": "Update-Hinweis schließen",
 		"backingUp": "Deine Zeichnung wird gesichert…",
 		"updating": "Wird aktualisiert…",
 		"notStarted": "Das Update wurde nicht gestartet. Versuch es noch einmal.",
-		"notReloaded": "Pixiful wurde aktualisiert, aber dieser Tab wurde nicht neu geladen. {reason}",
+		"notReloaded": "Aktualisiert, aber dieser Tab wurde nicht neu geladen. {reason}",
 		"changedDuringBackup": "Die Zeichnung hat sich während der Sicherung geändert. Versuch es noch einmal.",
-		"backupUnconfirmed": "Die Sicherung deiner Zeichnung konnte nicht bestätigt werden. Speichere deine Arbeit (Strg+S) und aktualisiere dann.",
-		"backupFailed": "Deine Zeichnung konnte nicht gesichert werden. Speichere deine Arbeit (Strg+S) und aktualisiere dann."
+		"backupUnconfirmed": "Sicherung nicht bestätigt. Speichere mit {shortcut} und aktualisiere dann.",
+		"backupFailed": "Sicherung fehlgeschlagen. Speichere mit {shortcut} und aktualisiere dann."
 	}
 }

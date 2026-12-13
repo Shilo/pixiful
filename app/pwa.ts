@@ -156,16 +156,19 @@ export async function startOfflineApp(hooks: UpdateHooks): Promise<void> {
   const serviceWorker = navigator.serviceWorker;
   const notice = document.querySelector<HTMLDivElement>("#update-notice");
   const toast = notice && new Toast(notice);
-  const title = notice?.querySelector<HTMLElement>("[data-title]");
-  const detail = notice?.querySelector<HTMLElement>("[data-detail]");
-  const updateButton = notice?.querySelector<HTMLButtonElement>("[data-action=update]");
+  // Two lines: the title, then what is happening (empty until there is something to say).
+  const title = notice && Object.assign(document.createElement("strong"), { textContent: t("update.ready") });
+  const detail = notice && document.createElement("span");
+  title?.setAttribute("data-title", "");
+  detail?.setAttribute("data-detail", "");
+  let updateButton: HTMLButtonElement | undefined;
   const launchedAt = performance.now();
   /** The worker this page started under (see newerBuildTookOver). */
   const launchController = serviceWorker.controller;
   /** A newer build took over the worker after this page started: this page runs an older one. */
   let stale = false;
   let registration: ServiceWorkerRegistration | undefined;
-  /** What Later dismissed: a waiting worker, or the controller this page is stale against. */
+  /** What Close dismissed: a waiting worker, or the controller this page is stale against. */
   let dismissed: ServiceWorker | null = null;
   let updating = false;
   let reloading = false;
@@ -173,8 +176,11 @@ export async function startOfflineApp(hooks: UpdateHooks): Promise<void> {
   /** The version the notice names, once the waiting build has said it. */
   let readyVersion = "";
 
-  const say = (text: string) => {
-    if (detail) detail.textContent = text;
+  /** The second line: progress, or (`error`) why the update stopped. */
+  const say = (text: string, error = false) => {
+    if (!detail) return;
+    detail.textContent = text;
+    detail.toggleAttribute("data-error", error);
   };
   const waiting = () => waitingUpdate(registration);
   /** The worker serving the update this page has not loaded yet. */
@@ -218,7 +224,7 @@ export async function startOfflineApp(hooks: UpdateHooks): Promise<void> {
     if (updateButton) updateButton.disabled = false;
     const worker = pending();
     if (worker) show(worker);
-    say(text);
+    say(text, true);
   };
 
   /** Backs up, activates a waiting build, backs up again, and reloads only if both backups were confirmed. */
@@ -252,22 +258,30 @@ export async function startOfflineApp(hooks: UpdateHooks): Promise<void> {
     location.reload();
   };
 
+  // The shared toast layout: the message, Update now (the primary action) on the left, Close at the top right.
+  const parts = toast?.render({
+    message: [title!, detail!],
+    actions: [{ label: t("update.now"), name: "update", primary: true, run: () => void apply(false) }],
+    // Close dismisses this update until a newer one arrives.
+    close: { label: t("update.dismiss"), run: () => {
+      if (updating || reloading) return;
+      dismissed = pending();
+      refresh();
+    } },
+  });
+  // Announced as it changes; focusable so a short window can scroll a long detail.
+  parts?.message.setAttribute("role", "status");
+  parts?.message.setAttribute("tabindex", "0");
+  updateButton = parts?.actions[0] as HTMLButtonElement | undefined;
+
   // The notice's own words, in the app's language now and after a change of it.
-  const laterButton = notice?.querySelector<HTMLButtonElement>("[data-action=later]");
   const relabel = () => {
     if (updateButton) updateButton.textContent = t("update.now");
-    if (laterButton) laterButton.textContent = t("update.later");
+    parts?.close?.setAttribute("aria-label", t("update.dismiss"));
     if (title) title.textContent = readyVersion ? t("update.versionReady", { version: readyVersion }) : t("update.ready");
   };
   relabel();
   i18n.subscribe(relabel);
-
-  updateButton?.addEventListener("click", () => void apply(false));
-  notice?.querySelector("[data-action=later]")?.addEventListener("click", () => {
-    if (updating || reloading) return;
-    dismissed = pending();
-    refresh();
-  });
 
   /** Tells the worker which build this window runs, so that build's files stay while it is open. */
   const report = (worker: ServiceWorker | null | undefined) => {

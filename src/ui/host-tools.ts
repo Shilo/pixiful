@@ -54,7 +54,7 @@ export function setHostChrome(ws: Workspace, chrome: HostChrome | null, matchesT
   }
   const text = chrome?.status?.text ?? "";
   setData(ws.els.hostStatus, "tone", chrome?.status?.tone ?? "info");
-  setText(ws.els.hostStatus, text);
+  if (ws.els.hostStatus.textContent !== text) ws.hostToast.render({ message: text });
   setText(ws.els.hostStatusLive, text);
   if (text) ws.hostToast.show();
   else ws.hostToast.hide();

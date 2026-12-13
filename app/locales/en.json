@@ -30,16 +30,16 @@
 		"resumeFailed": "Pixiful couldn’t reopen this tab’s drawing. Check Recover work for your draft."
 	},
 	"update": {
-		"ready": "Update ready.",
+		"ready": "Update ready",
 		"versionReady": "Version {version} ready",
 		"now": "Update now",
-		"later": "Later",
+		"dismiss": "Dismiss update notice",
 		"backingUp": "Backing up your drawing…",
 		"updating": "Updating…",
 		"notStarted": "The update did not start. Try again.",
-		"notReloaded": "Pixiful updated, but this tab did not reload. {reason}",
+		"notReloaded": "Updated, but this tab didn’t reload. {reason}",
 		"changedDuringBackup": "The drawing changed during the backup. Try again.",
-		"backupUnconfirmed": "Couldn’t confirm a backup of your drawing. Save your work (Ctrl+S), then update.",
-		"backupFailed": "Couldn’t back up your drawing. Save your work (Ctrl+S), then update."
+		"backupUnconfirmed": "Backup not confirmed. Save with {shortcut}, then update.",
+		"backupFailed": "Backup failed. Save with {shortcut}, then update."
 	}
 }
