@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 32 664 192" width="664" height="192" role="img" aria-label="Pixiful">
   <title>Pixiful</title>
   <g fill="#ffffff" fill-rule="evenodd" transform="translate(12 0)">
-    <path fill="#48aeff" d="M0 48H32V80H0Z"/>
-    <path d="M44 48H72A50 50 0 0 1 122 98V123H111V134H100V145H89V156H36V207H0V92H44ZM54 82V122H94V82Z"/>
+    <path fill="#ffb264" d="M0 48H32V80H0Z"/>
+    <path fill="#529bff" d="M44 48H72A50 50 0 0 1 122 98V123H111V134H100V145H89V156H36V207H0V92H44ZM54 82V122H94V82Z"/>
     <path d="M139 46H175V82H139ZM139 98H175V207H139Z"/>
     <path d="M188 98H227L248 129L269 98H307L269 151L309 207H269L247 174L225 207H186L226 151Z"/>
     <path d="M320 46H356V82H320ZM320 98H356V207H320Z"/>

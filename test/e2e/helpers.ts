@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import type { Renderer } from "../../src/index.js";
 
 export const APP = "pixiful/";
@@ -137,4 +137,24 @@ export async function afterPromotion(page: Page): Promise<void> {
 /** The render backend an editor draws with (`data-renderer` on its stage). */
 export async function rendererOf(page: Page, host = "pixiful-editor"): Promise<string | undefined> {
   return page.evaluate((hostSel) => (document.querySelector(hostSel)?.shadowRoot?.querySelector(".stage") as HTMLElement | null)?.dataset.renderer, host);
+}
+
+/**
+ * The alternate color (computed) of a CSS transparency checker drawn from the pixel-exact SVG tile, or null when
+ * it is drawn another way (a conic-gradient's GPU-rasterized edges jog inside a cell).
+ */
+export async function checkerTileColor(target: Locator, pseudo?: string): Promise<string | null> {
+  return target.evaluate((node, pseudo) => {
+    const image = getComputedStyle(node, pseudo).backgroundImage;
+    const svg = /url\("data:image\/svg\+xml,([^"]+)"\)$/.exec(image)?.[1];
+    const fill = svg && /fill="([^"]+)"/.exec(decodeURIComponent(svg))?.[1];
+    if (!fill) return null;
+    // As a computed color, so a theme token written as hex compares with rgb().
+    const probe = document.createElement("i");
+    probe.style.color = fill;
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }, pseudo ?? null);
 }

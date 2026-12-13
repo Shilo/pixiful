@@ -10,6 +10,17 @@ export function artworkCheckerSize(width: number, height: number, cell = checker
   return `${100 * tile / width}% ${100 * tile / height}%`;
 }
 
+/**
+ * The CSS checker tile (two cells by two, `alternate` on the diagonal from the top right) as an SVG
+ * image. Previews draw the checker with it, not a conic-gradient: GPU rasterization evaluates a conic
+ * gradient's hard stops along its rays imprecisely, so cell edges jog by a device pixel inside a cell.
+ */
+export function checkerImage(alternate: string): string {
+  const fill = alternate.replace(/[<>&"]/g, "");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2" preserveAspectRatio="none" shape-rendering="crispEdges"><path fill="${fill}" d="M1 0h1v1H1zM0 1h1v1H0z"/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}
+
 /** Draw only the visible part of an artwork-aligned checker on the viewport. */
 export function paintChecker(
   ctx: CanvasRenderingContext2D, visible: Rect, originX: number, originY: number,

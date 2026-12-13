@@ -4,7 +4,7 @@
  * the artwork, its export, history, or a host's save.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { openApp, click, docToClient, pixelAt, screenAt, shadow } from "./helpers.js";
+import { openApp, checkerTileColor, click, docToClient, pixelAt, screenAt, shadow } from "./helpers.js";
 
 const DARK_A = [0x53, 0x53, 0x5a, 255];
 const DARK_B = [0x49, 0x49, 0x4f, 255];
@@ -192,7 +192,7 @@ test.describe("transparency backdrop and pixel grid", () => {
       await background(page, mode);
       for (const thumb of thumbs) {
         await expect(thumb).toHaveCSS("background-color", a);
-        await expect(thumb).toHaveCSS("background-image", new RegExp(b.replace(/[()]/g, "\\$&")));
+        await expect.poll(() => checkerTileColor(thumb)).toBe(b);
         await expect(thumb).toHaveCSS("background-size", "50% 100%");
         const { width, height } = (await thumb.boundingBox())!;
         expect(width).toBeCloseTo(height * 2);
@@ -223,7 +223,7 @@ test.describe("transparency backdrop and pixel grid", () => {
         await expect(preview).toHaveAttribute("width", String(width));
         await expect(preview).toHaveAttribute("height", "4");
         await expect(preview).toHaveCSS("background-color", base);
-        await expect(preview).toHaveCSS("background-image", new RegExp(alternate.replace(/[()]/g, "\\$&")));
+        await expect.poll(() => checkerTileColor(preview)).toBe(alternate);
         // A 6×4 frame uses 2-pixel cells, including when laid out on the wider sheet.
         await expect.poll(async () => Number.parseFloat(await preview.evaluate((c) => getComputedStyle(c).backgroundSize))).toBeCloseTo(400 / width, 3);
         expect(await preview.evaluate((c) => (c as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, 1, 1).data[3])).toBe(0);
@@ -244,14 +244,14 @@ test.describe("transparency backdrop and pixel grid", () => {
     await settle(page);
     expect(await sampleDoc(page, 4, 4)).toEqual([18, 52, 86, 255]);
     const swatch = editor.locator(".quick .swatch").first();
-    expect(await swatch.evaluate((node) => getComputedStyle(node, "::before").backgroundImage)).toContain("rgb(101, 67, 33)");
+    expect(await checkerTileColor(swatch, "::before")).toBe("rgb(101, 67, 33)");
     await editor.locator(".well").click();
     for (const surface of [".well .a", ".colors .target", ".colors .swatch.checks", ".preview-chip", ".alpha"]) {
       const checker = editor.locator(surface).first();
       await expect(checker).toHaveCSS("background-color", "rgb(18, 52, 86)");
       const image = await checker.evaluate((node) => getComputedStyle(node).backgroundImage);
       expect(image).toContain("linear-gradient(");
-      expect(image).toContain("conic-gradient(rgb(101, 67, 33)");
+      expect(await checkerTileColor(checker)).toBe("rgb(101, 67, 33)");
     }
   });
 });
