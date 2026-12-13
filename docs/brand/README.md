@@ -35,6 +35,6 @@ For single-color reproduction, fill both parts with the same contrasting ink. Ke
 - Standard [192 px](https://pixiful.app/icons/icon-192.png) and [512 px](https://pixiful.app/icons/icon-512.png) icons use a rounded ink tile. Center the full mark viewBox at 75% of the tile width.
 - The [maskable icon](https://pixiful.app/icons/maskable-512.png) uses a 336 px mark on a 512 px opaque tile. The entire drawing fits inside the [central safe circle](https://www.w3.org/TR/appmanifest/#icon-masks). The [monochrome icon](https://pixiful.app/icons/monochrome-512.png) uses the same placement with a transparent background for system tinting.
 - The [Apple touch icon](https://pixiful.app/icons/apple-touch-icon.png) centers a 144 px mark on a solid 180 px square. The operating system supplies the corner mask.
-- The [link preview](https://pixiful.app/og.png) is 1200 × 630 px. It stays outside the offline cache.
+- The [link preview](https://pixiful.app/og.png) is 1280 × 640 px. Upload this same file to the GitHub repository social preview. It stays outside the offline cache.
 
 When revising the artwork, check both themes and the true 16 px size. Update the [page links](https://github.com/Shilo/pixiful/blob/main/app/index.html) and [manifest](https://pixiful.app/manifest.webmanifest) together. Run the [offline installation test](https://github.com/Shilo/pixiful/blob/main/test/e2e/pwa.spec.ts) against the production build.
