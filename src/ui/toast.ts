@@ -33,7 +33,7 @@ export interface ToastAction {
 export interface ToastContent {
   /** Plain words, or nodes for richer text (a title line, a menu path). */
   message: ToastText | ReadonlyArray<string | Node>;
-  /** Buttons after the message, on the left; they move under it as a unit when the row runs out. */
+  /** Buttons on a row of their own under the message, on the left. */
   actions?: readonly ToastAction[];
   /** An icon-only Close at the top right; its label is the accessible name. */
   close?: { label: ToastText; run: () => void };
@@ -138,8 +138,8 @@ export class Toast {
 }
 
 /*
- * Every toast: the message and its actions on the left (.toast-body), Close at the top right. When the
- * row runs out, the actions move under the message as a unit and Close stays at the top. 28px buttons,
+ * Every toast: the message, then its actions on a row of their own below it, both on the left
+ * (.toast-body); Close at the top right, level with the first line of the message. 28px buttons,
  * 3px padding and the hairline (a device pixel each side) make the 36px row; the radius is half of it,
  * a capsule on one row and concentric with the buttons on two. The colors are the editor’s tokens; a lane
  * outside the editor (app/index.html) defines the ones toasts use.
@@ -166,8 +166,8 @@ export const TOAST_STYLES = /* css */ `
 .toast[hidden] { display: none; }
 .toast:has(> .toast-close) { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
 .toast:has(> .toast-close, .toast-actions) { padding-inline-end: 3px; }
-.toast-body { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-width: 0; }
-.toast-message { flex: 0 1 auto; min-width: 0; padding-block: 5px; }
+.toast-body { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.toast-message { max-width: 100%; padding-block: 5px; }
 .toast-message strong { display: block; font-weight: 600; color: var(--pixiful-label); }
 .toast-message strong ~ * { color: var(--pixiful-label-2); }
 .toast-message strong + :empty { display: none; }

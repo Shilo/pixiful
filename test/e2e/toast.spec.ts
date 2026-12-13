@@ -66,8 +66,10 @@ test("toasts stack under the top bars with matching typography and gaps", async 
     return [Math.round(upper.y - dock.y - dock.height), Math.round(lower.y - upper.y - upper.height)];
   };
   await expect.poll(gaps).toEqual([8, 8]);
+  // A text-only toast is one 36px row; an actionable one adds its row of buttons (28px) under the text.
   expect((await notice(page).boundingBox())!.height).toBe(36);
-  expect((await update(page).boundingBox())!.height).toBe(36);
+  // 3 + 28 + 2 + 28 + 3, plus the hairline (a device pixel each side, half a pixel in WebKit).
+  expect([65, 66]).toContain(Math.round((await update(page).boundingBox())!.height));
   // Capsules: half the one-row height, so a wrapped toast stays concentric with its 28px buttons.
   await expect(notice(page)).toHaveCSS("border-radius", "18px");
   await expect(update(page)).toHaveCSS("border-radius", "18px");
@@ -87,7 +89,11 @@ test("toasts stack under the top bars with matching typography and gaps", async 
   const hiddenOptions = await view(page);
   await message(page, "Could not save. Try again.", true);
   await expect(notice(page)).toBeVisible();
-  await expect.poll(async () => [Math.round((await update(page).boundingBox())!.y), Math.round((await notice(page).boundingBox())!.y)]).toEqual([8, 52]);
+  await expect.poll(async () => {
+    const upper = (await update(page).boundingBox())!;
+    const lower = (await notice(page).boundingBox())!;
+    return [Math.round(upper.y), Math.round(lower.y - upper.y - upper.height)];
+  }).toEqual([8, 8]);
   expect(await typography(page, "pixiful-editor .notice")).toEqual(savedText);
   expect(await view(page)).toEqual(hiddenOptions);
 
@@ -160,7 +166,7 @@ test("prioritizes the update action in a short viewport and restores the other t
   expect(await view(page)).toEqual(roomy);
 });
 
-test("puts actions on the left and Close at the top right at every width", async ({ page }) => {
+test("puts actions on their own row under the text and Close at the top right at every width", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 700 });
   await openApp(page);
   await page.evaluate(async () => {
@@ -184,20 +190,16 @@ test("puts actions on the left and Close at the top right at every width", async
       textLeft: Math.round(text!.left), actionLeft: Math.round(action!.left), closeInset: [Math.round(close!.top - edge.top), Math.round(edge.right - close!.right)] };
   });
   await expect(toast.getByRole("button", { name: "View recovery copies" })).toBeVisible();
-  // One row: message, action and Close share a center line in a 36px capsule.
-  await expect.poll(async () => (await rows()).height).toBe(36);
-  const wide = await rows();
-  expect(new Set([wide.text, wide.action, wide.close]).size).toBe(1);
-  expect(wide.actionLeft).toBeGreaterThan(wide.textLeft);
-  expect(wide.closeInset).toEqual([4, 4]);
-
-  // A phone-width lane moves the actions under the message, still on the left; Close stays at the top right.
-  await page.setViewportSize({ width: 375, height: 600 });
-  await expect.poll(async () => { const r = await rows(); return r.text < r.action; }).toBe(true);
-  const narrow = await rows();
-  expect(narrow.close).toBe(narrow.text);
-  expect(narrow.actionLeft).toBe(narrow.textLeft);
-  expect(narrow.closeInset).toEqual([4, 4]);
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 600 });
+    await expect.poll(async () => [65, 66].includes((await rows()).height)).toBe(true);
+    const layout = await rows();
+    // The text, then the action below it on the left; Close level with the text at the top right.
+    expect(layout.action).toBeGreaterThan(layout.text);
+    expect(layout.close).toBe(layout.text);
+    expect(layout.actionLeft).toBe(layout.textLeft);
+    expect(layout.closeInset).toEqual([4, 4]);
+  }
 });
 
 test("update clears the docks in a short landscape window", async ({ page }) => {
@@ -227,7 +229,7 @@ test("returns keyboard focus to Main when a focused recovery toast is deferred",
 test.describe("coarse pointer toast sizing", () => {
   test.use({ hasTouch: true });
 
-  test("keeps text-only and actionable messages at the same minimum height", async ({ page, browserName }) => {
+  test("raises toast rows and buttons to touch size", async ({ page, browserName }) => {
     test.skip(browserName !== "chromium", "Chromium coarse-pointer emulation");
     await page.setViewportSize({ width: 750, height: 640 });
     await openApp(page);
@@ -235,11 +237,13 @@ test.describe("coarse pointer toast sizing", () => {
     await message(page, "Saved");
     await showUpdate(page);
     await expect(notice(page)).toBeVisible();
+    // One 52px row, plus a 44px row of buttons under the text when there are actions.
     expect((await notice(page).boundingBox())!.height).toBe(52);
-    expect((await update(page).boundingBox())!.height).toBe(52);
+    expect((await update(page).boundingBox())!.height).toBe(98);
     expect((await update(page).getByRole("button", { name: "Dismiss update notice" }).boundingBox())!.height).toBe(44);
 
-    await page.setViewportSize({ width: 320, height: 200 });
+    // A phone held upright; a 200px-tall touch window has no slot for two touch rows.
+    await page.setViewportSize({ width: 320, height: 480 });
     await expect.poll(() => clearsDocks(update(page))).toBe(true);
     await update(page).getByRole("button", { name: "Dismiss update notice" }).click();
     await message(page, "Could not save. Try again.", true);
