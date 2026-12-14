@@ -42,6 +42,7 @@ jobs:
         run: npm version "$PIXIFUL_RELEASE_VERSION" --no-git-tag-version --allow-same-version
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run check:locales
       - run: npm test
       - run: npm run build
       - run: npm run size
