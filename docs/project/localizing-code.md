@@ -71,7 +71,7 @@ History labels (`{ label: "Move" }`, shown as "Undo Move") stay English in the d
 ## Checks
 
 1. `npm run typecheck`: a key that is in neither `en.json` nor `ai/en.json` fails here.
-2. `npm run check:locales`: every language has every message with the same placeholders, in all three catalogs, and the app's code names no key that does not exist (the editor's keys are typed, so step 1 covers them).
+2. `npm run check:locales`: every language has every message with the same placeholders and none is outdated (`whisper-i18n.lock` in each catalog folder remembers the English each was translated from), in all three catalogs (listed under `"whisper-i18n"` in `package.json`), and the app's code names no key that does not exist (the editor's keys are typed, so step 1 covers them).
 3. `npm test`: `test/unit/i18n.test.ts` covers the catalogs, the instance and live text.
 4. `npm run build:app`, then `npx playwright test test/e2e/locales.spec.ts`: detection, the language menu, an embedded editor, and a tour of the interface in every language that fails on any text left in English.
 5. Search your change for leftovers: quoted or template strings that end up in the DOM, in `aria-*`, `title`, `placeholder`, `alt`, `data-tip`, `notify(`, `announce(`, dialog titles, option labels or `textContent`.
