@@ -1,31 +1,33 @@
 # Pixiful brand assets
 
-Use these files when linking to, featuring or writing about [Pixiful](https://pixiful.app/), a pixel art editor for the browser.
+Use these files to link to Pixiful, feature it in a project, or write about it.
 
 ## Logos
 
+All logos have transparent backgrounds. The previews follow your theme. Choose the `-light` file for a light background and the plain filename for a dark one.
+
 | Preview | Best for | Download |
 | --- | --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="../app/public/brand/horizontal.svg"><img src="../app/public/brand/horizontal-light.svg" width="192" alt="Pixiful horizontal"></picture> | Horizontal logo for article headers, navigation and credits | Dark background [SVG](https://pixiful.app/brand/horizontal.svg) · [PNG](https://pixiful.app/brand/horizontal.png)<br>Light background [SVG](https://pixiful.app/brand/horizontal-light.svg) · [PNG](https://pixiful.app/brand/horizontal-light.png) |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="../app/public/brand/stacked.svg"><img src="../app/public/brand/stacked-light.svg" width="128" alt="Pixiful stacked"></picture> | Stacked logo for project pages, posters and title slides | Dark background [SVG](https://pixiful.app/brand/stacked.svg) · [PNG](https://pixiful.app/brand/stacked.png)<br>Light background [SVG](https://pixiful.app/brand/stacked-light.svg) · [PNG](https://pixiful.app/brand/stacked-light.png) |
-
-Both layouts have transparent backgrounds. Choose the version for the surface behind the logo.
+| <picture><source media="(prefers-color-scheme: dark)" srcset="../app/public/brand/horizontal.svg"><img src="../app/public/brand/horizontal-light.svg" width="192" alt="Pixiful horizontal"></picture> | Article headers, navigation and credits | Dark background [SVG](https://pixiful.app/brand/horizontal.svg) · [PNG](https://pixiful.app/brand/horizontal.png)<br>Light background [SVG](https://pixiful.app/brand/horizontal-light.svg) · [PNG](https://pixiful.app/brand/horizontal-light.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="../app/public/brand/stacked.svg"><img src="../app/public/brand/stacked-light.svg" width="128" alt="Pixiful stacked"></picture> | Project pages, posters and title slides | Dark background [SVG](https://pixiful.app/brand/stacked.svg) · [PNG](https://pixiful.app/brand/stacked.png)<br>Light background [SVG](https://pixiful.app/brand/stacked-light.svg) · [PNG](https://pixiful.app/brand/stacked-light.png) |
 
 ## Icons
 
+The app icon has its own ink background. The mark is transparent.
+
 | Preview | Best for | Download |
 | --- | --- | --- |
-| <img src="../app/public/brand/icon.svg" width="80" alt="Pixiful on an ink tile"> | Avatars and app tiles | [SVG](https://pixiful.app/brand/icon.svg) · [192 px](https://pixiful.app/icons/icon-192.png) · [512 px](https://pixiful.app/icons/icon-512.png) |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="../app/public/brand/mark.svg"><img src="../app/public/brand/mark-light.svg" width="52" alt="Pixiful mark"></picture> | Transparent mark beside the product name | Dark background [SVG](https://pixiful.app/brand/mark.svg)<br>Light background [SVG](https://pixiful.app/brand/mark-light.svg) |
-| <img src="../app/public/favicon.svg" width="32" alt="Pixiful favicon"> | Browser tabs and small links | [Adaptive SVG](https://pixiful.app/favicon.svg) · [16 px](https://pixiful.app/brand/favicon-16.png) · [32 px](https://pixiful.app/brand/favicon-32.png) · [48 px](https://pixiful.app/brand/favicon-48.png) · [ICO](https://pixiful.app/favicon.ico) |
-| <img src="../app/public/icons/maskable-512.png" width="64" alt="Pixiful with room for a device mask"> | Home screens that crop icons | [Maskable 512 px](https://pixiful.app/icons/maskable-512.png) · [Apple touch 180 px](https://pixiful.app/icons/apple-touch-icon.png) |
+| <img src="../app/public/brand/icon.svg" width="80" alt="Pixiful on an ink tile"> | Avatars and app tiles | [SVG](https://pixiful.app/brand/icon.svg) · [PNG 192 px](https://pixiful.app/icons/icon-192.png) · [512 px](https://pixiful.app/icons/icon-512.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="../app/public/brand/mark.svg"><img src="../app/public/brand/mark-light.svg" width="52" alt="Pixiful mark"></picture> | Places beside the product name | Dark background [SVG](https://pixiful.app/brand/mark.svg)<br>Light background [SVG](https://pixiful.app/brand/mark-light.svg) |
+| <img src="../app/public/favicon.svg" width="32" alt="Pixiful favicon"> | Browser tabs and small links | [Adaptive SVG](https://pixiful.app/favicon.svg) · [PNG 16 px](https://pixiful.app/brand/favicon-16.png) · [32 px](https://pixiful.app/brand/favicon-32.png) · [48 px](https://pixiful.app/brand/favicon-48.png) · [ICO](https://pixiful.app/favicon.ico) |
+| <img src="../app/public/icons/maskable-512.png" width="64" alt="Pixiful with room for a device mask"> | Home screens that crop icons | [Maskable, 512 px](https://pixiful.app/icons/maskable-512.png) · [Apple touch icon, 180 px](https://pixiful.app/icons/apple-touch-icon.png) |
 | <img src="../app/public/icons/monochrome-512.png" width="48" alt="Single-color Pixiful silhouette"> | Systems that tint the icon | [Monochrome 512 px](https://pixiful.app/icons/monochrome-512.png) |
 
 ## Social preview
 
-![Pixiful. Full of pixels, not tools.](../app/public/og.png)
+The website and the GitHub repository share this 1280 × 640 image. [Download PNG](https://pixiful.app/og.png).
 
-[Download the 1280 × 640 PNG](https://pixiful.app/og.png)
+<img src="../app/public/og.png" alt="Pixiful. Full of pixels, not tools." width="640">
 
 ## Colors
 
@@ -40,34 +42,35 @@ Both layouts have transparent backgrounds. Choose the version for the surface be
 
 ## Link to Pixiful
 
-Use this logo when your page follows the reader’s color scheme.
+Save both horizontal SVGs in your site's `/brand/` folder. This link follows the reader's color preference. If your header stays dark in both themes, use `horizontal.svg` throughout.
 
 ```html
 <a href="https://pixiful.app/">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://pixiful.app/brand/horizontal.svg">
-    <img src="https://pixiful.app/brand/horizontal-light.svg" width="166" height="48" alt="Pixiful">
+    <source media="(prefers-color-scheme: dark)" srcset="/brand/horizontal.svg">
+    <img src="/brand/horizontal-light.svg" alt="Pixiful" width="166" height="48">
   </picture>
 </a>
 ```
 
-For a compact link, the icon carries its own background.
+For a square link, save `icon.svg` in the same folder.
 
 ```html
 <a href="https://pixiful.app/">
-  <img src="https://pixiful.app/brand/icon.svg" width="48" height="48" alt="Pixiful">
+  <img src="/brand/icon.svg" alt="Pixiful" width="48" height="48">
 </a>
 ```
 
 ## Usage guidelines
 
 - Write **Pixiful** with a capital P. Use `pixiful` for the npm package.
-- Leave at least one apricot square’s width of clear space on every side. Keep the horizontal logo at least 96 px wide and the mark at least 16 px wide.
-- Scale proportionally. Keep the original colors, square corners and gap above the stem. Avoid stretching, recoloring, outlines and shadows.
-- Choose a quiet background with enough contrast to read every letter. Use the ink tile over busy artwork.
-- Use the artwork to identify Pixiful. Don’t imply sponsorship or endorsement. Embedded editors keep their host’s identity.
+- Leave at least the width of the apricot square clear around the logo.
+- Keep the proportions and colors intact. Don't stretch, rotate, recolor or add effects to the artwork.
+- Use a plain background with enough contrast. Use the icon if the name would be too small.
+- Keep the horizontal logo at least 96 px wide and the mark at least 16 px wide.
+- Don't use the artwork as your own mark or suggest that Pixiful endorses or sponsors your project.
 
-The artwork is available under the [MIT license](../LICENSE). For questions, [open an issue](https://github.com/Shilo/pixiful/issues/new).
+Pixiful uses the [MIT license](../LICENSE). For questions about the artwork, [open an issue](https://github.com/Shilo/pixiful/issues/new).
 
 ---
 
