@@ -88,7 +88,8 @@ Guides: [Performance charts](docs/performance/benchmarks.md) · [Embedding guide
 
 ## Used by
 
-- [PixelDoll](https://github.com/Shilo/PixelDoll): dresses up 2D game characters with swappable, frame-aligned equipment layers. It embeds Pixiful as its sprite editor through the host controller.
+- [PixelDoll](https://github.com/Shilo/PixelDoll) - Dress up your 2D game characters with pixel-perfect paper dolling. Generate swappable, frame-aligned equipment layers with PixelLab AI and export them to any game engine.<br>
+  Embeds Pixiful as its sprite editor through the host controller.
 
 Using Pixiful in your app? See [used by](docs/project/used-by.md) to add it.
 
