@@ -393,9 +393,9 @@
 		},
 		"notice": {
 			"generating": "{provider} ile oluşturuluyor.",
-			"generatingSends": "{provider} ile oluşturuluyor. Açıklamanız, eklediğiniz resimler ve değiştirilen pikseller doğrudan {provider} sağlayıcısına gider.",
+			"generatingSends": "{provider} ile oluşturuluyor. Açıklamanız, eklediğiniz resimler ve çiziminizin istek için gereken kısmı doğrudan {provider} sağlayıcısına gider.",
 			"enhancing": "Açıklama {provider} ile geliştiriliyor.",
-			"enhancingSends": "Açıklama {provider} ile geliştiriliyor. Açıklamanız, eklediğiniz resimler ve değiştirilen pikseller doğrudan {provider} sağlayıcısına gider.",
+			"enhancingSends": "Açıklama {provider} ile geliştiriliyor. Açıklamanız, eklediğiniz resimler ve çiziminizin istek için gereken kısmı doğrudan {provider} sağlayıcısına gider.",
 			"withNote": "{message} {note}",
 			"terms": "Koşullar"
 		}
@@ -904,7 +904,7 @@
 			"page": "Anahtar, siz bu sayfayı kapatana kadar saklanır. Son açıklamalarınız da saklanır."
 		},
 		"notSaved": "Bu cihaza kaydedilemedi; bu sekme için saklanıyor.",
-		"notice": "Açıklamanız, eklediğiniz resimler ve değiştirilen pikseller bu tarayıcıdan doğrudan <b>{origin}</b> adresine gider. {provider}, <a>kendi koşulları</a> uyarınca sizin hesabınızdan ücret alır. Pixiful’un {provider} ile bir bağlantısı yoktur.",
+		"notice": "Açıklamanız, eklediğiniz resimler ve çiziminizin istek için gereken kısmı (yakındaki pikselleri ve diğer kareleri içerebilir) bu tarayıcıdan doğrudan <b>{origin}</b> adresine gider. {provider}, <a>kendi koşulları</a> uyarınca sizin hesabınızdan ücret alır. Pixiful’un {provider} ile bir bağlantısı yoktur.",
 		"links": {
 			"getKey": "Anahtar al",
 			"terms": "Koşullar",

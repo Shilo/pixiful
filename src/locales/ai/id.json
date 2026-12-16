@@ -371,9 +371,9 @@
 		},
 		"notice": {
 			"generating": "Membuat dengan {provider}.",
-			"generatingSends": "Membuat dengan {provider}. Deskripsi Anda, gambar yang Anda lampirkan, dan piksel yang diubah dikirim langsung ke {provider}.",
+			"generatingSends": "Membuat dengan {provider}. Deskripsi Anda, gambar yang Anda lampirkan, dan bagian gambar Anda yang diperlukan permintaan dikirim langsung ke {provider}.",
 			"enhancing": "Menyempurnakan deskripsi dengan {provider}.",
-			"enhancingSends": "Menyempurnakan deskripsi dengan {provider}. Deskripsi Anda, gambar yang Anda lampirkan, dan piksel yang diubah dikirim langsung ke {provider}.",
+			"enhancingSends": "Menyempurnakan deskripsi dengan {provider}. Deskripsi Anda, gambar yang Anda lampirkan, dan bagian gambar Anda yang diperlukan permintaan dikirim langsung ke {provider}.",
 			"withNote": "{message} {note}",
 			"terms": "Ketentuan"
 		}
@@ -872,7 +872,7 @@
 			"page": "Kunci disimpan sampai Anda menutup halaman ini. Deskripsi terbaru Anda juga disimpan."
 		},
 		"notSaved": "Tidak dapat menyimpan di perangkat ini; disimpan untuk tab ini.",
-		"notice": "Deskripsi Anda, gambar yang Anda lampirkan, dan piksel yang diubah dikirim langsung dari browser ini ke <b>{origin}</b>. {provider} menagih akun Anda sendiri sesuai <a>ketentuannya</a>. Pixiful tidak berafiliasi dengan {provider}.",
+		"notice": "Deskripsi Anda, gambar yang Anda lampirkan, dan bagian gambar Anda yang diperlukan permintaan, yang dapat mencakup piksel di sekitarnya dan frame lain, dikirim langsung dari browser ini ke <b>{origin}</b>. {provider} menagih akun Anda sendiri sesuai <a>ketentuannya</a>. Pixiful tidak berafiliasi dengan {provider}.",
 		"links": {
 			"getKey": "Dapatkan kunci",
 			"terms": "Ketentuan",

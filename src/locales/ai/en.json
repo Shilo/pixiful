@@ -393,9 +393,9 @@
 		},
 		"notice": {
 			"generating": "Generating with {provider}.",
-			"generatingSends": "Generating with {provider}. Your prompt, any pictures you attach and the pixels being changed go straight to {provider}.",
+			"generatingSends": "Generating with {provider}. Your prompt, any pictures you attach and the part of your drawing the request needs go straight to {provider}.",
 			"enhancing": "Enhancing the words with {provider}.",
-			"enhancingSends": "Enhancing the words with {provider}. Your prompt, any pictures you attach and the pixels being changed go straight to {provider}.",
+			"enhancingSends": "Enhancing the words with {provider}. Your prompt, any pictures you attach and the part of your drawing the request needs go straight to {provider}.",
 			"withNote": "{message} {note}",
 			"terms": "Terms"
 		}
@@ -904,7 +904,7 @@
 			"page": "The key is kept until you close this page. Your recent prompts are kept too."
 		},
 		"notSaved": "Couldn't save on this device; kept for this tab.",
-		"notice": "Your prompt, any pictures you attach and the pixels being changed go straight from this browser to <b>{origin}</b>. {provider} bills your own account under <a>its terms</a>. Pixiful isn't affiliated with {provider}.",
+		"notice": "Your prompt, any pictures you attach and the part of your drawing the request needs, which can include nearby pixels and other frames, go straight from this browser to <b>{origin}</b>. {provider} bills your own account under <a>its terms</a>. Pixiful isn't affiliated with {provider}.",
 		"links": {
 			"getKey": "Get a key",
 			"terms": "Terms",

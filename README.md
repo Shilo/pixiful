@@ -81,7 +81,7 @@ Apps that own their structure and storage can drive the same editor through a ty
 See [host controller](docs/architecture/host-controller.md) and [`examples/host-controller/`](examples/host-controller/).
 
 - **Loads only when needed:** the entry is ≈3 KiB gzip; the editor (≈84 KiB gzip plus the ≈17 KiB core, zero runtime dependencies) downloads when an editor is first shown, and the host controller (≈8 KiB) only when asked for.
-- **No backend, no account:** your app owns storage; the editor only fetches image URLs you give it.
+- **No backend, no account:** your app owns storage; the editor loads images only from URLs you give it or from an image dropped from Discord, and contacts an AI provider only if your app turns AI on.
 - **Works anywhere:** vanilla JS, TypeScript, React, Vue, Svelte, static pages. Styles are isolated in Shadow DOM; theme with `--pixiful-*` CSS variables.
 
 Guides: [Performance charts](docs/performance/benchmarks.md) · [Embedding guide](docs/guides/embedding.md) · [API reference](docs/architecture/public-api.md) · [Examples](examples/)
@@ -120,7 +120,7 @@ First time: `npx playwright install chromium firefox webkit`.
 
 ## AI providers
 
-Pixiful's AI runs on [PixelLab](https://www.pixellab.ai), an image service made for pixel art, and also works with [OpenAI](https://platform.openai.com) and [Google Gemini](https://ai.google.dev). AI is optional: nothing is sent until you add a key and press Generate, and Main menu › AI › Use AI hides it on your device. Pixiful has no server and no account: your key stays in your browser, and your prompt, any pictures you attach and the pixels you chose go directly from your browser to the provider you picked, which bills your own account under its own terms. Pixiful is not affiliated with PixelLab, OpenAI or Google. Generated images can resemble existing work; you are responsible for how you use them. Google adds an invisible SynthID watermark to Gemini images.
+Pixiful's AI runs on [PixelLab](https://www.pixellab.ai), an image service made for pixel art, and also works with [OpenAI](https://platform.openai.com) and [Google Gemini](https://ai.google.dev). AI is optional: Main menu › AI › Use AI hides it on your device, and no AI provider is contacted until you add a key. Pixiful then contacts the provider to check the key and, where supported, your account status. Pressing Generate or Enhance prompt sends your request. Pixiful has no server and no account: your key is kept in your browser and sent only to its provider. Your prompt, any pictures you attach and the part of your drawing the request needs, which can include nearby pixels and other frames, go directly from your browser to the provider you picked, which bills your own account under its own terms. Pixiful is not affiliated with PixelLab, OpenAI or Google. Generated images can resemble existing work; you are responsible for how you use them. Google adds an invisible SynthID watermark to Gemini images.
 
 Embeds have no AI unless the host passes the `ai` option (`ai: false` says so explicitly; see [Turning AI off](docs/architecture/public-api.md#turning-ai-off)). Embedding apps enable AI with the `ai` option and can supply their own provider (for example one that runs on their server), restrict what AI may change, or plug in any [Vercel AI SDK](https://ai-sdk.dev) image model through `pixiful/ai/ai-sdk` without Pixiful bundling the SDK. See [AI providers architecture](docs/architecture/ai-providers.md) and the [public API](docs/architecture/public-api.md).
 
@@ -134,4 +134,4 @@ Embeds have no AI unless the host passes the `ai` option (`ai: false` says so ex
 
 ## Licence
 
-[MIT](LICENSE). The only third-party material is a vendored subset of Lucide icons (ISC); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE). Pixiful includes Lucide icons (ISC, some from Feather under MIT), the GitHub mark from Octicons (MIT) and code adapted from Aseprite's MIT-licensed libraries; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

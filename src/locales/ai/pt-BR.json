@@ -393,9 +393,9 @@
 		},
 		"notice": {
 			"generating": "Gerando com {provider}.",
-			"generatingSends": "Gerando com {provider}. Sua descrição, as imagens que você anexar e os pixels que estão sendo alterados vão direto para {provider}.",
+			"generatingSends": "Gerando com {provider}. Sua descrição, as imagens que você anexar e a parte do seu desenho de que a solicitação precisa vão direto para {provider}.",
 			"enhancing": "Melhorando a descrição com {provider}.",
-			"enhancingSends": "Melhorando a descrição com {provider}. Sua descrição, as imagens que você anexar e os pixels que estão sendo alterados vão direto para {provider}.",
+			"enhancingSends": "Melhorando a descrição com {provider}. Sua descrição, as imagens que você anexar e a parte do seu desenho de que a solicitação precisa vão direto para {provider}.",
 			"withNote": "{message} {note}",
 			"terms": "Termos"
 		}
@@ -904,7 +904,7 @@
 			"page": "A chave fica guardada até você fechar esta página. Suas descrições recentes também."
 		},
 		"notSaved": "Não foi possível salvar neste dispositivo; a chave vale para esta aba.",
-		"notice": "Sua descrição, as imagens que você anexar e os pixels que estão sendo alterados vão direto deste navegador para <b>{origin}</b>. {provider} cobra da sua própria conta, conforme <a>os termos do provedor</a>. O Pixiful não tem vínculo com {provider}.",
+		"notice": "Sua descrição, as imagens que você anexar e a parte do seu desenho de que a solicitação precisa, que pode incluir pixels próximos e outros quadros, vão direto deste navegador para <b>{origin}</b>. {provider} cobra da sua própria conta, conforme <a>os termos do provedor</a>. O Pixiful não tem vínculo com {provider}.",
 		"links": {
 			"getKey": "Obter uma chave",
 			"terms": "Termos",

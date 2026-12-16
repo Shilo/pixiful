@@ -371,9 +371,9 @@
 		},
 		"notice": {
 			"generating": "{provider} 서비스로 생성하는 중이에요.",
-			"generatingSends": "{provider} 서비스로 생성하는 중이에요. 프롬프트, 첨부한 그림, 바꾸려는 픽셀은 {provider} 서버로 바로 전송돼요.",
+			"generatingSends": "{provider} 서비스로 생성하는 중이에요. 프롬프트, 첨부한 그림, 요청에 필요한 그림 부분은 {provider} 서버로 바로 전송돼요.",
 			"enhancing": "{provider} 서비스로 프롬프트를 다듬는 중이에요.",
-			"enhancingSends": "{provider} 서비스로 프롬프트를 다듬는 중이에요. 프롬프트, 첨부한 그림, 바꾸려는 픽셀은 {provider} 서버로 바로 전송돼요.",
+			"enhancingSends": "{provider} 서비스로 프롬프트를 다듬는 중이에요. 프롬프트, 첨부한 그림, 요청에 필요한 그림 부분은 {provider} 서버로 바로 전송돼요.",
 			"withNote": "{message} {note}",
 			"terms": "약관"
 		}
@@ -872,7 +872,7 @@
 			"page": "키는 이 페이지를 닫을 때까지 보관돼요. 최근 프롬프트도 함께 보관돼요."
 		},
 		"notSaved": "이 기기에 저장하지 못해서 이 탭에서만 보관돼요.",
-		"notice": "프롬프트, 첨부한 그림, 바꾸려는 픽셀은 이 브라우저에서 바로 전송돼요(받는 곳: <b>{origin}</b>). {provider} 요금은 <a>해당 서비스 약관</a>에 따라 내 계정에 청구돼요. Pixiful은 {provider} 서비스와 제휴 관계가 아니에요.",
+		"notice": "프롬프트, 첨부한 그림, 요청에 필요한 그림 부분(주변 픽셀과 다른 프레임이 포함될 수 있음)은 이 브라우저에서 바로 전송돼요(받는 곳: <b>{origin}</b>). {provider} 요금은 <a>해당 서비스 약관</a>에 따라 내 계정에 청구돼요. Pixiful은 {provider} 서비스와 제휴 관계가 아니에요.",
 		"links": {
 			"getKey": "키 발급받기",
 			"terms": "약관",

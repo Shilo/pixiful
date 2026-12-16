@@ -393,9 +393,9 @@
 		},
 		"notice": {
 			"generating": "Wird mit {provider} generiert.",
-			"generatingSends": "Wird mit {provider} generiert. Deine Beschreibung, angehängte Bilder und die Pixel, die geändert werden, gehen direkt an {provider}.",
+			"generatingSends": "Wird mit {provider} generiert. Deine Beschreibung, angehängte Bilder und der Teil deiner Zeichnung, den die Anfrage braucht, gehen direkt an {provider}.",
 			"enhancing": "Die Beschreibung wird mit {provider} verbessert.",
-			"enhancingSends": "Die Beschreibung wird mit {provider} verbessert. Deine Beschreibung, angehängte Bilder und die Pixel, die geändert werden, gehen direkt an {provider}.",
+			"enhancingSends": "Die Beschreibung wird mit {provider} verbessert. Deine Beschreibung, angehängte Bilder und der Teil deiner Zeichnung, den die Anfrage braucht, gehen direkt an {provider}.",
 			"withNote": "{message} {note}",
 			"terms": "Bedingungen"
 		}
@@ -904,7 +904,7 @@
 			"page": "Der Schlüssel bleibt, bis du diese Seite schließt. Deine letzten Beschreibungen bleiben auch."
 		},
 		"notSaved": "Speichern auf diesem Gerät nicht möglich; der Schlüssel bleibt für diesen Tab.",
-		"notice": "Deine Beschreibung, angehängte Bilder und die Pixel, die geändert werden, gehen direkt von diesem Browser an <b>{origin}</b>. {provider} rechnet über dein eigenes Konto ab, nach den <a>Bedingungen des Anbieters</a>. Pixiful ist nicht mit {provider} verbunden.",
+		"notice": "Deine Beschreibung, angehängte Bilder und der Teil deiner Zeichnung, den die Anfrage braucht (auch benachbarte Pixel und andere Frames können dazugehören), gehen direkt von diesem Browser an <b>{origin}</b>. {provider} rechnet über dein eigenes Konto ab, nach den <a>Bedingungen des Anbieters</a>. Pixiful ist nicht mit {provider} verbunden.",
 		"links": {
 			"getKey": "Schlüssel holen",
 			"terms": "Bedingungen",

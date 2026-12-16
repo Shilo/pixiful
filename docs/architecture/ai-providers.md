@@ -814,14 +814,14 @@ Verified in the e2e test *a host's own access* (`test/e2e/ai.spec.ts`) and live 
 
 Information, not a warning, and never a question: nothing asks before a paid call. The key setup dialog says, for the selected provider, in about 25 calm words:
 
-> Your prompt, any pictures you attach and the pixels being changed go straight from this browser to **{origin}**. {label} bills your own account under its terms. Pixiful isn't affiliated with {label}.
+> Your prompt, any pictures you attach and the part of your drawing the request needs, which can include nearby pixels and other frames, go straight from this browser to **{origin}**. {label} bills your own account under its terms. Pixiful isn't affiliated with {label}.
 > {definition.notice lines}
 
 "its terms" links to `links.terms` when the definition has one. The host's `notice` string replaces the paragraph. Saving a checked key records `setPreference("notice:<id>", "1")`.
 
 When a run starts with a provider whose notice isn't recorded yet (a key saved by an older version, a host or keyless provider, a store that can't be read), the run starts at once and a toast in the editor's message lane says it once, announced, then records the preference:
 
-- `auth: "key"`: "Generating with {label}. Your prompt, any pictures you attach and the pixels being changed go straight to {label}." with a **Terms** link to `links.terms` (new tab, `rel="noopener noreferrer"`) when the definition has one.
+- `auth: "key"`: "Generating with {label}. Your prompt, any pictures you attach and the part of your drawing the request needs go straight to {label}." with a **Terms** link to `links.terms` (new tab, `rel="noopener noreferrer"`) when the definition has one.
 - `auth: "host"` and `"none"`: "Generating with {label}.", followed by the host's `notice` string when it set one.
 
 `notice: false` shows neither: the host shows its own notice and terms.

@@ -155,7 +155,7 @@ test.describe("Generate tool", () => {
     await expect(dialog.getByRole("radio", { name: /PixelLab/ })).toBeChecked();
     await expect(dialog.getByRole("checkbox", { name: "Remember on this device" })).not.toBeChecked();
     // What leaves the editor, said calmly in the dialog: saving a key accepts it.
-    await expect(dialog).toContainText("Your prompt, any pictures you attach and the pixels being changed go straight from this browser to api.pixellab.ai. PixelLab bills your own account under its terms. Pixiful isn't affiliated with PixelLab.");
+    await expect(dialog).toContainText("Your prompt, any pictures you attach and the part of your drawing the request needs, which can include nearby pixels and other frames, go straight from this browser to api.pixellab.ai. PixelLab bills your own account under its terms. Pixiful isn't affiliated with PixelLab.");
     await expect(dialog).toContainText("Results may also appear in your PixelLab gallery.");
     await expect(dialog.getByText("API key", { exact: true })).toBeVisible();
     const input = keyField(page);
@@ -279,7 +279,7 @@ test.describe("Generate tool", () => {
     await prompt(page).press("Enter");
     // No question before the run (ai-providers §9.2): it starts at once, and a toast says where it goes, with the terms.
     const toast = ed.locator(".ai-offer");
-    await expect(toast).toHaveText("Generating with PixelLab. Your prompt, any pictures you attach and the pixels being changed go straight to PixelLab.Terms");
+    await expect(toast).toHaveText("Generating with PixelLab. Your prompt, any pictures you attach and the part of your drawing the request needs go straight to PixelLab.Terms");
     const terms = toast.getByRole("link", { name: "Terms" });
     await expect(terms).toHaveAttribute("href", "https://www.pixellab.ai/termsofservice");
     await expect(terms).toHaveAttribute("target", "_blank");

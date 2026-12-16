@@ -393,9 +393,9 @@
 		},
 		"notice": {
 			"generating": "Generando con {provider}.",
-			"generatingSends": "Generando con {provider}. Tu descripción, las imágenes que adjuntes y los píxeles que se van a cambiar van directamente a {provider}.",
+			"generatingSends": "Generando con {provider}. Tu descripción, las imágenes que adjuntes y la parte de tu dibujo que necesita la solicitud van directamente a {provider}.",
 			"enhancing": "Mejorando la descripción con {provider}.",
-			"enhancingSends": "Mejorando la descripción con {provider}. Tu descripción, las imágenes que adjuntes y los píxeles que se van a cambiar van directamente a {provider}.",
+			"enhancingSends": "Mejorando la descripción con {provider}. Tu descripción, las imágenes que adjuntes y la parte de tu dibujo que necesita la solicitud van directamente a {provider}.",
 			"withNote": "{message} {note}",
 			"terms": "Condiciones"
 		}
@@ -904,7 +904,7 @@
 			"page": "La clave se guarda hasta que cierres esta página. Tus descripciones recientes también se guardan."
 		},
 		"notSaved": "No se pudo guardar en este dispositivo; se conserva para esta pestaña.",
-		"notice": "Tu descripción, las imágenes que adjuntes y los píxeles que se van a cambiar van directamente de este navegador a <b>{origin}</b>. {provider} cobra a tu propia cuenta según <a>sus condiciones</a>. Pixiful no está afiliado a {provider}.",
+		"notice": "Tu descripción, las imágenes que adjuntes y la parte de tu dibujo que necesita la solicitud, que puede incluir píxeles cercanos y otros fotogramas, van directamente de este navegador a <b>{origin}</b>. {provider} cobra a tu propia cuenta según <a>sus condiciones</a>. Pixiful no está afiliado a {provider}.",
 		"links": {
 			"getKey": "Obtener una clave",
 			"terms": "Condiciones",

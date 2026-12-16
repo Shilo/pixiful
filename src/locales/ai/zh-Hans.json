@@ -371,9 +371,9 @@
 		},
 		"notice": {
 			"generating": "正在用 {provider} 生成。",
-			"generatingSends": "正在用 {provider} 生成。你的提示词、附加的图片和要更改的像素会直接发送给 {provider}。",
+			"generatingSends": "正在用 {provider} 生成。你的提示词、附加的图片以及请求所需的那部分绘图会直接发送给 {provider}。",
 			"enhancing": "正在用 {provider} 优化提示词。",
-			"enhancingSends": "正在用 {provider} 优化提示词。你的提示词、附加的图片和要更改的像素会直接发送给 {provider}。",
+			"enhancingSends": "正在用 {provider} 优化提示词。你的提示词、附加的图片以及请求所需的那部分绘图会直接发送给 {provider}。",
 			"withNote": "{message}{note}",
 			"terms": "条款"
 		}
@@ -872,7 +872,7 @@
 			"page": "密钥会保留到你关闭此页面为止。你最近的提示词也会保留。"
 		},
 		"notSaved": "无法保存到此设备；仅在此标签页中保留。",
-		"notice": "你的提示词、附加的图片和要更改的像素会从此浏览器直接发送到 <b>{origin}</b>。{provider} 会按<a>其条款</a>向你自己的账户收费。Pixiful 与 {provider} 没有关联。",
+		"notice": "你的提示词、附加的图片以及请求所需的那部分绘图（可能包括附近的像素和其他帧）会从此浏览器直接发送到 <b>{origin}</b>。{provider} 会按<a>其条款</a>向你自己的账户收费。Pixiful 与 {provider} 没有关联。",
 		"links": {
 			"getKey": "获取密钥",
 			"terms": "条款",

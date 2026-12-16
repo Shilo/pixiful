@@ -371,9 +371,9 @@
 		},
 		"notice": {
 			"generating": "{provider}で生成しています。",
-			"generatingSends": "{provider}で生成しています。プロンプト、添付した画像、変更されるピクセルは{provider}に直接送信されます。",
+			"generatingSends": "{provider}で生成しています。プロンプト、添付した画像、リクエストに必要な描画の一部は{provider}に直接送信されます。",
 			"enhancing": "{provider}で説明を改善しています。",
-			"enhancingSends": "{provider}で説明を改善しています。プロンプト、添付した画像、変更されるピクセルは{provider}に直接送信されます。",
+			"enhancingSends": "{provider}で説明を改善しています。プロンプト、添付した画像、リクエストに必要な描画の一部は{provider}に直接送信されます。",
 			"withNote": "{message}{note}",
 			"terms": "利用規約"
 		}
@@ -872,7 +872,7 @@
 			"page": "キーは、このページを閉じるまで保存されます。最近のプロンプトも保存されます。"
 		},
 		"notSaved": "このデバイスに保存できなかったため、このタブの間だけ保存します。",
-		"notice": "プロンプト、添付した画像、変更されるピクセルは、このブラウザーから<b>{origin}</b>に直接送信されます。料金は、{provider}が<a>同社の規約</a>に基づいてご自身のアカウントに請求します。Pixifulは{provider}と提携していません。",
+		"notice": "プロンプト、添付した画像、リクエストに必要な描画の一部（周囲のピクセルやほかのフレームを含む場合があります）は、このブラウザーから<b>{origin}</b>に直接送信されます。料金は、{provider}が<a>同社の規約</a>に基づいてご自身のアカウントに請求します。Pixifulは{provider}と提携していません。",
 		"links": {
 			"getKey": "キーを取得",
 			"terms": "利用規約",

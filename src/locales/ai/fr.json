@@ -393,9 +393,9 @@
 		},
 		"notice": {
 			"generating": "Génération avec {provider}.",
-			"generatingSends": "Génération avec {provider}. Votre description, les images que vous joignez et les pixels modifiés sont envoyés directement à {provider}.",
+			"generatingSends": "Génération avec {provider}. Votre description, les images que vous joignez et la partie de votre dessin nécessaire à la requête sont envoyées directement à {provider}.",
 			"enhancing": "Amélioration de la description avec {provider}.",
-			"enhancingSends": "Amélioration de la description avec {provider}. Votre description, les images que vous joignez et les pixels modifiés sont envoyés directement à {provider}.",
+			"enhancingSends": "Amélioration de la description avec {provider}. Votre description, les images que vous joignez et la partie de votre dessin nécessaire à la requête sont envoyées directement à {provider}.",
 			"withNote": "{message} {note}",
 			"terms": "Conditions"
 		}
@@ -904,7 +904,7 @@
 			"page": "La clé est conservée jusqu’à la fermeture de cette page. Vos descriptions récentes sont conservées aussi."
 		},
 		"notSaved": "Enregistrement impossible sur cet appareil ; clé conservée pour cet onglet.",
-		"notice": "Votre description, les images que vous joignez et les pixels modifiés sont envoyés directement de ce navigateur à <b>{origin}</b>. {provider} facture votre propre compte selon <a>ses conditions</a>. Pixiful n’est pas affilié à {provider}.",
+		"notice": "Votre description, les images que vous joignez et la partie de votre dessin nécessaire à la requête, qui peut inclure des pixels voisins et d’autres images de l’animation, sont envoyées directement de ce navigateur à <b>{origin}</b>. {provider} facture votre propre compte selon <a>ses conditions</a>. Pixiful n’est pas affilié à {provider}.",
 		"links": {
 			"getKey": "Obtenir une clé",
 			"terms": "Conditions",
