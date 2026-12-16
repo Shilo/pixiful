@@ -56,9 +56,9 @@ export function openAi(opts: { baseURL?: string; id?: string; label?: string; mo
       ? {}
       : { links: { terms: "https://openai.com/policies/services-agreement/", privacy: "https://openai.com/policies/privacy-policy/", console: "https://platform.openai.com/usage" } }),
     tagline: "General images, converted to pixels",
-    notice: opts.baseURL ? [] : ["OpenAI may keep requests for a short time for abuse checks."],
+    notice: opts.baseURL ? [] : ["If you're under 18, OpenAI requires a parent or guardian's permission.", "OpenAI may keep requests for a short time for abuse checks."],
     keys: { tagline: "aiProviderOpenai.definition.tagline" },
-    noticeKeys: opts.baseURL ? [] : ["aiProviderOpenai.definition.notice"],
+    noticeKeys: opts.baseURL ? [] : ["aiProviderOpenai.definition.age", "aiProviderOpenai.definition.notice"],
   };
   const keyLabel = { label: "API key", keys: { label: "aiProviderOpenai.definition.keyLabel" } };
   return keyless
@@ -76,8 +76,8 @@ export function gemini(opts: { baseURL?: string } = {}): AiProviderDefinition {
     links: { terms: "https://ai.google.dev/gemini-api/terms", privacy: "https://policies.google.com/privacy", console: "https://aistudio.google.com/" },
     tagline: "General images, converted to pixels",
     keys: { tagline: "aiProviderGemini.definition.tagline" },
-    noticeKeys: ["aiProviderGemini.definition.notice"],
-    notice: ["Gemini images carry Google's invisible SynthID watermark. Image models need billing on your key's Google Cloud project; Google doesn't use paid requests to improve its products."],
+    noticeKeys: ["aiProviderGemini.definition.age", "aiProviderGemini.definition.notice"],
+    notice: ["Gemini is for ages 18 and over. In the EEA, Switzerland and the UK, use a paid key.", "Gemini images carry Google's invisible SynthID watermark. Image models need billing on your key's Google Cloud project; Google doesn't use paid requests to improve its products."],
     connect: async (key) => (await import("./providers/gemini.js")).createGeminiProvider(key, opts),
   };
 }

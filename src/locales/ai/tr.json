@@ -495,6 +495,7 @@
 		},
 		"definition": {
 			"keyLabel": "API anahtarı",
+			"age": "Gemini 18 yaş ve üzeri içindir. AEA, İsviçre ve Birleşik Krallık’ta ücretli bir anahtar kullanın.",
 			"notice": "Gemini görselleri Google’ın görünmez SynthID filigranını taşır. Görsel modelleri için anahtarınızın Google Cloud projesinde faturalandırmanın açık olması gerekir; Google, ücretli istekleri ürünlerini geliştirmek için kullanmaz.",
 			"tagline": "Genel amaçlı görseller, piksele dönüştürülür"
 		},
@@ -518,6 +519,7 @@
 		},
 		"definition": {
 			"keyLabel": "API anahtarı",
+			"age": "18 yaşından küçükseniz OpenAI, ebeveyninizin veya vasinizin iznini şart koşar.",
 			"notice": "OpenAI, kötüye kullanım denetimleri için istekleri kısa bir süre saklayabilir.",
 			"tagline": "Genel amaçlı görseller, piksele dönüştürülür"
 		},

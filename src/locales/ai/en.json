@@ -495,6 +495,7 @@
 		},
 		"definition": {
 			"keyLabel": "API key",
+			"age": "Gemini is for ages 18 and over. In the EEA, Switzerland and the UK, use a paid key.",
 			"notice": "Gemini images carry Google's invisible SynthID watermark. Image models need billing on your key's Google Cloud project; Google doesn't use paid requests to improve its products.",
 			"tagline": "General images, converted to pixels"
 		},
@@ -518,6 +519,7 @@
 		},
 		"definition": {
 			"keyLabel": "API key",
+			"age": "If you're under 18, OpenAI requires a parent or guardian's permission.",
 			"notice": "OpenAI may keep requests for a short time for abuse checks.",
 			"tagline": "General images, converted to pixels"
 		},

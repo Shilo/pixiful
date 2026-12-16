@@ -468,6 +468,7 @@
 		},
 		"definition": {
 			"keyLabel": "API 密钥",
+			"age": "Gemini 仅供年满 18 周岁的用户使用。在欧洲经济区、瑞士和英国，请使用付费密钥。",
 			"notice": "Gemini 生成的图片带有 Google 的隐形 SynthID 水印。图像模型需要在密钥所属的 Google Cloud 项目中启用结算；Google 不会用付费请求来改进其产品。",
 			"tagline": "通用图像，转换为像素"
 		},
@@ -491,6 +492,7 @@
 		},
 		"definition": {
 			"keyLabel": "API 密钥",
+			"age": "如果你未满 18 周岁，OpenAI 要求获得父母或监护人的许可。",
 			"notice": "OpenAI 可能会短期保留请求，用于滥用检查。",
 			"tagline": "通用图像，转换为像素"
 		},

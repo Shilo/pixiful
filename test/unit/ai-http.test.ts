@@ -180,12 +180,14 @@ describe("pixiful/ai entry", () => {
       expect(d.id).toMatch(/^[a-z0-9-]{1,32}$/);
       expect(d.key?.getUrl).toMatch(/^https:\/\//);
       expect(d.tagline).toBeTruthy();
-      expect(d.notice?.length).toBe(1);
+      expect(d.notice?.length).toBe(d.id === "pixellab" ? 1 : 2);
       const p = await d.connect(KEY);
       expect(typeof p.run).toBe("function");
     }
     expect(defs[0]!.notice![0]).toMatch(/may also appear in your PixelLab gallery/);
-    expect(defs[2]!.notice![0]).toMatch(/SynthID/);
+    expect(defs[1]!.notice![0]).toMatch(/under 18/);
+    expect(defs[2]!.notice![0]).toMatch(/18 and over.*paid key/);
+    expect(defs[2]!.notice![1]).toMatch(/SynthID/);
     expect(entry.openAi().key?.format?.test("sk-proj-abcdefghijklmnopqrstuvwxyz")).toBe(true);
     expect(entry.openAi({ baseURL: "https://llm.example.com/v1", id: "acme", label: "Acme" })).toMatchObject({ id: "acme", label: "Acme", origin: "llm.example.com" });
     expect(entry.pixelLab().auth).toBe("key");

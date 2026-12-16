@@ -252,8 +252,8 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
     keyLabel.textContent = d.key?.label === undefined ? t("aiSetup.keyLabel", { provider: d.label }) : host.field(d.key, "label");
     input.placeholder = t(has.get(d.id) ? "aiSetup.placeholder.replace" : "aiSetup.placeholder.new");
     // What leaves the editor: saving a key here accepts it, so the first run says nothing more.
-    // (A provider's own extra lines are shown as it wrote them.)
-    where.replaceChildren(noticeText(d, options, t), ...(d.notice ?? []).map((line) => h("p", {}, line)));
+    // (A provider's own extra lines follow, in the language of the moment when the catalog has them.)
+    where.replaceChildren(noticeText(d, options, t), ...(d.notice ?? []).map((line, i) => h("p", {}, host.field({ line, keys: { line: d.noticeKeys?.[i] ?? "" } }, "line"))));
     links.replaceChildren(...[
       d.key?.getUrl && out(d.key.getUrl, t("aiSetup.links.getKey"), external()),
       d.links?.terms && out(d.links.terms, t("aiSetup.links.terms"), external()),

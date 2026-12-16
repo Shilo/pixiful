@@ -495,6 +495,7 @@
 		},
 		"definition": {
 			"keyLabel": "API-Schlüssel",
+			"age": "Gemini ist ab 18 Jahren. Verwende im EWR, in der Schweiz und im Vereinigten Königreich einen kostenpflichtigen Schlüssel.",
 			"notice": "Gemini-Bilder tragen Googles unsichtbares SynthID-Wasserzeichen. Bildmodelle brauchen eine aktive Abrechnung im Google-Cloud-Projekt deines Schlüssels; Google nutzt bezahlte Anfragen nicht, um seine Produkte zu verbessern.",
 			"tagline": "Allgemeine Bilder, in Pixel umgewandelt"
 		},
@@ -518,6 +519,7 @@
 		},
 		"definition": {
 			"keyLabel": "API-Schlüssel",
+			"age": "Wenn du unter 18 bist, verlangt OpenAI die Erlaubnis eines Elternteils oder Erziehungsberechtigten.",
 			"notice": "OpenAI kann Anfragen kurze Zeit aufbewahren, um Missbrauch zu prüfen.",
 			"tagline": "Allgemeine Bilder, in Pixel umgewandelt"
 		},

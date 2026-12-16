@@ -570,7 +570,7 @@ Shared transport defaults (`ai-http.ts` `request()`): `mode: "cors"`, `credentia
 - **Billing errors:** used-up prepaid credit is a 402 `RESOURCE_EXHAUSTED` (seen live) → quota. A 429 whose quota is 0 (a free-tier key on an image model, which has no free tier) → quota without a wait; other 429s → rate-limit with `RetryInfo.retryDelay`.
 - **Live tests:** `test/live/gemini.live.test.ts` (about $0.29: the model list, both bad-key shapes, an unknown model, stops, a create, a layer edit, a selection edit with a picture, a native-alpha create and selection edit, Fill in between and Enhance prompt) and `test/live/gemini-all.live.test.ts` (about $0.34: every other seed once, and Nano Banana 2 Lite at 4:1). Run in Node on 9 December 2026, so CORS of the paid calls is still unverified.
 - **Response:** take the first `candidates[0].content.parts[].inlineData`. A `promptFeedback.blockReason` or `finishReason` in `SAFETY`, `IMAGE_SAFETY` or `PROHIBITED_CONTENT` → refused. No image part → bad-response, with the text part kept as `detail`. `usageMetadata.totalTokenCount` → token units.
-- **Notice line:** "Gemini images carry Google's invisible SynthID watermark. Image models need billing on your key's Google Cloud project; Google doesn't use paid requests to improve its products."
+- **Notice lines:** "Gemini is for ages 18 and over. In the EEA, Switzerland and the UK, use a paid key." and "Gemini images carry Google's invisible SynthID watermark. Image models need billing on your key's Google Cloud project; Google doesn't use paid requests to improve its products."
 
 ### 4.4 AI SDK bridge (`pixiful/ai/ai-sdk`)
 
@@ -829,8 +829,8 @@ When a run starts with a provider whose notice isn't recorded yet (a key saved b
 Provider lines:
 
 - **PixelLab:** "Results may also appear in your PixelLab gallery."
-- **OpenAI:** "OpenAI may keep requests for a short time for abuse checks."
-- **Gemini:** "Gemini images carry Google's invisible SynthID watermark. Image models need billing on your key's Google Cloud project; Google doesn't use paid requests to improve its products." Checked 7 December 2026 against the Gemini API Additional Terms (effective 23 March 2026) and pricing: no Gemini image model has a free tier, so every image request is a Paid Service, which Google does not use to improve its products and which may serve users in the EEA, Switzerland and the UK (unpaid services may not). The terms require users to be 18 or older; the setup dialog links them. Every generated image carries SynthID.
+- **OpenAI:** "If you're under 18, OpenAI requires a parent or guardian's permission." (Services Agreement 3.3(c), checked 16 December 2026) and "OpenAI may keep requests for a short time for abuse checks."
+- **Gemini:** "Gemini is for ages 18 and over. In the EEA, Switzerland and the UK, use a paid key." (checked 16 December 2026; Enhance prompt's text models have a free tier, so a key without billing is possible) and "Gemini images carry Google's invisible SynthID watermark. Image models need billing on your key's Google Cloud project; Google doesn't use paid requests to improve its products." Checked 7 December 2026 against the Gemini API Additional Terms (effective 23 March 2026) and pricing: no Gemini image model has a free tier, so every image request is a Paid Service, which Google does not use to improve its products and which may serve users in the EEA, Switzerland and the UK (unpaid services may not). The terms require users to be 18 or older; the setup dialog links them. Every generated image carries SynthID.
 
 The "AI providers" dialog shows, under the list: "Pixiful is not affiliated with these providers. Each provider's terms and privacy policy apply." Each row carries its links. Provider names appear as plain text: no logos and no implied endorsement.
 

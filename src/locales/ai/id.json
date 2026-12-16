@@ -468,6 +468,7 @@
 		},
 		"definition": {
 			"keyLabel": "Kunci API",
+			"age": "Gemini hanya untuk usia 18 tahun ke atas. Di EEA, Swiss, dan Inggris Raya, gunakan kunci berbayar.",
 			"notice": "Gambar Gemini membawa watermark SynthID tak terlihat dari Google. Model gambar memerlukan penagihan aktif pada proyek Google Cloud milik kunci Anda; Google tidak memakai permintaan berbayar untuk meningkatkan produknya.",
 			"tagline": "Gambar umum, diubah menjadi piksel"
 		},
@@ -491,6 +492,7 @@
 		},
 		"definition": {
 			"keyLabel": "Kunci API",
+			"age": "Jika Anda berusia di bawah 18 tahun, OpenAI mewajibkan izin orang tua atau wali.",
 			"notice": "OpenAI dapat menyimpan permintaan untuk waktu singkat guna pemeriksaan penyalahgunaan.",
 			"tagline": "Gambar umum, diubah menjadi piksel"
 		},

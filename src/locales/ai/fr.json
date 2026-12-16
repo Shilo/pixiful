@@ -495,6 +495,7 @@
 		},
 		"definition": {
 			"keyLabel": "Clé API",
+			"age": "Gemini est réservé aux personnes de 18 ans et plus. Dans l’EEE, en Suisse et au Royaume-Uni, utilisez une clé payante.",
 			"notice": "Les images de Gemini portent le filigrane invisible SynthID de Google. Les modèles d’image exigent que la facturation soit activée sur le projet Google Cloud de votre clé ; Google n’utilise pas les requêtes payantes pour améliorer ses produits.",
 			"tagline": "Images généralistes, converties en pixels"
 		},
@@ -518,6 +519,7 @@
 		},
 		"definition": {
 			"keyLabel": "Clé API",
+			"age": "Si vous avez moins de 18 ans, OpenAI exige l’autorisation d’un parent ou d’un tuteur.",
 			"notice": "OpenAI peut conserver les requêtes un court moment pour détecter les abus.",
 			"tagline": "Images généralistes, converties en pixels"
 		},
