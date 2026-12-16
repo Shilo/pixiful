@@ -1,0 +1,1 @@
+function e(e,t){let n=0,r=1/0,i=t&255,a=t>>>8&255,o=t>>>16&255;for(let t=0;t<e.length;t++){let s=e[t],c=i-(s&255),l=a-(s>>>8&255),u=o-(s>>>16&255),d=c*c*2+l*l*4+u*u*3;d<r&&(r=d,n=t)}return n}export{e as t};
