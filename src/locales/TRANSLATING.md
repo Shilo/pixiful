@@ -1,6 +1,6 @@
 # Translating Pixiful
 
-Pixiful is a small pixel-art editor: a canvas, a few tools, layers, animation frames, a palette, export, and an optional AI tool that draws from a description. Write for pixel artists and game developers, including hobbyists and children. Use plain, friendly language and short labels: most text sits on a button, in a tooltip or in a small menu, and many screens are phones. Use sentence case where the language uses it. An accessibility name (`aria-label`, an announcement) must be as clear as a visible label.
+Pixiful is a small pixel-art editor: a canvas, a few tools, layers, animation frames, a palette, export, and an optional AI tool that draws from a description. Write for pixel artists and game developers, including hobbyists and beginners. Use plain, friendly language and short labels: most text sits on a button, in a tooltip or in a small menu, and many screens are phones. Use sentence case where the language uses it. An accessibility name (`aria-label`, an announcement) must be as clear as a visible label.
 
 `en.json` is the source. Every other file mirrors its keys. The languages and their ids are the same as PixelDoll's: `de`, `es`, `fr`, `id`, `ja`, `ko`, `pt-BR`, `tr`, `zh-Hans`.
 
