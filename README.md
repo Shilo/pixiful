@@ -7,7 +7,7 @@
   </a>
 </h1>
 
-**Full of pixels, not tools.** A high-performance, minimalistic pixel art editor for the browser. Draw and animate with just the controls you need. Embed it in any web app as a web component.
+**Full of pixels, not tools.** A high-performance, minimalistic pixel art editor for the browser: draw and animate with just the controls you need, or embed it in any web app as a web component.
 
 [pixiful.app](https://pixiful.app) · [Brand assets](docs/brand.md) · [Performance charts](docs/performance/benchmarks.md) · [Embedding guide](docs/guides/embedding.md) · [API reference](docs/architecture/public-api.md)
 

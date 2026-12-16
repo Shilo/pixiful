@@ -1,6 +1,6 @@
 # Pixiful
 
-Full of pixels, not tools. A high-performance, minimalistic pixel art editor for the browser. Draw and animate with just the controls you need. Embed it in any web app as a web component.
+Full of pixels, not tools. A high-performance, minimalistic pixel art editor for the browser: draw and animate with just the controls you need, or embed it in any web app as a web component.
 
 Pixiful is a free, open-source (MIT), client-only TypeScript library and standalone app with no runtime dependencies, published to npm as `pixiful` by each release and hosted at https://pixiful.app/. PixelDoll (https://github.com/Shilo/PixelDoll) is a separate first-party host app that embeds it through the host controller; keep its integration working.
 
