@@ -1,0 +1,10 @@
+import { type MenuItem } from "./menu.js";
+import { type Placement } from "./workspace-shared.js";
+import type { Workspace } from "./workspace.js";
+export declare function dismissTransient(ws: Workspace, force?: boolean): boolean;
+export declare function closePopover(ws: Workspace): void;
+export declare function bindPopoverButton(ws: Workspace, button: HTMLElement, open: () => void): void;
+export declare function togglePopover(ws: Workspace, button: HTMLElement, open: () => void): void;
+export declare function openPopover(ws: Workspace, anchor: HTMLElement, content: HTMLElement, where?: Placement | (() => Placement), keepOpen?: () => boolean): void;
+export declare function placePanelMenu(ws: Workspace, parent: HTMLElement, menu: HTMLElement, anchor: HTMLElement): void;
+export declare function menu(ws: Workspace, anchor: HTMLElement, items: MenuItem[], placement?: Placement, label?: string): void;
