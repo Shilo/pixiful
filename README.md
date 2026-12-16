@@ -134,4 +134,4 @@ Embeds have no AI unless the host passes the `ai` option (`ai: false` says so ex
 
 ## Licence
 
-[MIT](LICENSE). Pixiful includes Lucide icons (ISC, some from Feather under MIT), the GitHub mark from Octicons (MIT) and code adapted from Aseprite's MIT-licensed libraries; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE) · [Terms & privacy](https://github.com/Shilo/Shilo/blob/main/TERMS.md). Pixiful includes Lucide icons (ISC, some from Feather under MIT), the GitHub mark from Octicons (MIT) and code adapted from Aseprite's MIT-licensed libraries; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
