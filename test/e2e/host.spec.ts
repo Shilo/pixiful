@@ -47,6 +47,7 @@ test("Help copies the running build and optional host details", async ({ page })
     await expect(versionRow.locator(".menu-icon svg")).toBeVisible();
     await expect(versionRow.locator(".menu-action-icon svg")).toBeVisible();
     await expect(help.getByRole("separator")).toHaveCount(1);
+    await expect(help.getByRole("menuitem", { name: "Terms & privacy" })).toHaveCount(0); // the standalone app only
     await versionRow.press("Enter");
     const expected = hostBuildDetailsPosition === "before"
       ? [...hostBuildDetails.filter(Boolean), details] : [details, ...hostBuildDetails.filter(Boolean)];

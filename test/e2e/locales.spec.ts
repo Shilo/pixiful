@@ -189,6 +189,8 @@ test.describe("the standalone app", () => {
       const ed = editor(page);
       expect(await setLocale(page, id)).toBe(true);
       await expect(ed.locator(".app")).toHaveAttribute("lang", id);
+      // The app around the editor loads its own words, which can arrive a little later.
+      await expect(page.locator("html")).toHaveAttribute("lang", id);
       const found = new Set<string>();
       const target = new Set(Object.values({ ...catalog("app/locales", id), ...catalog("src/locales", id) }));
       const seen = new Set<string>();
