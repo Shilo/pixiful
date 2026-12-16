@@ -2,7 +2,7 @@
 
 Pixiful is a small pixel-art editor: a canvas, a few tools, layers, animation frames, a palette, export, and an optional AI tool that draws from a description. Write for pixel artists and game developers, including hobbyists and beginners. Use plain, friendly language and short labels: most text sits on a button, in a tooltip or in a small menu, and many screens are phones. Use sentence case where the language uses it. An accessibility name (`aria-label`, an announcement) must be as clear as a visible label.
 
-`en.json` is the source and the only file edited by hand; the tools write the others (see [Update and review](#update-and-review)). Every other file mirrors its keys. The languages and their ids are the same as PixelDoll's: `de`, `es`, `fr`, `id`, `ja`, `ko`, `pt-BR`, `tr`, `zh-Hans`.
+`en.json` is the source; translations are written with the tools (see [Update and review](#update-and-review)). Every other file mirrors its keys. The languages and their ids are the same as PixelDoll's: `de`, `es`, `fr`, `id`, `ja`, `ko`, `pt-BR`, `tr`, `zh-Hans`.
 
 The AI tool's words are a catalog of their own in `ai/` beside this file (`ai/en.json` and its nine mirrors): every group whose name starts with `ai`. The editor fetches it only when the AI tool opens. The standalone app's own words (updates, recovery, saving to a file) are a third, small catalog in `app/locales/`. The same rules apply to all three.
 

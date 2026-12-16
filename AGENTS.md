@@ -10,7 +10,7 @@ Pixiful is a free, open-source (MIT), client-only TypeScript library and standal
 - Architecture and public API: docs/architecture/
 - Accepted limits: docs/project/known-issues.md
 - Releases and installs: docs/project/releasing.md
-- Localization: docs/project/localizing-code.md. Edit only the `en.json` of a catalog (src/locales, src/locales/ai, app/locales); after a change run `npx whisper-i18n todo`, translate what it lists with the `whisper-translate` skill in node_modules/whisper-i18n/skills/ and src/locales/TRANSLATING.md, and `npx whisper-i18n apply <file>`. `npm run check:locales` must pass.
+- Localization: docs/project/localizing-code.md. User-facing text comes from the `en.json` of each catalog (src/locales, src/locales/ai, app/locales); after changing it, update the other languages with `node_modules/whisper-i18n/skills/whisper-translate/SKILL.md`. `npm run check:locales` must pass.
 - Before changing rendering, the UI update path or startup loading, or claiming a speedup: docs/performance/working-rules.md
 
 ## Tasks
