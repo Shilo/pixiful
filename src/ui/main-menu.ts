@@ -17,6 +17,7 @@ import * as Status from "./status.js";
 import * as ColorsPanel from "./colors-panel.js";
 import * as Zen from "./zen.js";
 import * as AiTool from "./ai-tool.js";
+import { standaloneRecovery } from "./standalone-file-open.js";
 
 export function openDocMenu(ws: Workspace): void {
   const ed = ws.editor;
@@ -114,6 +115,8 @@ export function openDocMenu(ws: Workspace): void {
       } },
       ...row(!/^(www\.)?pixiful\.app$/.test(location.hostname), { label: t("menu.help.website"), icon: "website", href: "https://pixiful.app/" }),
       { label: t("menu.help.source"), icon: "github", href: "https://github.com/Shilo/pixiful" },
+      // Only pixiful.app's own app: an embedding host has its own terms.
+      ...row(standaloneRecovery.has(ws.root.host), { label: t("menu.help.terms"), icon: "file", href: "https://github.com/Shilo/Shilo/blob/main/TERMS.md" }),
       "sep",
       ...extra.filter((item) => item.section === "app"),
       "sep",
