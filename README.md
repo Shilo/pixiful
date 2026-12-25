@@ -9,7 +9,7 @@
 
 **Full of pixels, not tools.** A high-performance, minimalistic pixel art editor for the browser: draw and animate with just the controls you need, or embed it in any web app as a web component.
 
-**[Open Pixiful](https://pixiful.app)** · [Performance charts](docs/performance/benchmarks.md) · [Embedding guide](docs/guides/embedding.md) · [API reference](docs/architecture/public-api.md) · [Brand assets](docs/brand.md)
+**[Open Pixiful](https://pixiful.app)** · [npm](https://www.npmjs.com/package/pixiful) · [Performance charts](docs/performance/benchmarks.md) · [Embedding guide](docs/guides/embedding.md) · [API reference](docs/architecture/public-api.md) · [Brand assets](docs/brand.md)
 
 > `npm install pixiful`. Every release on [npm](https://www.npmjs.com/package/pixiful) is also a [version tag](https://github.com/Shilo/pixiful/tags); to follow development, use `npm install github:Shilo/pixiful#main`.
 
